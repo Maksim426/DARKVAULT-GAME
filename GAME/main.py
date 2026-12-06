@@ -2778,9 +2778,11 @@ class Game:
                 if t_actions.get("eclipse") and not self.editor.active and self.resonance >= 100.0:
                     self.trigger_eclipse_nova()
                 if t_actions.get("interact") and not self.editor.active:
-                    used_t = self._interact_computer_terminal(self.current_room, self.player)
-                    if not used_t and self.resonance >= 100.0:
-                        self.trigger_eclipse_nova()
+                    used_prop = self._try_room_interact(self.player)
+                    if not used_prop:
+                        used_t = self._interact_computer_terminal(self.current_room, self.player)
+                        if not used_t and self.resonance >= 100.0:
+                            self.trigger_eclipse_nova()
 
             p1_dash_keys = (
                 self._key_pressed(keys, k_dash)
@@ -3831,6 +3833,8 @@ class Game:
             self.screen.blit(self._world_surf, (world_ox + ix, iy))
 
         comp_hint = self._get_nearby_computer_hint(self.current_room, focus_p)
+        near_prop = bool(self.current_room is not None and focus_p is not None and self._find_nearest_interactable(focus_p, max_dist=96.0) is not None)
+        interact_ready = bool(comp_hint or near_prop)
         self.ui.draw_hud(
             self.screen,
             self.player,
@@ -3851,7 +3855,7 @@ class Game:
             resonance=self.resonance,
         )
         if self.state == "PLAYING" and not self.editor.active and not self.console.open:
-            self.touch.draw(self.screen, self.player, self.ui, near_terminal=bool(comp_hint), resonance=self.resonance)
+            self.touch.draw(self.screen, self.player, self.ui, near_terminal=interact_ready, resonance=self.resonance)
         if self.editor.active and self.state == "PLAYING":
             self.editor.draw(self.screen, self.ui, self)
         if self.console.open:
