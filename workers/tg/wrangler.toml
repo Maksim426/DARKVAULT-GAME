@@ -6,18 +6,28 @@ compatibility_date = "2026-01-01"
 TELEGRAM_BOT_USERNAME = "darkvault_assistant_bot"
 TELEGRAM_WEBHOOK_URL = "https://darkvaultassistantbot.maksimpoliebko100.workers.dev/"
 TELEGRAM_ADMIN_ID = "7119488676"
-VK_GROUP_URL = "https://vk.com/club243946710"
 BOT_REQUIRE_MODERATION = "false"
 GEMINI_MODEL = "gemini-4-hydrogen"
+VK_GROUP_ID = "243946710"
+VK_GROUP_URL = "https://vk.com/club243946710"
+VK_CONFIRMATION = "0375280e"
+VK_ADMIN_USER_ID = "886852151"
+# Укажите ID группы с темами и ID темы «Обновления» (получите через /topic_id в нужной ветке):
+# TELEGRAM_GROUP_ID = "-100..."
+# TELEGRAM_UPDATES_TOPIC_ID = "12"
+# TELEGRAM_CHANNEL_ID = "@darkvault_game"
 
-# Опционально: подключите Cloudflare KV для сохранения состояния «Баг или идея» с TTL и защиты от дублей.
+# Cloudflare KV для варнов, репутации, профилей, состояний, черновиков /post и дедупликации.
 # Создайте namespace командой: npx wrangler kv namespace create BOT_KV
+# После создания раскомментируйте блок ниже и вставьте полученный id:
 # [[kv_namespaces]]
 # binding = "BOT_KV"
 # id = "ВСТАВЬТЕ_KV_NAMESPACE_ID"
 
-# Секреты задаются только через `wrangler secret put` (или GitHub Actions Deploy Workers):
+# Секреты (задаются через `npx wrangler secret put <NAME>` или GitHub Actions):
 # npx wrangler secret put TELEGRAM_BOT_TOKEN
-# npx wrangler secret put TELEGRAM_CHANNEL_ID        # @username или -100...
-# npx wrangler secret put TELEGRAM_WEBHOOK_SECRET    # опционально
-# npx wrangler secret put GEMINI_API_KEY             # опционально
+# npx wrangler secret put GEMINI_API_KEY
+# npx wrangler secret put WEBHOOK_SECRET               # для Telegram webhook и POST /api/publish-update
+# npx wrangler secret put TELEGRAM_CHANNEL_ID          # @username или -100... (если не указан в [vars])
+# npx wrangler secret put TELEGRAM_GROUP_ID            # -100... (если не указан в [vars])
+# npx wrangler secret put TELEGRAM_UPDATES_TOPIC_ID    # числовой message_thread_id (если не указан в [vars])

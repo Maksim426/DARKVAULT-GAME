@@ -9,12 +9,22 @@ from bosses import (
     _GRAVITY_PULL_KEYS,
     _TELEPORT_BOSS_KEYS,
 )
+from boss_visuals import get_boss_form_meta
+from bosses import draw_boss_visual
 from cutscene import draw_boss_portrait, draw_hero_portrait
 from enemy import REGULAR_ENEMY_TYPES, draw_enemy_visual
+from enemy_visuals import ENEMY_FORM_META
+from hero_showcase import (
+    ANIM_MODES,
+    ANIM_MODE_LABELS,
+    HERO_EXTRA_EN,
+    HeroStagePreview,
+    get_hero_display_info,
+)
 from heroes import HERO_ROSTER
 from console import CONSOLE_DOC_ENTRIES
 from i18n import get_lang, tr, tr_boss, tr_boss_subtitle, tr_room
-from items import ITEM_POOL_65, ITEM_REGISTRY, draw_item_icon, tr_item_desc, tr_item_name
+from items import ITEM_POOL_65, ITEM_REGISTRY, draw_item_icon, get_relic_codex_meta, tr_item_desc, tr_item_name
 from room import NPC_KEYS, draw_npc_visual
 from settings import (
     ENEMY_BASE_STATS,
@@ -114,7 +124,7 @@ CHRONICLE_CHAPTERS = [
         "title_en": "Chapter V. Voices in the Caves",
         "body": (
             "На втором ярусе стены больше не кажутся мёртвыми. Пещеры Тишины пронизаны нитями Ткачей, а из-под плит "
-            "доносится глухой звон Полых Колоколов. Путники находили здесь старые аудиотерминалы с позывным «ПЕПЕЛ FM» — "
+            "доносится глухой гул Обсидиановых Автоматонов. Путники находили здесь старые аудиотерминалы с позывным «ПЕПЕЛ FM» — "
             "из треснувших динамиков лилась приглушённая музыка, будто кто-то вёл передачу с глубины, куда ещё не ступала "
             "ни одна живая нога."
         ),
@@ -335,10 +345,10 @@ ENEMY_LORE_CUSTOM = {
         "ability_en": "ABILITY: Rear chitin shell (-45% damage from behind). Strike head-on!",
     },
     "clot": {
-        "ru": "Пульсирующий сгусток живой слизи со студенистым контуром. Оставляет брызги и раскалывается при уничтожении.",
-        "en": "Pulsating clot of dark ichor with bubbling lobes. Quivers forward and splits violently upon death.",
-        "ability_ru": "СПОСОБНОСТЬ: Расщепление — при гибели делится на двух юрких мини-сгустков.",
-        "ability_en": "ABILITY: Mitosis — splits into two fast mini-clots when destroyed.",
+        "ru": "Пульсирующий угловатый кристалл сгущённой смолы с рваными гранями. Трескается при ударе и раскалывается на два осколка.",
+        "en": "Pulsating jagged cluster of dark coagulated ichor with angular facets. Fractures on impact and splits into two shards.",
+        "ability_ru": "СПОСОБНОСТЬ: Расщепление — при гибели делится на двух юрких мини-осколков.",
+        "ability_en": "ABILITY: Mitosis — splits into two fast angular shards when destroyed.",
     },
     "hopper": {
         "ru": "Длинноногий прыгун с согнутыми пружинистыми коленями и искривлённой улыбкой. Подпрыгивает высоко в воздух на позицию героя.",
@@ -365,14 +375,14 @@ ENEMY_LORE_CUSTOM = {
         "ability_en": "ABILITY: Fires heavy high-speed Brimstone shots along cardinal lines.",
     },
     "boil": {
-        "ru": "Живой пульсирующий нарыв с кратерами-язвами и ореолом испарений. Надувается волнами, выстреливая кольцом заряд.",
-        "en": "Swollen bubbling pustule covered in weeping craters. Expands rhythmically before erupting radial shot bursts.",
-        "ability_ru": "СПОСОБНОСТЬ: Пульсация — раздувается и выпускает круговой залп из 6 заряд.",
-        "ability_en": "ABILITY: Swells under pressure and bursts radial 6-shot rings.",
+        "ru": "Многостворчатый хитиновый бутон-нарост с зубчатыми клапанами и паровыми щелями. Раскрывает створки, выбрасывая 6-лучевой залп.",
+        "en": "Multi-valve chitinous turret-blister with serrated vents. Flares open its armored petals before erupting a 6-way volley.",
+        "ability_ru": "СПОСОБНОСТЬ: Раскрытие створок — раздувает давление и выпускает 6-лучевой залп.",
+        "ability_en": "ABILITY: Valve flare — pressurizes and bursts a radial 6-shot volley.",
     },
     "leech": {
-        "ru": "Узкий зубчатый кровосос с раскрытой круглой пастью и шипами вдоль спины. Бросается на добычу, едва та окажется на линии.",
-        "en": "Razor-mawed blood leech lined with dorsal ridges. Streaks forward like a dart along sightlines.",
+        "ru": "Узкий сегментированный клин-кровосос с раздвижными жвалами и спинным гребнем. Срывается в таран, едва цель окажется на линии.",
+        "en": "Razor-jawed segmented blood-wedge lined with dorsal spikes. Streaks forward like a dart along sightlines.",
         "ability_ru": "СПОСОБНОСТЬ: Мгновенное ускорение и таран по прямой.",
         "ability_en": "ABILITY: Sudden sightline dash and ferocious charge.",
     },
@@ -395,9 +405,9 @@ ENEMY_LORE_CUSTOM = {
         "ability_en": "ABILITY: Ambush — disguises as a relic pedestal until approached.",
     },
     "many_eyed_watcher": {
-        "ru": "Парящая сфера с гигантским зрячим оком в центре и восемью живыми глазами-спутниками, вращающимися по орбите.",
-        "en": "Floating ocular sphere with a central glaring pupil surrounded by 8 orbiting satellite eyes.",
-        "ability_ru": "СПОСОБНОСТЬ: Спиральные 8-лучевые залпы заряд при полном обзоре арены.",
+        "ru": "Парящий гранёный ромб-окуляр с вертикальной зрачковой щелью и шестью клиновидными призмами-спутниками на орбите.",
+        "en": "Levitating faceted ocular diamond with a slit iris flanked by orbiting angular lens-prisms.",
+        "ability_ru": "СПОСОБНОСТЬ: Спиральные 8-лучевые залпы зарядов при полном обзоре арены.",
         "ability_en": "ABILITY: Full flight + rotating 8-way spiral shot barrages.",
     },
     "ash_stalker": {
@@ -407,10 +417,10 @@ ENEMY_LORE_CUSTOM = {
         "ability_en": "ABILITY: High-speed zig-zag ambushes from flank angles.",
     },
     "obsidian_automaton": {
-        "ru": "Подвешенный кованый колокол с треснувшим ободом, железным языком и светящейся руной звука.",
-        "en": "Suspended iron funeral bell etched with a glowing chime rune and heavy swinging clapper.",
-        "ability_ru": "СПОСОБНОСТЬ: Резонансный набат — звонит с ударным кольцом и выпускает 10-лучевой залп.",
-        "ability_en": "ABILITY: Rings with a visible shockwave ring, unleashing 10-way acoustic volleys.",
+        "ru": "Парящий гранёный автоматон из чёрного обсидиана с пульсирующим кристаллическим ядром и стабилизаторами.",
+        "en": "Levitating faceted obsidian automaton housing a pulsing crystalline core and angular stabilizer pylons.",
+        "ability_ru": "СПОСОБНОСТЬ: Резонансный импульс — испускает ударное кольцо и выпускает 10-лучевой залп.",
+        "ability_en": "ABILITY: Pulses with a visible shockwave ring, unleashing 10-way obsidian volleys.",
     },
     "thread_serpent": {
         "ru": "Рогатая змеевидная тварь с огранённой головой и цепочкой сегментированных позвонков в шлейфе.",
@@ -690,7 +700,7 @@ ROOM_CUSTOM = {
 
 BOSS_CUSTOM_LORE = {
     "monstro": {
-        "ru": "Гигантская уродливая голова с заячьей губой и беззубой пастью. Прыгает по дугам, плюёт веером заряд и падает сверху с ударным кольцом.",
+        "ru": "Гигантская уродливая голова с заячьей губой и беззубой пастью. Прыгает по дугам, плюёт веером зарядов и падает сверху с ударным кольцом.",
         "en": "Giant cleft-lipped monstrosity. Hops toward prey, spits chaotic shot bursts, and leaps high to slam down in shockwaves.",
     },
     "duke": {
@@ -714,7 +724,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Grim shadow doppelganger glowing with stark white eyes. Pursues aggressively while weaving crossfire bursts.",
     },
     "dingle": {
-        "ru": "Резвый свистящий комок грязи с перекошенным смехом. Готовит рывок с красным телеграфом и стреляет веером заряд.",
+        "ru": "Резвый свистящий комок грязи с перекошенным смехом. Готовит рывок с красным телеграфом и стреляет веером зарядов.",
         "en": "Whistling mire beast wearing a crooked grin. Telegraphs high-speed triple dashes and spits spread shots.",
     },
     "dangle": {
@@ -726,7 +736,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Mischievous horned fiend wearing a crescent grin. Blinks across corners in Phase 3 while tossing dark rings.",
     },
     "haunt": {
-        "ru": "Плачущий белый фантом со снятой кожей нижней челюсти. Скользит вдоль стен и испускает плотные потоки заряд.",
+        "ru": "Плачущий белый фантом со снятой кожей нижней челюсти. Скользит вдоль стен и испускает плотные потоки зарядов.",
         "en": "Weeping pale apparition with a flayed jaw trailing ghostly tendrils. Glides unpredictably and fires dense bursts.",
     },
     "gurglings": {
@@ -766,7 +776,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Furious armored offspring of Gurdy. Ricochets like a battering ram after telegraphing its charge ring.",
     },
     "mega_maw": {
-        "ru": "Зубастый каменный истукан с костяной короной. Извергает веера чёрно-белых заряд из бездонной пасти-портала.",
+        "ru": "Зубастый каменный истукан с костяной короной. Извергает веера чёрно-белых зарядов из бездонной пасти-портала.",
         "en": "Crowned stone head gaping with razor fangs. Breathes alternating rings and aimed fans of dark shots.",
     },
     "mega_fatty": {
@@ -782,8 +792,8 @@ BOSS_CUSTOM_LORE = {
         "en": "Second Horseman riding a decaying steed. Spreads toxic volleys while charging across toxic mist.",
     },
     "peep": {
-        "ru": "Бледный слепой великан с двумя опухшими глазами-орбитами, вылетевшими из глазниц. Прыгает по центру с дождём заряд.",
-        "en": "Bloated eyeless giant shadowed by detached orbiting eyeballs. Leaps dramatically between dense spreads.",
+        "ru": "Костистый слепой исполин с гранёным черепом-панцирем и двумя парящими ромбовидными очами-разведчиками. Сокрушает зал прыжками.",
+        "en": "Hulking eyeless colossus with faceted bone plates and twin detached diamond sentry-eyes. Slams the arena between dense spreads.",
     },
     "carrion_queen": {
         "ru": "Бесплотная падальная королева со свитой костяных позвонков и коронной пастью. Разворачивается молниеносно по арене.",
@@ -794,11 +804,11 @@ BOSS_CUSTOM_LORE = {
         "en": "Malformed cave spider trailing pale silk strands. Combines terrifying high leaps with sudden close slams.",
     },
     "husk": {
-        "ru": "Почерневшая мумия Герцога Мух с расколотым черепом и рёбрами наружу. Непрерывно плодит мух и накрывает сферами заряд.",
+        "ru": "Почерневшая мумия Герцога Мух с расколотым черепом и рёбрами наружу. Непрерывно плодит мух и накрывает сферами зарядов.",
         "en": "Split-skull undead vessel of the Duke. Continuously births swarming flies behind rotating shot rings.",
     },
     "polycephalus": {
-        "ru": "Трёхглавый кошмар подземелий: центральная плачущая голова и два кричащих боковых лика. Выпускает густые спирали заряд.",
+        "ru": "Трёхглавый кошмар подземелий: центральная плачущая голова и два кричащих боковых лика. Выпускает густые спирали зарядов.",
         "en": "Three-headed subterranean horror featuring twin screaming side visages. Floods rooms with curling spirals.",
     },
     "big_horn": {
@@ -806,8 +816,8 @@ BOSS_CUSTOM_LORE = {
         "en": "Titan crowned by massive curved horns. Pulls victims toward its maw with Phase 3 gravity wells.",
     },
     "rag_mega": {
-        "ru": "Верховный жрец бинтов со светящимися глазами-шарами вокруг чела. Плетёт самонаводящиеся сгустки и телепортируется по залу.",
-        "en": "High Priest of Shrouds ringed by glowing orbs. Teleports cleanly in Phase 3 while weaving homing spheres.",
+        "ru": "Верховный жрец бинтов в угловатом капюшоне со светящимися призмами-очами вокруг чела. Телепортируется по залу и плетёт наводящиеся залпы.",
+        "en": "High Priest of Shrouds ringed by glowing faceted eye-prisms. Teleports cleanly in Phase 3 while weaving homing volleys.",
     },
     "sisters_vis": {
         "ru": "Близняшки сёстры-циклопы с огромными раскрытыми грудными полостями. В бою выступают дуэтом, беря путника в перекрёстный огонь.",
@@ -826,7 +836,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Translucent skeletal spine-worm revealing hollowed vertebrae and fang jaws. Strikes in fluid serpentine arcs.",
     },
     "brownie": {
-        "ru": "Коронованный толстый бес с кривой короной. Прыгает по комнате, оставляя плотные брызги заряд во все стороны.",
+        "ru": "Коронованный толстый бес с кривой короной. Прыгает по комнате, оставляя плотные брызги зарядов во все стороны.",
         "en": "Crowned mire imp with crooked regal mask. Bounces across stones trailing dense shockwave splashes.",
     },
     "stain": {
@@ -842,15 +852,15 @@ BOSS_CUSTOM_LORE = {
         "en": "Jagged crystalline cluster of scarred stone flesh. Splits into two smaller raging chunks upon defeat.",
     },
     "blastocyst": {
-        "ru": "Огромная полупрозрачная клеточная сфера с живым зародышем внутри. Как и Фистула, делится на пару дочерних пузырей.",
-        "en": "Floating translucent cellular sac housing an embryonic core. Splits into twin fast-moving daughter sacs.",
+        "ru": "Крупный полупрозрачный многогранный кокон-капсула с пульсирующим кристаллическим ядром. При разрушении дробится на два меньших модуля.",
+        "en": "Floating translucent polygonal capsule housing a pulsing crystalline core. Fractures into twin fast-moving daughter pods.",
     },
     "war": {
         "ru": "Третий Всадник Апокалипсиса в железной броне с пылающим черепом. Таранит на высокой скорости с градом огненных залпов.",
         "en": "Iron-armored Third Horseman wreathed in cinder flames. Charges furiously amid heavy radial barrages.",
     },
     "death": {
-        "ru": "Четвёртый Всадник в бледном капюшоне с костяной косой и черепом коня. Сочетает неумолимые рывки со жнецом заряд.",
+        "ru": "Четвёртый Всадник в бледном капюшоне с костяной косой и черепом коня. Сочетает неумолимые рывки со шквалом зарядов.",
         "en": "Fourth Horseman draped in deathly shroud wielding a curved scythe. Alternates lethal charges with sweeping arcs.",
     },
     "mom": {
@@ -870,7 +880,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Lord of Sheol bearing sweeping horns, wings, and trident aura. Casts brimstone crosses alongside dense spreads.",
     },
     "isaac_boss": {
-        "ru": "Плачущий светлый страж Собора с сияющим нимбом и ангельскими крыльями. Чередует дуги святых заряд с волнами света.",
+        "ru": "Плачущий светлый страж Собора с сияющим нимбом и ангельскими крыльями. Чередует дуги святых зарядов с волнами света.",
         "en": "Radiant weeping guardian of the Cathedral crowned with a pale halo. Fires angelic bursts and bright wave rings.",
     },
     "blue_baby": {
@@ -926,7 +936,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Bloated Sin of Gluttony split vertically by a torso maw. Anchors the fight with wide omnidirectional sprays.",
     },
     "greed": {
-        "ru": "Скрюченный алчный грех с прорезями-копилками вместо глаз. Стреляет тройными очередями монетных заряд.",
+        "ru": "Скрюченный алчный грех с прорезями-копилками вместо глаз. Стреляет тройными очередями монетных зарядов.",
         "en": "Coin-slit Sin of Greed clutching dark bullion. Fires precise triple spreads while circling at mid-range.",
     },
     "sloth": {
@@ -938,7 +948,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Cracked skull of Envy seething with spite. Splits into smaller screeching skulls upon destruction!",
     },
     "pride": {
-        "ru": "Высокомерный грех в острой короне Гордыни с нахмуренным челом. Порождает перекрёстные штормы заряд по всей комнате.",
+        "ru": "Высокомерный грех в острой короне Гордыни с нахмуренным челом. Порождает перекрёстные штормы зарядов по всей комнате.",
         "en": "Spiked-crown Sin of Pride towering in arrogance. Unleashes sweeping bullet-hell rings from afar.",
     },
     "eclipse_warden": {
@@ -955,30 +965,7 @@ BOSS_CUSTOM_LORE = {
     },
 }
 
-HERO_EXTRA_EN = {
-    "isaac": ("Ashen Drifter", "Balanced delver: every 4th shot fires a piercing Ash Bolt (+45% DMG). Starts with Reforge Cube."),
-    "magdalene": ("Bloodwarden", "4 Red Hearts, 1 protective orbital, Chalice of Life healing, and Crimson Aegis poise."),
-    "cain": ("Shadow Rogue", "High speed, innate wall-ricochet shots, 22% crit chance (1.75x DMG), and +2 Luck."),
-    "judas": ("Eclipse Executioner", "Glass-cannon duelist with high base DMG, Tome of Fury, and 18% critical execution chance."),
-    "azazel": ("Brimstone Herald", "Innate flight over pits, 3 Black Hearts, piercing sulfur waves, and close-range chain arcs."),
-    "lost": ("Hollow Specter", "Flight, spectral-piercing twin salvo, and Shield Mantle per room—1 unshielded hit is lethal."),
-    "eve": ("Raven Witch", "Blood Blade + homing shadow feathers; at 1 red heart unleashes Eclipse Form surge."),
-    "samson": ("Iron Berserker", "Scarred Fury (+0.75 DMG per hit taken on the floor) and a crushing dash-strike."),
-    "lazarus": ("Ashborn", "Second Wind resurrection with shockwave, piercing bolts, and massive post-revive power."),
-    "eden": ("Chaos Seer", "Randomized stats, active/passive relics, and a random combat gift each run."),
-    "lilith": ("Echo Summoner", "Fires homing bolts through an Echo Familiar; Echo Box doubles familiars for the room."),
-    "apollyon": ("Void Devourer", "Absorbs unwanted relics into permanent stats and fires piercing gravity-vortex shots."),
-    "bethany": ("Spark Weaver", "Grimoire of Sparks spawns orbital wisps that intercept bullets, plus spectral shots."),
-    "forgotten": ("Bone Sentinel", "Heavy bone scythe cleave shredding foes and bullets alike; high base DMG and poise."),
-    "keeper": ("Gilded Specter", "Triple salvo + Gilded Token. Damage scales with coins held; every 5 coins heals Soul HP."),
-    "nocturne": ("Shadow Blinker", "Spectral bouncing shots & rapid dash unleashing 4 spectral needles + blast."),
-    "chrono": ("Time Warden", "Slows enemy bullets & Pocket Watch freezes all foes in the room for 4 seconds."),
-    "alchemist": ("Plague Brewer", "Splitting poison shots, explosion healing, 4 bombs & Philosopher Vial."),
-    "warden": ("Iron Bastion", "4 Red Hearts, Holy Mantle, 2 orbitals & Iron Vow knockback shockwave."),
-    "veil": ("Phantom Stalker", "Extended stealth [V], x2.5 ambush strikes, and piercing dash-strike."),
-    "maelstrom": ("Storm Herald", "Launches gravity-vortex orbs and chain lightning arcs that pull foes together."),
-    "seraph": ("Fallen Seraph", "Flight, homing radiant shots, bright lantern & Soul HP regen every 2 rooms."),
-}
+# HERO_EXTRA_EN is imported from hero_showcase for single-source sync with Hero Select.
 
 
 def _boss_floor_label(boss_key, lang):
@@ -1392,9 +1379,32 @@ class CodexScreen:
         self.hover_scroll = 0
         self._drag_y = None
         self.anim_age = 0.0
+        self.hero_stage = HeroStagePreview(HERO_ROSTER[0]["id"], mode="idle", auto_demo=True)
+        self.hover_hero_anim = -1
+
+    def open_hero(self, hero_id):
+        self.tab = 0
+        idx = next((i for i, h in enumerate(HERO_ROSTER) if h["id"] == hero_id), 0)
+        self.selected = idx
+        self._sync_scroll(len(HERO_ROSTER))
+        self.hero_stage.set_hero(HERO_ROSTER[idx]["id"])
+
+    def _hero_showcase_box(self):
+        ox = get_world_offset_x()
+        return pygame.Rect(ox + 486, 152, 230, 158)
+
+    def _hero_anim_rects(self):
+        ox = get_world_offset_x()
+        gap = 4
+        bw = (230 - gap * 3) // 4
+        return [pygame.Rect(ox + 486 + i * (bw + gap), 314, bw, 22) for i in range(4)]
 
     def update(self, dt=1.0):
         self.anim_age += 0.09 * dt
+        if self.tab == 0 and HERO_ROSTER:
+            cur = HERO_ROSTER[int(clamp(self.selected, 0, len(HERO_ROSTER) - 1))]
+            self.hero_stage.set_hero(cur["id"])
+            self.hero_stage.update(dt)
 
     def _tabs(self):
         if get_lang() == "en":
@@ -1492,6 +1502,13 @@ class CodexScreen:
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 self.selected = (self.selected + 1) % max(1, len(items))
                 self._sync_scroll(len(items))
+            elif self.tab == 0 and event.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self.hero_stage.set_mode(ANIM_MODES[event.key - pygame.K_1])
+            elif self.tab == 0 and event.key == pygame.K_SPACE:
+                self.hero_stage.auto_demo = False
+                self.hero_stage.trigger_attack()
+            elif self.tab == 0 and event.key == pygame.K_TAB:
+                self.hero_stage.auto_demo = not self.hero_stage.auto_demo
         elif event.type == pygame.MOUSEMOTION:
             pos = getattr(event, "pos", None)
             if pos is None:
@@ -1511,6 +1528,12 @@ class CodexScreen:
                 if rc.collidepoint(mx, my):
                     self.hover_row = self.scroll_idx + vi
                     break
+            self.hover_hero_anim = -1
+            if self.tab == 0:
+                for ai, arc in enumerate(self._hero_anim_rects()):
+                    if arc.collidepoint(mx, my):
+                        self.hover_hero_anim = ai
+                        break
             buttons = getattr(event, "buttons", ())
             if self._drag_y is not None and buttons[:1] == (1,) and len(items) > 12:
                 dy = my - self._drag_y
@@ -1556,6 +1579,15 @@ class CodexScreen:
                         self.selected = self.scroll_idx + vi
                         self._drag_y = my
                         return None
+                if self.tab == 0:
+                    for ai, arc in enumerate(self._hero_anim_rects()):
+                        if arc.collidepoint(mx, my):
+                            self.hero_stage.set_mode(ANIM_MODES[ai])
+                            return None
+                    if self._hero_showcase_box().collidepoint(mx, my):
+                        self.hero_stage.auto_demo = False
+                        self.hero_stage.trigger_attack()
+                        return None
                 if pygame.Rect(get_world_offset_x() + 90, 152, 354, 456).collidepoint(mx, my):
                     self._drag_y = my
         return None
@@ -1587,12 +1619,15 @@ class CodexScreen:
         screen.set_clip(box.inflate(-6, -6))
 
         if self.tab == 0:
-            bob = math.sin(self.anim_age * 0.9) * 2.5
-            draw_hero_portrait(screen, cur["id"], cx, cy + bob, scale=1.75)
+            self.hero_stage.set_hero(cur["id"])
+            self.hero_stage.draw(screen, box, scale=1.92, compact=True)
+            screen.set_clip(prev_clip)
+            return
         elif self.tab == 1:
             trail = None
             if cur in ("whispering_phantom", "thread_serpent", "ash_stalker"):
                 trail = [(cx - i * 11, cy + math.sin(self.anim_age + i * 0.8) * 7) for i in range(1, 7)]
+            tele_demo = max(0.0, math.sin(self.anim_age * 1.45))
             draw_enemy_visual(
                 screen,
                 cur,
@@ -1601,14 +1636,18 @@ class CodexScreen:
                 34,
                 age=self.anim_age,
                 flash=False,
+                facing_angle=math.sin(self.anim_age * 0.55) * 0.35,
                 trail=trail,
                 slam_ring=(10.0 if cur == "obsidian_automaton" and math.sin(self.anim_age * 1.1) > 0.6 else 0.0),
-                air_z=(max(0.0, math.sin(self.anim_age * 1.4)) * 12.0 if cur == "hopper" else 0.0),
+                air_z=(max(0.0, math.sin(self.anim_age * 1.4)) * 12.0 if cur in ("hopper", "abyss_leaper") else 0.0),
+                telegraph=tele_demo,
             )
         elif self.tab == 2:
             draw_npc_visual(screen, cur, cx, cy + 4, scale=1.5, age=self.anim_age, activated=(cur == "lore_monolith"))
         elif self.tab == 3:
-            draw_boss_portrait(screen, cur, cx, cy + 4, scale=1.65, age=self.anim_age)
+            demo_phase = 1 + (int(self.anim_age // 3.4) % 3)
+            demo_wp = max(0.0, math.sin(self.anim_age * 1.25))
+            draw_boss_visual(screen, cur, cx, cy + 4, 46, age=self.anim_age, flash=False, phase=demo_phase, windup_progress=demo_wp)
         elif self.tab == 4:
             draw_room_preview(screen, cur, cx, cy, scale=1.25)
         elif self.tab == 5:
@@ -1650,53 +1689,40 @@ class CodexScreen:
 
     def _build_entry_details(self, cur, lang):
         if self.tab == 0:
-            ex = HERO_EXTRA_EN.get(cur["id"], (cur["title"], cur["desc"]))
-            title = f"{cur.get('name_en', cur['name'])} — {ex[0]}" if lang == "en" else f"{cur['name']} — {cur['title']}"
-            subtitle = "ГЕРОЙ ПОДЗЕМЕЛЬЯ ТЬМЫ" if lang == "ru" else "DARKVAULT HERO"
-            lore = ex[1] if lang == "en" else cur["desc"]
-
-            active_id = cur.get("starting_active")
-            active_it = ITEM_REGISTRY.get(active_id) if active_id else None
-            passives = [tr_item_name(ITEM_REGISTRY[pid]) for pid in cur.get("starting_passive", []) if pid in ITEM_REGISTRY]
-            act_str = tr_item_name(active_it) if active_it else ("Нет" if lang == "ru" else "None")
-            pas_str = ", ".join(passives) if passives else ("Нет" if lang == "ru" else "None")
-            traits = []
-            if cur.get("has_flight"):
-                traits.append("Полёт" if lang == "ru" else "Flight")
-            if cur.get("has_piercing"):
-                traits.append("Пронзание" if lang == "ru" else "Piercing")
-            if cur["id"] == "eden":
-                traits.append("Случайный старт" if lang == "ru" else "Randomized")
-            if cur["id"] == "lost":
-                traits.append("Смерть от 1 удара" if lang == "ru" else "1-Hit Fragile")
-            trait_str = " · ".join(traits) if traits else ("Стандартные заряды" if lang == "ru" else "Standard shots")
-
-            ability = (
-                f"АКТИВНАЯ РЕЛИКВИЯ: {act_str}  |  ПАССИВНАЯ: {pas_str}  |  ОСОБЕННОСТЬ: {trait_str}"
-                if lang == "ru"
-                else f"ACTIVE RELIC: {act_str}  |  PASSIVE: {pas_str}  |  TRAITS: {trait_str}"
+            info = get_hero_display_info(cur, lang)
+            title = f"{info['name']} — {info['title']}"
+            subtitle = (
+                f"{info['archetype'].upper()}  ·  {info['weapon_name'].upper()}"
             )
-            stats_rows = [
-                ("ОЗ / ЩИТЫ" if lang == "ru" else "HP / HEARTS", f"{cur['hp']} / {cur['soul_hp']}S / {cur['black_hp']}B"),
-                ("УРОН / ТЕМП" if lang == "ru" else "DMG / DELAY", f"{cur['damage']}  ·  {cur['fire_delay']}"),
-                ("СКОР. / ДАЛЬН." if lang == "ru" else "SPD / RANGE", f"{cur['speed']}  ·  {cur['shot_range']}"),
-                ("ПРИПАСЫ" if lang == "ru" else "RESOURCES", f"{cur['coins']}C · {cur['bombs']}B · {cur['keys']}K · LCK {cur['luck']}"),
-            ]
-            footer = f"ТЕГ: {cur['id'].upper()}  ·  shot SPD {cur['shot_speed']}"
-            return title, subtitle, lore, ability, stats_rows, footer
+            return (
+                title,
+                subtitle,
+                info["lore"],
+                info["ability_line"],
+                info["stats_rows"],
+                info["footer"],
+            )
 
         if self.tab == 1:
             st = ENEMY_BASE_STATS.get(cur, {"hp": 20, "speed": 2.0, "radius": 16})
             info = ENEMY_LORE_CUSTOM.get(cur, {})
             title = cur.replace("_", " ").upper()
-            flying = cur in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton")
-            subtitle = (
+            flying = cur in ("fly", "pooter", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton", "pulse_sentinel")
+            fmeta = ENEMY_FORM_META.get(cur, {})
+            form_lbl = fmeta.get(f"form_{lang}", fmeta.get("form_ru", ""))
+            tele_lbl = fmeta.get(f"tele_{lang}", fmeta.get("tele_ru", ""))
+            base_sub = (
                 ("ЛЕТАЮЩАЯ СУЩНОСТЬ" if flying else "НАЗЕМНАЯ СУЩНОСТЬ")
                 if lang == "ru"
                 else ("FLYING ENTITY" if flying else "GROUND ENTITY")
             )
+            subtitle = f"{base_sub}  ·  {form_lbl.upper()}" if form_lbl else base_sub
             lore = info.get(lang, info.get("ru", ""))
-            ability = info.get(f"ability_{lang}", info.get("ability_ru", ""))
+            base_ab = info.get(f"ability_{lang}", info.get("ability_ru", ""))
+            if tele_lbl:
+                ability = f"{'ТЕЛЕГРАФ' if lang == 'ru' else 'TELEGRAPH'}: {tele_lbl}  |  {base_ab}" if base_ab else f"{'ТЕЛЕГРАФ' if lang == 'ru' else 'TELEGRAPH'}: {tele_lbl}"
+            else:
+                ability = base_ab
             stats_rows = [
                 ("БАЗОВОЕ ОЗ" if lang == "ru" else "BASE HP", f"{st['hp']}"),
                 ("СКОРОСТЬ" if lang == "ru" else "SPEED", f"{st['speed']}"),
@@ -1730,11 +1756,16 @@ class CodexScreen:
             cfg = BOSS_BASE_CONFIG.get(cur, {"hp": 220, "radius": 34, "speed": 2.2, "style": "jumper"})
             info = BOSS_CUSTOM_LORE.get(cur, {})
             title = tr_boss(cur)
-            subtitle = tr_boss_subtitle(cur)
+            b_form = get_boss_form_meta(cur, lang)
+            subtitle = f"{tr_boss_subtitle(cur)}  ·  {b_form.upper()}"
             lore = info.get(lang, info.get("ru", ""))
             tier_txt = _boss_floor_label(cur, lang)
             tags_txt = _boss_special_tags(cur, cfg["style"], lang)
-            ability = (f"МЕХАНИКА: {tags_txt}" if lang == "ru" else f"MECHANICS: {tags_txt}")
+            ability = (
+                f"СИЛУЭТ: {b_form}  |  МЕХАНИКА: {tags_txt}"
+                if lang == "ru"
+                else f"FORM: {b_form}  |  MECHANICS: {tags_txt}"
+            )
             stats_rows = [
                 ("БАЗОВОЕ ОЗ" if lang == "ru" else "BASE HP", f"{cfg['hp']} (xFloor)"),
                 ("СКОРОСТЬ / РАД." if lang == "ru" else "SPD / RADIUS", f"{cfg['speed']}  ·  {cfg['radius']}px"),
@@ -1762,33 +1793,34 @@ class CodexScreen:
         if self.tab == 5:
             it_type = cur.get("type", "passive")
             is_act = it_type == "active"
+            meta = get_relic_codex_meta(cur["id"], lang)
             title = tr_item_name(cur)
             subtitle = (
-                (f"АКТИВНАЯ РЕЛИКВИЯ · ЗАРЯД {cur.get('max_charge', 0)}" if is_act else "ПАССИВНЫЙ АРТЕФАКТ")
+                (f"{meta['category']} · АКТИВ ({cur.get('max_charge', 0)})" if is_act else f"{meta['category']} · ТЕГ: {meta['tag']}")
                 if lang == "ru"
-                else (f"ACTIVE RELIC · CHARGE {cur.get('max_charge', 0)}" if is_act else "PASSIVE RELIC")
+                else (f"{meta['category']} · ACTIVE ({cur.get('max_charge', 0)})" if is_act else f"{meta['category']} · TAG: {meta['tag']}")
             )
             lore = tr_item_desc(cur)
-            ability = (
-                "Нажимайте ПРОБЕЛ для активации (1–9 — выбор реликвии); перезарядка за комнаты и монолиты."
-                if is_act and lang == "ru"
-                else (
-                    "Press SPACE to unleash (1–9 selects relics); recharges from room clears, batteries, and monoliths."
-                    if is_act
-                    else (
-                        "Синергирует с другими пассивными артефактами, спутниками и модификаторами заряд."
-                        if lang == "ru"
-                        else "Stacks cumulatively with all passive relics, orbitals, and shot modifiers."
-                    )
+            if is_act:
+                base_ab = (
+                    "ПРОБЕЛ — активация (1–9 — слот); заряд растёт за залы и монолиты."
+                    if lang == "ru"
+                    else "SPACE to activate (1–9 selects slot); charges via room clears & monoliths."
                 )
-            )
+            else:
+                base_ab = (
+                    "Суммируется со всеми артефактами и открывает парные тег-синергии."
+                    if lang == "ru"
+                    else "Stacks with all passive relics and unlocks paired tag synergies."
+                )
+            ability = f"{meta['synergy_text']}  |  {base_ab}" if meta.get("synergy_text") else base_ab
             stats_rows = [
-                ("ТИП" if lang == "ru" else "TYPE", "ACTIVE" if is_act else "PASSIVE"),
-                ("МАКС. ЗАРЯД" if lang == "ru" else "MAX CHARGE", f"{cur.get('max_charge', 0)}" if is_act else "—"),
-                ("ИКОНКА" if lang == "ru" else "GLYPH", cur.get("icon", "orb").upper()),
-                ("ID ПУЛА" if lang == "ru" else "ITEM ID", cur["id"].upper()[:18]),
+                ("ТИП" if lang == "ru" else "TYPE", ("АКТИВНАЯ" if is_act else "ПАССИВНАЯ") if lang == "ru" else ("ACTIVE" if is_act else "PASSIVE")),
+                ("ТЕГ СИНЕРГИИ" if lang == "ru" else "SYNERGY TAG", meta["tag"]),
+                ("МОДИФИКАТОР" if lang == "ru" else "MODIFIER", f"ЗАРЯД {cur.get('max_charge', 0)}" if (is_act and lang == "ru") else (f"CHG {cur.get('max_charge', 0)}" if is_act else meta["mech_summary"])),
+                ("КАТЕГОРИЯ" if lang == "ru" else "CATEGORY", meta["category"][:18]),
             ]
-            footer = f"КОЛЛЕКЦИЯ: #{self.selected + 1} ИЗ {len(ITEM_POOL_65)}" if lang == "ru" else f"COLLECTION: #{self.selected + 1} OF {len(ITEM_POOL_65)}"
+            footer = f"АРТЕФАКТ: #{self.selected + 1} ИЗ {len(ITEM_POOL_65)} · {cur['id'].upper()}" if lang == "ru" else f"RELIC: #{self.selected + 1} OF {len(ITEM_POOL_65)} · {cur['id'].upper()}"
             return title, subtitle, lore, ability, stats_rows, footer
 
         title = cur.get("name_en", cur["name"]) if lang == "en" else cur["name"]
@@ -1860,8 +1892,22 @@ class CodexScreen:
 
         if items:
             cur = items[self.selected]
-            showcase_box = pygame.Rect(ox + 486, 152, 230, 184)
-            self._draw_showcase_visual(screen, cur, showcase_box)
+            if self.tab == 0:
+                showcase_box = self._hero_showcase_box()
+                self._draw_showcase_visual(screen, cur, showcase_box)
+                for ai, (mkey, arc) in enumerate(zip(ANIM_MODES, self._hero_anim_rects())):
+                    act_m = self.hero_stage.mode == mkey and not self.hero_stage.auto_demo
+                    demo_m = self.hero_stage.mode == mkey and self.hero_stage.auto_demo
+                    hov_m = self.hover_hero_anim == ai
+                    fill_m = (236, 236, 236) if act_m else ((64, 64, 64) if (demo_m or hov_m) else (22, 22, 22))
+                    brd_m = (252, 252, 252) if (act_m or demo_m) else ((136, 136, 136) if hov_m else (64, 64, 64))
+                    pygame.draw.rect(screen, fill_m, arc, border_radius=4)
+                    pygame.draw.rect(screen, brd_m, arc, 1, border_radius=4)
+                    mlbl = ANIM_MODE_LABELS[mkey][1 if lang == "en" else 0]
+                    blit_text_fitted(screen, arc, ui.font_tiny, mlbl, (12, 12, 12) if act_m else PALETTE["text_main"], pad_x=2, min_scale=0.45)
+            else:
+                showcase_box = pygame.Rect(ox + 486, 152, 230, 184)
+                self._draw_showcase_visual(screen, cur, showcase_box)
 
             e_title, e_sub, e_lore, e_ability, stats_rows, e_footer = self._build_entry_details(cur, lang)
 

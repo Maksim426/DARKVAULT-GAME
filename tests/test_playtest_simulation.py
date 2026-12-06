@@ -900,7 +900,7 @@ class DualDevicePlaytestSimulation(unittest.TestCase):
         self.assertGreater(near_luma, 150.0, f"Lantern core too dim: {near_luma:.1f}")
 
         # 7. Shoot, dash, cycle quality (ultra/medium/high), switch resolution (1600x900, 1920x1080)
-        game.player.shoot(1.0, 0.0, game.tears)
+        game.player.shoot(1.0, 0.0, game.shots)
         for q in ("ultra", "medium", "high"):
             settings.GAME_SETTINGS["effects_quality"] = q
             game.step_frame(1.0)

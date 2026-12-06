@@ -169,7 +169,7 @@ def _build_achievement_defs():
             "cat": "combat",
             "ru": "Подрывник Склепа",
             "en": "Vault Sapper",
-            "desc_ru": "Уничтожьте 20 врагов взрывами бомб и заряд",
+            "desc_ru": "Уничтожьте 20 врагов взрывами бомб и зарядов",
             "desc_en": "Defeat 20 foes with blasts and bombs",
             "stat": "explosion_kills",
             "target": 20,

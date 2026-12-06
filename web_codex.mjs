@@ -839,39 +839,194 @@ export function initInteractiveCodex() {
 
   let cutsceneAnimId = null;
 
+  function _hashBossKey(str) {
+    let h = 2166136261;
+    const s = String(str || "boss");
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function _polyPath(ctx, pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+
+  function _diamondPath(ctx, cx, cy, rx, ry) {
+    _polyPath(ctx, [
+      [cx, cy - ry],
+      [cx + rx, cy],
+      [cx, cy + ry],
+      [cx - rx, cy],
+    ]);
+  }
+
+  function _drawPolyRing(ctx, rad, sides, ang) {
+    const pts = [];
+    for (let i = 0; i < sides; i++) {
+      const a = ang + (i * Math.PI * 2) / sides;
+      pts.push([Math.cos(a) * rad, Math.sin(a) * rad]);
+    }
+    _polyPath(ctx, pts);
+    ctx.stroke();
+  }
+
+  function drawAngularBossCanvas(ctx, boss, scale, t = 0) {
+    const h = _hashBossKey(boss?.key || boss?.name);
+    const arch = h % 5; // 0: archfiend, 1: behemoth, 2: seraph, 3: arachnid, 4: cathedral
+    const pulse = 1 + Math.sin(t * 3.4) * 0.045;
+    const s = scale * pulse;
+    const flap = Math.sin(t * 4.2) * 0.18;
+
+    // Rotating angular phase aura ring
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = Math.max(1, s * 0.045);
+    _drawPolyRing(ctx, s * 1.28, arch % 2 === 0 ? 6 : 8, t * 0.45);
+
+    // Side wings / scythe legs / cannons
+    ctx.fillStyle = "#1b1b22";
+    ctx.strokeStyle = "#5a5a68";
+    ctx.lineWidth = Math.max(1, s * 0.055);
+    if (arch === 0 || arch === 2) {
+      for (const side of [-1, 1]) {
+        _polyPath(ctx, [
+          [side * s * 0.36, -s * 0.14],
+          [side * s * (1.26 + flap * 0.3), -s * (0.72 + flap)],
+          [side * s * 1.12, s * 0.16],
+          [side * s * 0.56, s * 0.24],
+        ]);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (arch === 3) {
+      for (const side of [-1, 1]) {
+        for (let li = 0; li < 4; li++) {
+          const by = (li - 1.5) * s * 0.26;
+          const wig = Math.sin(t * 5 + li * 1.3 + side) * s * 0.1;
+          ctx.beginPath();
+          ctx.moveTo(side * s * 0.36, by);
+          ctx.lineTo(side * s * 0.92, by - s * 0.32 + wig);
+          ctx.lineTo(side * s * 1.24, by + s * 0.36 + wig);
+          ctx.stroke();
+        }
+      }
+    } else if (arch === 4) {
+      for (let i = 0; i < 4; i++) {
+        const a = t * 0.7 + (i * Math.PI) / 2;
+        ctx.fillStyle = "#d8d8e2";
+        _diamondPath(ctx, Math.cos(a) * s * 1.08, Math.sin(a) * s * 1.08, s * 0.15, s * 0.15);
+        ctx.fill();
+      }
+    }
+
+    // Main multi-part angular hull (zero circular primitives)
+    ctx.fillStyle = "#22222b";
+    ctx.strokeStyle = "#8a8a98";
+    ctx.lineWidth = Math.max(1.2, s * 0.06);
+    if (arch === 1) {
+      // Split-jaw monolith behemoth
+      const gap = s * (0.08 + Math.max(0, Math.sin(t * 2.5)) * 0.16);
+      _polyPath(ctx, [
+        [-s * 0.86, -gap * 0.2],
+        [-s * 0.68, -s * 0.78],
+        [s * 0.68, -s * 0.78],
+        [s * 0.86, -gap * 0.2],
+        [s * 0.42, -gap * 0.5],
+        [-s * 0.42, -gap * 0.5],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+      _polyPath(ctx, [
+        [-s * 0.78, gap * 0.5],
+        [s * 0.78, gap * 0.5],
+        [s * 0.58, s * 0.82],
+        [0, s * 0.94],
+        [-s * 0.58, s * 0.82],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+    } else if (arch === 4) {
+      const oct = [];
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i * Math.PI) / 4;
+        oct.push([Math.cos(a) * s * 0.86, Math.sin(a) * s * 0.86]);
+      }
+      _polyPath(ctx, oct);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      _polyPath(ctx, [
+        [0, -s * 0.92],
+        [s * 0.76, -s * 0.42],
+        [s * 0.62, s * 0.54],
+        [0, s * 0.92],
+        [-s * 0.62, s * 0.54],
+        [-s * 0.76, -s * 0.42],
+      ]);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Angular crown / horns
+    ctx.fillStyle = "#c8c8d4";
+    if ((h >> 3) % 2 === 0) {
+      for (const side of [-1, 1]) {
+        _polyPath(ctx, [
+          [side * s * 0.28, -s * 0.68],
+          [side * s * 0.82, -s * 1.18],
+          [side * s * 0.52, -s * 0.52],
+        ]);
+        ctx.fill();
+      }
+    } else {
+      _polyPath(ctx, [
+        [-s * 0.48, -s * 0.68],
+        [-s * 0.56, -s * 1.12],
+        [-s * 0.18, -s * 0.86],
+        [0, -s * 1.24],
+        [s * 0.18, -s * 0.86],
+        [s * 0.56, -s * 1.12],
+        [s * 0.48, -s * 0.68],
+      ]);
+      ctx.fill();
+    }
+
+    // Glowing angular diamond slit-eyes
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = "#ffffff";
+    ctx.shadowBlur = Math.max(4, s * 0.35);
+    const eyeMode = (h >> 5) % 3;
+    if (eyeMode === 0) {
+      _diamondPath(ctx, -s * 0.28, -s * 0.18, s * 0.18, s * 0.08);
+      ctx.fill();
+      _diamondPath(ctx, s * 0.28, -s * 0.18, s * 0.18, s * 0.08);
+      ctx.fill();
+    } else if (eyeMode === 1) {
+      _diamondPath(ctx, 0, -s * 0.16, s * 0.44, s * 0.11);
+      ctx.fill();
+    } else {
+      _diamondPath(ctx, -s * 0.28, -s * 0.12, s * 0.15, s * 0.07);
+      ctx.fill();
+      _diamondPath(ctx, s * 0.28, -s * 0.12, s * 0.15, s * 0.07);
+      ctx.fill();
+      _diamondPath(ctx, 0, -s * 0.34, s * 0.12, s * 0.14);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  }
+
   function drawBossMiniPortrait(cvs, boss) {
     const ctx = cvs.getContext("2d");
     if (!ctx) return;
-    ctx.fillStyle = "#121216";
+    ctx.fillStyle = "#101014";
     ctx.fillRect(0, 0, 48, 48);
-
     ctx.save();
-    ctx.translate(24, 24);
-
-    // Dark pulsing beast / warden silhouette
-    ctx.fillStyle = "#22222a";
-    ctx.beginPath();
-    ctx.arc(0, 2, 16, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Horns / spikes
-    ctx.strokeStyle = "#444450";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-10, -6);
-    ctx.lineTo(-17, -18);
-    ctx.moveTo(10, -6);
-    ctx.lineTo(17, -18);
-    ctx.stroke();
-
-    // Sinister glowing eye
-    ctx.fillStyle = "#ffffff";
-    ctx.shadowColor = "#ffffff";
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(0, -2, 5, 0, Math.PI * 2);
-    ctx.fill();
-
+    ctx.translate(24, 25);
+    drawAngularBossCanvas(ctx, boss, 14.5, 0);
     ctx.restore();
   }
 
@@ -937,7 +1092,7 @@ export function initInteractiveCodex() {
     elCutsceneBossSubtitle.textContent = `«${boss.quote || boss.title || "Тьма поглотит твой свет"}»`;
     cutsceneModal.classList.add("open");
 
-    // Animate boss cutscene portrait
+    // Animate angular multi-part boss cutscene portrait
     if (cutsceneBossCanvas) {
       const ctx = cutsceneBossCanvas.getContext("2d");
       let start = performance.now();
@@ -948,47 +1103,8 @@ export function initInteractiveCodex() {
 
         ctx.clearRect(0, 0, cutsceneBossCanvas.width, cutsceneBossCanvas.height);
         ctx.save();
-        ctx.translate(64, 64);
-
-        // Sinister radial dark energy
-        const pulse = 1 + Math.sin(t * 4) * 0.08;
-        const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, 50 * pulse);
-        grad.addColorStop(0, "rgba(255, 255, 255, 0.4)");
-        grad.addColorStop(0.5, "rgba(255, 255, 255, 0.08)");
-        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, 54 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Monster head
-        ctx.fillStyle = "#1e1e24";
-        ctx.beginPath();
-        ctx.arc(0, 0, 32 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Horns
-        ctx.strokeStyle = "#888894";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(-18, -12);
-        ctx.lineTo(-34, -38);
-        ctx.moveTo(18, -12);
-        ctx.lineTo(34, -38);
-        ctx.stroke();
-
-        // Central Eye
-        ctx.fillStyle = "#ffffff";
-        ctx.shadowColor = "#ffffff";
-        ctx.shadowBlur = 18;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 12, 18, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#000000";
-        ctx.shadowBlur = 0;
-        ctx.fillRect(-2, -10, 4, 20);
-
+        ctx.translate(64, 66);
+        drawAngularBossCanvas(ctx, boss, 36, t);
         ctx.restore();
         cutsceneAnimId = requestAnimationFrame(animateCutscene);
       }

@@ -8,7 +8,7 @@ MOD_META = {
     "version": "1.1",
     "author": "ChronoSmith",
     "scope": "global",
-    "description": "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу заряд для обоих спутников.",
+    "description": "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу зарядов для обоих спутников.",
     "description_en": "Grants +1 Soul Heart on each new floor and unlocks Chain-Arc shots for solo & co-op runs.",
 }
 

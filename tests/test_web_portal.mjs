@@ -159,14 +159,14 @@ test('mod moderation validation, security scan, and Firestore payload builder en
   assert.ok(invalidPayload.errors.length >= 1);
 
   const validPayload = validateModSubmissionPayload({
-    title: 'Crystal Tear Relic',
-    filename: 'crystal_tear.py',
+    title: 'Crystal Bolt Relic',
+    filename: 'crystal_bolt.py',
     authorName: 'Tester',
     category: 'item',
     version: '1.2',
-    description: 'Добавляет слёзы с кристальным уроном в комнаты.',
+    description: 'Добавляет заряды с кристальным уроном в комнаты.',
     moderatorNote: 'Tested in coop',
-    code: 'def on_register(api):\n    api.add_item({"id": "crystal_tear", "name": "Crystal Tear"})\n',
+    code: 'def on_register(api):\n    api.add_item({"id": "crystal_bolt", "name": "Crystal Bolt"})\n',
   });
   assert.equal(validPayload.valid, true, validPayload.errors.join('; '));
   assert.deepEqual(validPayload.normalized.hooks, ['on_register']);

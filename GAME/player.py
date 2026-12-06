@@ -1,10 +1,17 @@
 import math
 import random
 import pygame
-from bullet import AfterimageParticle, RingParticle, SplashParticle, Tear
+from bullet import AfterimageParticle, RingParticle, SplashParticle, Projectile
+from hero_visuals import draw_humanoid_hero, get_hero_weapon_profile
 from enemy import BlueFly
 from heroes import get_hero
-from items import get_item_by_id, get_random_item
+from items import (
+    RELIC_OVERRIDES,
+    evaluate_relic_synergies,
+    get_item_by_id,
+    get_random_item,
+    get_synergy_stat_totals,
+)
 from settings import (
     PLAYABLE_BOTTOM,
     PLAYABLE_LEFT,
@@ -99,8 +106,8 @@ class Player:
         self.speed = float(hero["speed"])
         self.damage = float(hero["damage"])
         self.fire_delay = float(hero["fire_delay"])
-        self.tear_speed = float(hero["tear_speed"])
-        self.tear_range = float(hero["tear_range"])
+        self.shot_speed = float(hero["shot_speed"])
+        self.shot_range = float(hero["shot_range"])
         self.luck = int(hero["luck"])
         self.coins = int(hero["coins"])
         self.bombs = int(hero["bombs"])
@@ -116,6 +123,12 @@ class Player:
         self.has_holy = bool(hero.get("has_holy", False))
         self.has_bone = hero_id == "forgotten"
         self.has_brimstone = hero_id == "azazel"
+        self.weapon_profile = get_hero_weapon_profile(hero_id)
+        self.anim_state = "idle"
+        self.prev_anim_state = "idle"
+        self.anim_blend = 1.0
+        self.anim_time = 0.0
+        self.attack_swing_dir = 1.0
         self.has_boomerang = False
         self.has_coal = False
         self.has_wafer = False
@@ -213,8 +226,8 @@ class Player:
         self.melee_is_finisher = False
         self.melee_hits = 0
         self.melee_kills = 0
-        self.has_explosive_tears = False
-        self.has_lobbed_tears = False
+        self.has_explosive_shots = False
+        self.has_lobbed_shots = False
         self.has_seismic_boots = False
         self.has_shock_core = False
         self.has_vortex = bool(hero.get("has_vortex", False))
@@ -222,6 +235,22 @@ class Player:
         self.has_dash_strike = bool(hero.get("has_dash_strike", False))
         self.ash_bolt_every = int(hero.get("ash_bolt_every", 0))
         self.crit_chance = float(hero.get("crit_chance", 0.0))
+        self.base_crit_chance = self.crit_chance
+        self.boss_dmg_mult = 1.0
+        self.dash_cd_mult = 1.0
+        self.dash_impulse_bonus = 0.0
+        self.recoil_force_mult = 1.0
+        self.resonance_gain_mult = 1.0
+        self.relic_crit_bonus = 0.0
+        self.relic_boss_dmg = 0.0
+        self.relic_dash_cd_mult = 1.0
+        self.relic_dash_impulse = 0.0
+        self.relic_recoil_bonus = 0.0
+        self.relic_resonance_bonus = 0.0
+        self.relic_dodge_bonus = 0.0
+        self.active_synergies = []
+        self.dash_trail = []
+        self.dash_crit_timer = 0.0
         self.coin_dmg_scale = float(hero.get("coin_dmg_scale", 0.0))
         self.invis_timer = 0.0
         self.invis_cd = 0.0
@@ -534,10 +563,10 @@ class Player:
         elif iid == "mask_of_void":
             self.damage += 1.2
             self.dodge_chance = min(0.6, self.dodge_chance + 0.28)
-        elif iid == "monolith_tear":
+        elif iid == "monolith_spike":
             self.has_piercing = True
             self.has_spectral = True
-            self.tear_range += 90.0
+            self.shot_range += 90.0
         elif iid == "seers_skull":
             self.luck += 2
             self.damage += 1.5
@@ -568,16 +597,16 @@ class Player:
             self.multi_shot = max(self.multi_shot, 2)
         elif iid == "my_reflection":
             self.has_boomerang = True
-            self.tear_range += 80.0
+            self.shot_range += 80.0
         elif iid == "number_one":
             self.fire_delay = max(5.0, self.fire_delay - 5.0)
-            self.tear_range = max(240.0, self.tear_range - 70.0)
+            self.shot_range = max(240.0, self.shot_range - 70.0)
         elif iid == "phantom_blade":
             self.has_piercing = True
             self.has_spectral = True
         elif iid == "twilight_prism":
             self.damage += 1.0
-            self.tear_range += 80.0
+            self.shot_range += 80.0
             self.fire_delay = max(6.0, self.fire_delay - 2.0)
         elif iid == "guardian_shard":
             self.orbitals += 1
@@ -602,7 +631,7 @@ class Player:
             self.hp = self.max_hp
             self.damage = (self.damage + 1.0) * 1.25
             self.speed += 0.5
-            self.tear_range += 60.0
+            self.shot_range += 60.0
         elif iid in ("brimstone", "brimstone_pact"):
             self.has_brimstone = True
             self.has_piercing = True
@@ -639,7 +668,7 @@ class Player:
             self.speed += 0.7
         elif iid == "tooth_picks":
             self.fire_delay = max(6.0, self.fire_delay - 2.5)
-            self.tear_speed += 1.2
+            self.shot_speed += 1.2
         elif iid in ("steven", "blood_martyr", "tough_love", "cat_head"):
             self.damage += 1.4
         elif iid == "sacred_heart":
@@ -659,11 +688,11 @@ class Player:
             self.speed += 0.8
         elif iid in ("cat_o_nine_tails", "iron_bar", "synthoil", "jesus_juice", "growth_hormones", "stigmata"):
             self.damage += 0.9
-            self.tear_speed += 0.8
-            self.tear_range += 35.0
+            self.shot_speed += 0.8
+            self.shot_range += 35.0
         elif iid in ("moms_heels", "roid_rage", "wooden_spoon", "speed_ball"):
             self.speed += 0.65
-            self.tear_range += 50.0
+            self.shot_range += 50.0
         elif iid == "wire_coat_hanger":
             self.fire_delay = max(5.0, self.fire_delay - 3.0)
         elif iid == "skeleton_key":
@@ -676,7 +705,7 @@ class Player:
         elif iid == "a_dollar":
             self.coins += 30
         elif iid == "magic_8_ball":
-            self.tear_speed += 1.0
+            self.shot_speed += 1.0
             self.luck += 1
         elif iid in ("rosary", "mitre"):
             self.soul_hp += 4
@@ -706,7 +735,7 @@ class Player:
         elif iid == "stem_cells":
             self.max_hp += 2
             self.hp = min(self.max_hp, self.hp + 2)
-            self.tear_speed += 0.8
+            self.shot_speed += 0.8
         elif iid == "black_lotus":
             self.max_hp += 2
             self.hp = min(self.max_hp, self.hp + 2)
@@ -717,7 +746,7 @@ class Player:
             self.speed = max(2.2, self.speed - 0.2)
             self.soul_hp += 2
         elif iid == "torn_photo":
-            self.tear_speed += 1.2
+            self.shot_speed += 1.2
             self.fire_delay = max(6.0, self.fire_delay - 2.0)
         elif iid == "blood_bag":
             self.max_hp += 2
@@ -760,12 +789,12 @@ class Player:
             self.damage += 1.4
         elif iid == "lump_of_coal":
             self.has_coal = True
-        elif iid == "blast_tear":
-            self.has_explosive_tears = True
+        elif iid == "blast_charge":
+            self.has_explosive_shots = True
             self.damage += 1.2
         elif iid == "mortar_eye":
-            self.has_lobbed_tears = True
-            self.tear_range += 80.0
+            self.has_lobbed_shots = True
+            self.shot_range += 80.0
             self.damage += 0.9
         elif iid == "seismic_boots":
             self.has_seismic_boots = True
@@ -811,9 +840,9 @@ class Player:
             if item_data.get("orbitals_add"):
                 self.orbitals = max(0, self.orbitals + int(item_data["orbitals_add"]))
             if item_data.get("range_add"):
-                self.tear_range = max(160.0, self.tear_range + float(item_data["range_add"]))
-            if item_data.get("tear_speed_add"):
-                self.tear_speed = max(3.0, self.tear_speed + float(item_data["tear_speed_add"]))
+                self.shot_range = max(160.0, self.shot_range + float(item_data["range_add"]))
+            if item_data.get("shot_speed_add"):
+                self.shot_speed = max(3.0, self.shot_speed + float(item_data["shot_speed_add"]))
             if item_data.get("luck_add"):
                 self.luck += int(item_data["luck_add"])
             if item_data.get("coins_add"):
@@ -836,10 +865,56 @@ class Player:
                 if item_data.get(flag):
                     setattr(self, flag, True)
 
+        ov = RELIC_OVERRIDES.get(iid)
+        mech = (ov.get("mech") if ov else None) or item_data.get("mech") or {}
+        if mech:
+            self.relic_crit_bonus += float(mech.get("crit_bonus", 0.0))
+            self.relic_boss_dmg += float(mech.get("boss_dmg_mult", 0.0))
+            if mech.get("dash_cd_mult"):
+                self.relic_dash_cd_mult *= float(mech["dash_cd_mult"])
+            self.relic_dash_impulse += float(mech.get("dash_impulse", 0.0))
+            self.relic_recoil_bonus += float(mech.get("recoil_force", 0.0))
+            self.relic_resonance_bonus += float(mech.get("resonance_gain", 0.0))
+            if mech.get("dodge_bonus"):
+                self.dodge_chance = min(0.68, self.dodge_chance + float(mech["dodge_bonus"]))
+            if mech.get("pierce"):
+                self.has_piercing = True
+            if mech.get("spectral"):
+                self.has_spectral = True
+            if mech.get("homing"):
+                self.has_homing = True
+            if mech.get("bouncing"):
+                self.has_bouncing = True
+            if mech.get("vortex"):
+                self.has_vortex = True
+            if mech.get("chain_arc"):
+                self.has_chain_arc = True
+        self._recompute_synergies()
+
         if not silent:
             play_sound("item")
 
-    def use_active(self, room, tears, enemies, particles):
+    def _recompute_synergies(self):
+        owned = set(self.collected_ids)
+        for act in getattr(self, "active_items", ()):
+            if isinstance(act, dict) and act.get("id"):
+                owned.add(act["id"])
+        self.active_synergies = evaluate_relic_synergies(owned)
+        syn = get_synergy_stat_totals(self.active_synergies)
+        self.crit_chance = min(0.75, float(getattr(self, "base_crit_chance", 0.0)) + self.relic_crit_bonus + syn["crit_bonus"])
+        self.boss_dmg_mult = min(2.8, 1.0 + self.relic_boss_dmg + syn["boss_dmg_mult"])
+        self.dash_cd_mult = max(0.45, self.relic_dash_cd_mult * syn["dash_cd_mult"])
+        self.dash_impulse_bonus = min(0.85, self.relic_dash_impulse + syn["dash_impulse"])
+        self.recoil_force_mult = min(2.5, 1.0 + self.relic_recoil_bonus + syn["recoil_force"])
+        self.resonance_gain_mult = min(3.0, 1.0 + self.relic_resonance_bonus + syn["resonance_gain"])
+        if syn["chain_arc"]:
+            self.has_chain_arc = True
+        if syn["vortex"]:
+            self.has_vortex = True
+        if syn["dash_strike"]:
+            self.has_dash_strike = True
+
+    def use_active(self, room, shots, enemies, particles):
         if self.active_item is None:
             self.last_active_status = ("no_item", "")
             return False
@@ -923,8 +998,8 @@ class Player:
             self.wisps = min(8, self.wisps + 3)
         elif iid == "krampus_head":
             for dir_x, dir_y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                tears.append(
-                    Tear(
+                shots.append(
+                    Projectile(
                         self.x,
                         self.y,
                         dir_x * 9.5,
@@ -978,14 +1053,14 @@ class Player:
             dmg = self.get_effective_damage() * 1.15
             for i in range(8):
                 a = i * (math.pi / 4.0)
-                tears.append(
-                    Tear(
+                shots.append(
+                    Projectile(
                         self.x,
                         self.y,
-                        math.cos(a) * (self.tear_speed * 0.95),
-                        math.sin(a) * (self.tear_speed * 0.95),
+                        math.cos(a) * (self.shot_speed * 0.95),
+                        math.sin(a) * (self.shot_speed * 0.95),
                         damage=dmg,
-                        max_range=self.tear_range * 0.95,
+                        max_range=self.shot_range * 0.95,
                         radius=7.5,
                         poison=True,
                         spectral=True,
@@ -1006,20 +1081,20 @@ class Player:
                     if dist_e < 165.0:
                         nd = dist_e or 1.0
                         e.take_damage(10.0, (dx_e / nd) * 9.0, (dy_e / nd) * 9.0)
-        elif iid == "seraph_bell":
+        elif iid == "seraph_resonator":
             self.holy_mantle = True
             self.mantle_broken_room = False
             dmg = self.get_effective_damage() * 1.25
             for i in range(8):
                 a = i * (math.pi / 4.0)
-                tears.append(
-                    Tear(
+                shots.append(
+                    Projectile(
                         self.x,
                         self.y,
-                        math.cos(a) * self.tear_speed,
-                        math.sin(a) * self.tear_speed,
+                        math.cos(a) * self.shot_speed,
+                        math.sin(a) * self.shot_speed,
                         damage=dmg,
-                        max_range=self.tear_range * 1.1,
+                        max_range=self.shot_range * 1.1,
                         radius=7.5,
                         homing=True,
                         holy=True,
@@ -1032,14 +1107,14 @@ class Player:
             dmg = self.get_effective_damage() * 1.45
             for i in range(6):
                 a = i * (math.pi / 3.0)
-                tears.append(
-                    Tear(
+                shots.append(
+                    Projectile(
                         self.x,
                         self.y,
-                        math.cos(a) * (self.tear_speed * 0.85),
-                        math.sin(a) * (self.tear_speed * 0.85),
+                        math.cos(a) * (self.shot_speed * 0.85),
+                        math.sin(a) * (self.shot_speed * 0.85),
                         damage=dmg,
-                        max_range=min(280.0, self.tear_range * 0.78),
+                        max_range=min(280.0, self.shot_range * 0.78),
                         radius=8.5,
                         explosive=True,
                         lobbed=True,
@@ -1072,26 +1147,39 @@ class Player:
         self.hp = min(self.max_hp, self.hp + int(max(1, amount)))
         return True
 
-    def try_dash(self, mx, my, particles, tears=None, enemies=None):
+    def try_dash(self, mx, my, particles, shots=None, enemies=None):
         if self.dash_cd > 0 or self.dash_timer > 0:
             return False
         dx, dy = (mx, my) if (mx != 0 or my != 0) else self.facing
         d = math.hypot(dx, dy) or 1.0
-        self.dash_vx = (dx / d) * 11.5
-        self.dash_vy = (dy / d) * 11.5
-        self.dash_timer = 11.0
-        self.dash_cd = self.dash_max_cd * (0.6 if self.has_effect("haste") else 1.0)
-        self.invuln_timer = max(self.invuln_timer, 14.0)
-        self.scale_vel += 0.20
+        ux, uy = dx / d, dy / d
+        impulse = 11.8 * (1.0 + float(getattr(self, "dash_impulse_bonus", 0.0)))
+        self.dash_vx = ux * impulse
+        self.dash_vy = uy * impulse
+        self.dash_timer = 12.0
+        cd_mult = float(getattr(self, "dash_cd_mult", 1.0)) * (0.6 if self.has_effect("haste") else 1.0)
+        self.dash_cd = max(18.0, self.dash_max_cd * cd_mult)
+        self.dash_crit_timer = 48.0
+        self.invuln_timer = max(self.invuln_timer, 15.0)
+        self.scale_vel += 0.24
+        self.face_angle = math.atan2(uy, ux)
+        self.facing = (ux, uy)
+        self.dash_trail.append([self.x, self.y, self.face_angle, 1.0])
         play_sound("teleport")
-        for _ in range(6):
+        particles.append(RingParticle(self.x, self.y, 24, (242, 242, 242), 10, 2))
+        for _ in range(7):
+            spread = random.uniform(-0.65, 0.65)
+            ba = self.face_angle + math.pi + spread
+            spd_p = random.uniform(2.0, 4.4)
+            particles.append(SplashParticle(self.x, self.y, math.cos(ba) * spd_p, math.sin(ba) * spd_p, (238, 238, 238), 2, 13))
+        for _ in range(5):
             particles.append(AfterimageParticle(self.x, self.y, int(self.get_effective_radius() + 3), (228, 228, 228), 14))
         if self.hero_id == "nocturne" or self.has_dash_strike:
-            if tears is not None:
+            if shots is not None:
                 dmg = self.get_effective_damage() * (0.95 if self.has_dash_strike else 0.9)
                 for a in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
-                    tears.append(
-                        Tear(
+                    shots.append(
+                        Projectile(
                             self.x,
                             self.y,
                             math.cos(a) * 8.4,
@@ -1155,7 +1243,7 @@ class Player:
         haste_mult = 0.65 if self.has_effect("haste") else 1.0
         self.bomb_cd = self.bomb_max_cd * haste_mult
 
-    def try_melee(self, aim_x, aim_y, room, enemies, enemy_projectiles, particles, tears=None):
+    def try_melee(self, aim_x, aim_y, room, enemies, enemy_projectiles, particles, shots=None):
         if self.melee_cd > 0.0:
             return {"hit": False, "enemies_hit": 0, "kills": 0, "deflected": 0, "obstacles_broken": 0, "turrets_broken": 0, "combo": 0}
         dx, dy = (aim_x, aim_y) if (aim_x != 0 or aim_y != 0) else self.facing
@@ -1245,11 +1333,11 @@ class Player:
                 if pd <= 36.0 or ang_diff <= half_arc + 0.18:
                     ep.alive = False
                     deflected += 1
-                    # Reflect deflected projectile back as a high-speed friendly tear!
-                    if tears is not None:
+                    # Reflect deflected projectile back as a high-speed friendly charge!
+                    if shots is not None:
                         spd = max(8.5, math.hypot(getattr(ep, "vx", 0.0), getattr(ep, "vy", 0.0)) * 1.45)
-                        tears.append(
-                            Tear(
+                        shots.append(
+                            Projectile(
                                 ep.x,
                                 ep.y,
                                 ux * spd,
@@ -1357,72 +1445,91 @@ class Player:
     def is_dead(self):
         return (self.hp + self.soul_hp + self.black_hp) <= 0
 
-    def _spawn_salvo(self, sx, sy, aim_x, aim_y, tears, scale_dmg=1.0):
+    def _spawn_salvo(self, sx, sy, aim_x, aim_y, shots, scale_dmg=1.0):
+        wp = get_hero_weapon_profile(self.hero_id)
+        wflags = wp.get("flags", ())
         base_ang = math.atan2(aim_y, aim_x)
-        count = self.multi_shot
-        spread = 0.16 if count <= 3 else 0.14
+        count = self.multi_shot + int(wp.get("extra_count", 0))
+        spread = (0.16 if count <= 3 else 0.14) * float(wp.get("spread_mult", 1.0))
         half = (count - 1) / 2.0
         is_ambush = self.invis_timer > 0.0
+        pierce_every = int(wp.get("pierce_every", 0))
         is_ash_bolt = (self.ash_bolt_every > 0 and self.shots_fired > 0 and (self.shots_fired % self.ash_bolt_every == 0))
+        is_wp_pierce = (pierce_every > 0 and self.shots_fired > 0 and (self.shots_fired % pierce_every == 0))
         is_crit = (self.crit_chance > 0.0 and random.random() < self.crit_chance)
-        dmg = self.get_effective_damage() * scale_dmg * (self.ambush_mult if is_ambush else 1.0)
+        dmg = self.get_effective_damage() * scale_dmg * float(wp.get("dmg_mult", 1.0)) * (self.ambush_mult if is_ambush else 1.0)
         if is_ash_bolt:
             dmg *= 1.45
         if is_crit:
             dmg *= 1.75
-        rad = 7.0 + min(6.0, max(0.0, (dmg - 3.5) * 0.7))
+        rad = max(4.2, 7.0 + float(wp.get("radius_bonus", 0.0)) + min(6.0, max(0.0, (dmg - 3.5) * 0.7)))
         if is_ambush or is_ash_bolt or is_crit:
             rad += 2.2
         if self.has_effect("giant"):
             rad *= 1.35
-        eff_homing = self.has_homing or self.has_effect("homing")
-        eff_spectral = self.has_spectral or self.has_effect("spectral")
-        eff_poison = self.has_poison or self.has_effect("poison_touch")
-        eff_brim = self.has_brimstone or self.has_effect("brimstone")
-        eff_pierce = self.has_piercing or eff_brim or is_ash_bolt
+        eff_homing = self.has_homing or self.has_effect("homing") or ("homing" in wflags)
+        eff_spectral = self.has_spectral or self.has_effect("spectral") or ("spectral" in wflags)
+        eff_poison = self.has_poison or self.has_effect("poison_touch") or ("poison" in wflags)
+        eff_brim = self.has_brimstone or self.has_effect("brimstone") or ("brimstone" in wflags)
+        eff_pierce = self.has_piercing or eff_brim or is_ash_bolt or is_wp_pierce or ("piercing" in wflags)
+        eff_bounce = self.has_bouncing or ("bouncing" in wflags)
+        eff_split = self.has_splitting or ("splitting" in wflags)
+        eff_holy = self.has_holy or ("holy" in wflags)
+        eff_bone = self.has_bone or ("bone" in wflags)
+        eff_boom = self.has_boomerang or ("boomerang" in wflags)
+        eff_shock = self.has_shock_core or ("shockwave" in wflags)
+        eff_vortex = self.has_vortex or ("vortex" in wflags)
+        eff_chain = self.has_chain_arc or ("chain_arc" in wflags)
+        eff_speed = self.shot_speed * float(wp.get("speed_mult", 1.0))
+        eff_range = self.shot_range * float(wp.get("range_mult", 1.0))
         for i in range(count):
             a = base_ang + (i - half) * spread
-            vx = math.cos(a) * self.tear_speed + self.vx * 0.22
-            vy = math.sin(a) * self.tear_speed + self.vy * 0.22
-            tears.append(
-                Tear(
+            vx = math.cos(a) * eff_speed + self.vx * 0.22
+            vy = math.sin(a) * eff_speed + self.vy * 0.22
+            shots.append(
+                Projectile(
                     sx,
                     sy,
                     vx,
                     vy,
                     damage=dmg,
-                    max_range=self.tear_range,
+                    max_range=eff_range,
                     radius=rad,
-                    color=self.hero["color_tear"],
+                    color=self.hero["color_shot"],
                     piercing=eff_pierce,
-                    bouncing=self.has_bouncing,
+                    bouncing=eff_bounce,
                     homing=eff_homing,
-                    splitting=self.has_splitting,
+                    splitting=eff_split,
                     spectral=eff_spectral,
                     poison=eff_poison,
-                    holy=self.has_holy,
-                    bone=self.has_bone,
+                    holy=eff_holy,
+                    bone=eff_bone,
                     brimstone=eff_brim,
-                    boomerang=self.has_boomerang,
+                    boomerang=eff_boom,
                     coal=self.has_coal,
-                    explosive=self.has_explosive_tears,
-                    lobbed=self.has_lobbed_tears,
-                    shockwave=self.has_shock_core,
-                    vortex=self.has_vortex,
-                    chain_arc=self.has_chain_arc,
+                    explosive=self.has_explosive_shots,
+                    lobbed=self.has_lobbed_shots,
+                    shockwave=eff_shock,
+                    vortex=eff_vortex,
+                    chain_arc=eff_chain,
                     ambush=is_ambush,
-                    blast_radius=(74.0 if self.has_shock_core else 58.0),
+                    blast_radius=(74.0 if eff_shock else 58.0),
                     owner_x=sx,
                     owner_y=sy,
+                    weapon_style=wp.get("style", "default"),
+                    wave_amp=float(wp.get("wave_amp", 0.0)),
+                    wave_freq=float(wp.get("wave_freq", 0.0)),
+                    accel=float(wp.get("accel", 0.0)),
                 )
             )
 
-    def shoot(self, aim_x, aim_y, tears):
+    def shoot(self, aim_x, aim_y, shots):
         if self.shoot_cd > 0 or (aim_x == 0 and aim_y == 0):
             return False
         was_ambush = self.invis_timer > 0.0
         self.shoot_cd = self.get_effective_fire_delay()
         self.shoot_anim = 10.0
+        self.attack_swing_dir = -getattr(self, "attack_swing_dir", 1.0)
         self.shots_fired += 1
         self.scale_vel -= 0.09
         d = math.hypot(aim_x, aim_y) or 1.0
@@ -1431,18 +1538,18 @@ class Player:
         play_sound("shoot")
         if self.hero_id == "lilith":
             ix, iy = self.incubus_pos
-            self._spawn_salvo(ix, iy, aim_x, aim_y, tears, 1.0)
+            self._spawn_salvo(ix, iy, aim_x, aim_y, shots, 1.0)
             for _ in range(self.room_extra_familiars):
-                self._spawn_salvo(ix + 10, iy - 8, aim_x, aim_y, tears, 0.85)
+                self._spawn_salvo(ix + 10, iy - 8, aim_x, aim_y, shots, 0.85)
         else:
-            self._spawn_salvo(self.x, self.y - 4.0, aim_x, aim_y, tears, 1.0)
+            self._spawn_salvo(self.x, self.y - 4.0, aim_x, aim_y, shots, 1.0)
             total_inc = self.incubus_count + self.room_extra_familiars
             if total_inc > 0:
                 ix, iy = self.incubus_pos
                 for inc_i in range(min(4, total_inc)):
                     off_x = (inc_i % 2) * 10 - 5
                     off_y = -(inc_i // 2) * 8
-                    self._spawn_salvo(ix + off_x, iy + off_y, aim_x, aim_y, tears, 0.75)
+                    self._spawn_salvo(ix + off_x, iy + off_y, aim_x, aim_y, shots, 0.75)
         if was_ambush:
             self.invis_timer = min(self.invis_timer, 10.0)
 
@@ -1451,14 +1558,14 @@ class Player:
             ux, uy = aim_x / d, aim_y / d
             wisp_dmg = max(1.5, self.get_effective_damage() * 0.45)
             for wx, wy in wisp_pts[:8]:
-                tears.append(
-                    Tear(
+                shots.append(
+                    Projectile(
                         wx,
                         wy,
-                        ux * (self.tear_speed * 1.05),
-                        uy * (self.tear_speed * 1.05),
+                        ux * (self.shot_speed * 1.05),
+                        uy * (self.shot_speed * 1.05),
                         damage=wisp_dmg,
-                        max_range=self.tear_range * 0.78,
+                        max_range=self.shot_range * 0.78,
                         radius=4.5,
                         color=(250, 250, 250),
                         spectral=True,
@@ -1529,10 +1636,43 @@ class Player:
         self.scale_x = clamp(self.scale_x, 0.78, 1.24)
         self.scale_y = 2.0 - self.scale_x
 
+        # Smooth animation state machine: hurt > dash > attack > move > idle
+        if self.hurt_flash > 0.0:
+            next_state = "hurt"
+        elif self.dash_timer > 0.0:
+            next_state = "dash"
+        elif self.shoot_anim > 0.0 or self.melee_slash_timer > 0.0:
+            next_state = "attack"
+        elif (abs(mx) + abs(my) > 0.05) or (abs(self.vx) + abs(self.vy) > 0.35):
+            next_state = "move"
+        else:
+            next_state = "idle"
+        if next_state != self.anim_state:
+            self.prev_anim_state = self.anim_state
+            self.anim_state = next_state
+            self.anim_blend = 0.0
+        else:
+            self.anim_blend = min(1.0, self.anim_blend + 0.24 * dt)
+        self.anim_time += dt
+
+        if self.dash_crit_timer > 0.0:
+            self.dash_crit_timer = max(0.0, self.dash_crit_timer - dt)
+        if self.dash_trail:
+            kept_trail = []
+            for node in self.dash_trail:
+                node[3] -= 0.085 * dt
+                if node[3] > 0.04:
+                    kept_trail.append(node)
+            self.dash_trail = kept_trail[-10:]
+
         if self.dash_timer > 0:
             self.dash_timer = max(0.0, self.dash_timer - dt)
-            self.vx = self.dash_vx
-            self.vy = self.dash_vy
+            # Smooth front-loaded dash impulse curve with crisp tail deceleration
+            frac = clamp(self.dash_timer / 12.0, 0.0, 1.0)
+            ease = 0.58 + 0.62 * (frac ** 0.65)
+            self.vx = self.dash_vx * ease
+            self.vy = self.dash_vy * ease
+            self.dash_trail.append([self.x, self.y, self.face_angle, 0.92])
             if int(self.dash_timer) % 2 == 0:
                 particles.append(AfterimageParticle(self.x, self.y, int(self.get_effective_radius() + 2), (225, 225, 225), 11))
         else:
@@ -1598,7 +1738,7 @@ class Player:
                 "y": self.y,
                 "radius": slam_rad,
                 "damage": slam_dmg,
-                "explosive": bool(land_empowered or self.has_seismic_boots or self.has_explosive_tears),
+                "explosive": bool(land_empowered or self.has_seismic_boots or self.has_explosive_shots),
             }
             particles.append(RingParticle(self.x, self.y + 6, int(slam_rad), (242, 242, 242), 20, width=2))
 
@@ -1655,6 +1795,19 @@ class Player:
             air_z=self.air_z,
             alpha=88 if self.air_z > 4.0 else 132,
         )
+        if self.dash_trail:
+            for tx, ty, tang, tlife in self.dash_trail:
+                lum = int(clamp(90 + 160 * tlife, 60, 250))
+                fwd_x, fwd_y = math.cos(tang), math.sin(tang)
+                side_x, side_y = -fwd_y, fwd_x
+                sz = 10.0 + 7.0 * tlife
+                chev = [
+                    (tx + fwd_x * sz * 0.95, ty - self.air_z + fwd_y * sz * 0.95),
+                    (tx - fwd_x * sz * 0.55 + side_x * sz * 0.72, ty - self.air_z - fwd_y * sz * 0.55 + side_y * sz * 0.72),
+                    (tx - fwd_x * sz * 0.15, ty - self.air_z - fwd_y * sz * 0.15),
+                    (tx - fwd_x * sz * 0.55 - side_x * sz * 0.72, ty - self.air_z - fwd_y * sz * 0.55 - side_y * sz * 0.72),
+                ]
+                draw_aa_poly(screen, (lum, lum, lum), chev)
         if self.melee_slash_timer > 0:
             max_t = 14.0 if self.melee_is_finisher else 11.0
             frac = clamp(self.melee_slash_timer / max_t, 0.0, 1.0)
@@ -1739,140 +1892,31 @@ class Player:
         dy = self.y + hover - self.air_z
 
         if not blink:
-            left_pts = []
-            right_pts = []
-            for idx, (cx, cy) in enumerate(self.cloak_nodes):
-                half_w = max(2.5, (11.5 - idx * 1.45) * gscale)
-                left_pts.append((cx - half_w, cy + hover + 2 - self.air_z))
-                right_pts.append((cx + half_w, cy + hover + 2 - self.air_z))
-            ribbon = left_pts + list(reversed(right_pts))
-            if len(ribbon) >= 4:
-                draw_aa_poly(screen, (14, 14, 14), ribbon)
-                inner_left = [(px + 2.0, py) for px, py in left_pts[:-1]]
-                inner_right = [(px - 2.0, py) for px, py in right_pts[:-1]]
-                if len(inner_left) >= 2:
-                    c_in = max(24, cloak_lum - 16)
-                    draw_aa_poly(screen, (c_in, c_in, c_in), inner_left + list(reversed(inner_right)))
-                    c_hi = min(244, cloak_lum + 18)
-                    pygame.draw.line(screen, (c_hi, c_hi, c_hi), (int(inner_left[0][0] + 1), int(inner_left[0][1])), (int(inner_left[-1][0] + 1), int(inner_left[-1][1])), 1)
-
-            if self.hero_id in ("azazel", "lilith") or self.has_effect("flight"):
-                flap = math.sin(self.walk_phase * 1.8 + self.idle_phase) * 3.0
-                for s in (-1, 1):
-                    wing = [(self.x, dy - 2), (self.x + s * 28, dy - 12 - flap), (self.x + s * 21, dy + 10)]
-                    draw_aa_poly(screen, (14, 14, 14), wing)
-                    wing_in = [(self.x, dy - 2), (self.x + s * 23, dy - 9 - flap), (self.x + s * 17, dy + 7)]
-                    draw_aa_poly(screen, (52, 52, 52), wing_in)
-            elif self.hero_id == "seraph":
-                flap = math.sin(self.walk_phase * 1.8 + self.idle_phase) * 3.2
-                for s in (-1, 1):
-                    wing = [(self.x, dy - 2), (self.x + s * 30, dy - 14 - flap), (self.x + s * 22, dy + 10)]
-                    draw_aa_poly(screen, (20, 20, 20), wing)
-                    wing_in = [(self.x, dy - 2), (self.x + s * 25, dy - 10 - flap), (self.x + s * 18, dy + 7)]
-                    draw_aa_poly(screen, (242, 242, 242), wing_in)
-            elif self.hero_id == "lost":
-                draw_aa_poly(screen, (186, 186, 186), [(self.x - 13, dy + 2), (self.x + 13, dy + 2), (self.x, dy + 26 + math.sin(self.idle_phase) * 2)])
-
-            tw = max(18, int(round(23 * self.scale_x * gscale)))
-            th = max(13, int(round(16 * self.scale_y * gscale)))
-            torso_rect = pygame.Rect(int(self.x - tw * 0.5 + sway_x), int(dy - 1), tw, th)
-            pygame.draw.rect(screen, (14, 14, 14), torso_rect.inflate(4, 4), border_radius=7)
-            pygame.draw.rect(screen, (cloak_lum, cloak_lum, cloak_lum), torso_rect, border_radius=6)
-            t_hi = min(248, cloak_lum + 42)
-            t_sh = max(18, cloak_lum - 26)
-            pygame.draw.line(screen, (t_hi, t_hi, t_hi), (torso_rect.left + 4, torso_rect.top + 2), (torso_rect.right - 4, torso_rect.top + 2), 1)
-            pygame.draw.line(screen, (t_sh, t_sh, t_sh), (torso_rect.left + 2, torso_rect.bottom - 4), (torso_rect.right - 2, torso_rect.bottom - 4), 2)
-            pygame.draw.rect(screen, (min(242, acc_lum + 20), min(242, acc_lum + 20), min(242, acc_lum + 20)), (torso_rect.centerx - 2, torso_rect.bottom - 5, 4, 3), border_radius=1)
-            if not self.has_effective_flight():
-                draw_aa_ellipse(screen, (14, 14, 14), self.x - 5.5, dy + 15.5 + step, 4.4, 3.6)
-                draw_aa_ellipse(screen, (14, 14, 14), self.x + 5.5, dy + 15.5 - step, 4.4, 3.6)
-                draw_aa_ellipse(screen, (158, 158, 158), self.x - 5.5, dy + 14.8 + step, 2.8, 2.0)
-                draw_aa_ellipse(screen, (158, 158, 158), self.x + 5.5, dy + 14.8 - step, 2.8, 2.0)
-
-            hand_swing = math.sin(self.walk_phase * 2.0) * 3.5 if moving else math.sin(self.idle_phase) * 1.2
-            h_hi = min(252, body_lum + 22)
-            draw_aa_circle(screen, (18, 18, 18), self.x - 14 * gscale + sway_x, dy + 6 - hand_swing, 4.2)
-            draw_aa_circle(screen, (body_lum, body_lum, body_lum), self.x - 14 * gscale + sway_x, dy + 6 - hand_swing, 2.9)
-            draw_aa_circle(screen, (h_hi, h_hi, h_hi), self.x - 14.5 * gscale + sway_x, dy + 5.2 - hand_swing, 1.3)
-            draw_aa_circle(screen, (18, 18, 18), self.x + 14 * gscale + sway_x, dy + 6 + hand_swing, 4.2)
-            draw_aa_circle(screen, (body_lum, body_lum, body_lum), self.x + 14 * gscale + sway_x, dy + 6 + hand_swing, 2.9)
-            draw_aa_circle(screen, (h_hi, h_hi, h_hi), self.x + 13.5 * gscale + sway_x, dy + 5.2 + hand_swing, 1.3)
-
-            if self.hero_id == "forgotten":
-                pygame.draw.line(screen, (242, 242, 242), (int(self.x + 14), int(dy + 6 + hand_swing)), (int(self.x + 25), int(dy - 12)), 4)
-                draw_aa_circle(screen, (246, 246, 246), self.x + 25, dy - 13, 4.5)
-
-            head_r = max(13, int(round(16.5 * (0.55 + 0.45 * self.scale_x) * gscale)))
-            head_cx = self.x + sway_x * 0.5 - self.facing[0] * recoil
-            head_cy = dy - 12 * gscale - self.facing[1] * recoil
-            head = get_disc_sprite(head_r, body_lum, outline_lum=14, hi_lum=254)
-            screen.blit(head, (int(round(head_cx - head.get_width() * 0.5)), int(round(head_cy - head.get_height() * 0.5))))
-
-            eye_y = head_cy + self.facing[1] * 2.8
-            eye_x_off = self.facing[0] * 2.8
-            eye_col = (250, 250, 250) if body_lum < 120 or self.dash_timer > 0 else (16, 16, 16)
-            if self.hero_id == "cain":
-                draw_aa_circle(screen, eye_col, head_cx - 5.2 + eye_x_off, eye_y, 3.4)
-                draw_aa_circle(screen, (248, 248, 248) if eye_col[0] < 100 else (24, 24, 24), head_cx - 5.6 + eye_x_off, eye_y - 0.8, 1.2)
-                pygame.draw.line(screen, (14, 14, 14), (int(head_cx + 1), int(eye_y - 4)), (int(head_cx + 10), int(eye_y + 3)), 4)
-            elif self.hero_id == "lilith":
-                pygame.draw.rect(screen, (16, 16, 16), (int(head_cx - 12 + eye_x_off * 0.5), int(eye_y - 4), 24, 7), border_radius=3)
-            elif self.hero_id == "warden":
-                pygame.draw.rect(screen, (16, 16, 16), (int(head_cx - 11 + eye_x_off * 0.4), int(eye_y - 3), 22, 6), border_radius=2)
-                pygame.draw.line(screen, (244, 244, 244), (int(head_cx - 7 + eye_x_off * 0.4), int(eye_y)), (int(head_cx + 7 + eye_x_off * 0.4), int(eye_y)), 2)
-            elif self.hero_id == "keeper":
-                for sx_o in (-5.5, 5.5):
-                    pygame.draw.line(screen, (16, 16, 16), (int(head_cx + sx_o - 2.5 + eye_x_off), int(eye_y - 2.5)), (int(head_cx + sx_o + 2.5 + eye_x_off), int(eye_y + 2.5)), 2)
-                    pygame.draw.line(screen, (16, 16, 16), (int(head_cx + sx_o + 2.5 + eye_x_off), int(eye_y - 2.5)), (int(head_cx + sx_o - 2.5 + eye_x_off), int(eye_y + 2.5)), 2)
-            else:
-                draw_aa_circle(screen, eye_col, head_cx - 5.5 + eye_x_off, eye_y, 3.4)
-                draw_aa_circle(screen, eye_col, head_cx + 5.5 + eye_x_off, eye_y, 3.4)
-                glint = (250, 250, 250) if eye_col[0] < 100 else (16, 16, 16)
-                draw_aa_circle(screen, glint, head_cx - 6.0 + eye_x_off, eye_y - 0.8, 1.2)
-                draw_aa_circle(screen, glint, head_cx + 5.0 + eye_x_off, eye_y - 0.8, 1.2)
-                tear_col = (244, 244, 244) if body_lum < 120 else (178, 178, 178)
-                pygame.draw.line(screen, tear_col, (int(head_cx - 5.5 + eye_x_off), int(eye_y + 3)), (int(head_cx - 5.5 + eye_x_off), int(eye_y + 9)), 2)
-                pygame.draw.line(screen, tear_col, (int(head_cx + 5.5 + eye_x_off), int(eye_y + 3)), (int(head_cx + 5.5 + eye_x_off), int(eye_y + 9)), 2)
-
-            if self.hero_id in ("azazel", "lilith"):
-                for s in (-1, 1):
-                    draw_aa_poly(screen, (16, 16, 16), [(head_cx + s * 7, head_cy - 12), (head_cx + s * 16, head_cy - 23), (head_cx + s * 12, head_cy - 8)])
-                    draw_aa_poly(screen, (acc_lum, acc_lum, acc_lum), [(head_cx + s * 8, head_cy - 12), (head_cx + s * 14, head_cy - 20), (head_cx + s * 10, head_cy - 9)])
-            elif self.hero_id == "judas":
-                pygame.draw.rect(screen, (14, 14, 14), (int(head_cx - 9), int(head_cy - 22), 18, 11), border_radius=2)
-                pygame.draw.rect(screen, (96, 96, 96), (int(head_cx - 7), int(head_cy - 20), 14, 7), border_radius=2)
-            elif self.hero_id in ("lost", "bethany", "lazarus", "seraph"):
-                draw_aa_ellipse(screen, (248, 248, 248), head_cx, head_cy - 21, 12, 4.2)
-                draw_aa_ellipse(screen, (18, 18, 18), head_cx, head_cy - 21, 6.5, 2.0)
-            elif self.hero_id == "eden":
-                draw_aa_poly(screen, (244, 244, 244), [(head_cx - 11, head_cy - 12), (head_cx - 5, head_cy - 22), (head_cx, head_cy - 14), (head_cx + 6, head_cy - 23), (head_cx + 11, head_cy - 12)])
-            elif self.hero_id == "magdalene":
-                draw_aa_circle(screen, (242, 242, 242), head_cx - 13, head_cy - 6, 4.5)
-                draw_aa_circle(screen, (242, 242, 242), head_cx + 13, head_cy - 6, 4.5)
-            elif self.hero_id == "samson":
-                pygame.draw.rect(screen, (238, 238, 238), (int(head_cx - 14), int(head_cy - 11), 28, 4), border_radius=2)
-            elif self.hero_id == "nocturne":
-                draw_aa_poly(screen, (244, 244, 244), [(head_cx - 10, head_cy - 12), (head_cx, head_cy - 25), (head_cx + 10, head_cy - 12), (head_cx, head_cy - 16)])
-            elif self.hero_id == "chrono":
-                draw_aa_ring(screen, (242, 242, 242), head_cx + 5.5 + eye_x_off, eye_y, 5.2, 1)
-                pygame.draw.line(screen, (242, 242, 242), (int(head_cx), int(head_cy - 16)), (int(head_cx), int(head_cy - 24)), 2)
-            elif self.hero_id == "alchemist":
-                draw_aa_ring(screen, (240, 240, 240), head_cx - 5.5 + eye_x_off, eye_y, 4.8, 1)
-                draw_aa_ring(screen, (240, 240, 240), head_cx + 5.5 + eye_x_off, eye_y, 4.8, 1)
-
-            _draw_hero_distinct_kit(
+            atk_p = max(self.shoot_anim / 10.0, self.melee_slash_timer / 10.0)
+            draw_humanoid_hero(
                 screen,
                 self.hero_id,
                 self.x,
-                dy,
-                head_cx,
-                head_cy,
-                hand_swing,
-                sway_x,
-                gscale,
-                acc_lum,
+                self.y,
+                body_lum,
                 cloak_lum,
-                self.idle_phase,
+                acc_lum,
+                scale=gscale,
+                scale_x=self.scale_x,
+                scale_y=self.scale_y,
+                fx=self.facing[0],
+                fy=self.facing[1],
+                walk_phase=self.walk_phase,
+                idle_phase=self.idle_phase,
+                anim_state=getattr(self, "anim_state", "move" if moving else "idle"),
+                attack_progress=atk_p,
+                swing_dir=getattr(self, "attack_swing_dir", 1.0),
+                dash_active=self.dash_timer > 0,
+                hurt_active=self.hurt_flash > 0,
+                has_flight=self.has_effective_flight(),
+                cloak_nodes=self.cloak_nodes,
+                air_z=self.air_z,
+                show_weapon=True,
             )
 
         if self.hero_id == "lilith" or self.incubus_count > 0:
@@ -2010,138 +2054,25 @@ def draw_network_hero_character(
     dy = y + hover - air_z
 
     if not blink:
-        if cloak_nodes and len(cloak_nodes) >= 2:
-            left_pts = []
-            right_pts = []
-            for idx, (cx, cy) in enumerate(cloak_nodes):
-                half_w = max(2.5, 11.5 - idx * 1.45)
-                left_pts.append((cx - half_w, cy + hover + 2 - air_z))
-                right_pts.append((cx + half_w, cy + hover + 2 - air_z))
-            ribbon = left_pts + list(reversed(right_pts))
-            if len(ribbon) >= 4:
-                draw_aa_poly(screen, (14, 14, 14), ribbon)
-                inner_left = [(px + 2.0, py) for px, py in left_pts[:-1]]
-                inner_right = [(px - 2.0, py) for px, py in right_pts[:-1]]
-                if len(inner_left) >= 2:
-                    c_in = max(24, cloak_lum - 16)
-                    draw_aa_poly(screen, (c_in, c_in, c_in), inner_left + list(reversed(inner_right)))
-                    c_hi = min(244, cloak_lum + 18)
-                    pygame.draw.line(screen, (c_hi, c_hi, c_hi), (int(inner_left[0][0] + 1), int(inner_left[0][1])), (int(inner_left[-1][0] + 1), int(inner_left[-1][1])), 1)
-
-        if hero_id in ("azazel", "lilith"):
-            flap = math.sin(w_phase * 1.8 + i_phase) * 3.0
-            for s in (-1, 1):
-                wing = [(x, dy - 2), (x + s * 28, dy - 12 - flap), (x + s * 21, dy + 10)]
-                draw_aa_poly(screen, (14, 14, 14), wing)
-                wing_in = [(x, dy - 2), (x + s * 23, dy - 9 - flap), (x + s * 17, dy + 7)]
-                draw_aa_poly(screen, (52, 52, 52), wing_in)
-        elif hero_id == "seraph":
-            flap = math.sin(w_phase * 1.8 + i_phase) * 3.2
-            for s in (-1, 1):
-                wing = [(x, dy - 2), (x + s * 30, dy - 14 - flap), (x + s * 22, dy + 10)]
-                draw_aa_poly(screen, (20, 20, 20), wing)
-                wing_in = [(x, dy - 2), (x + s * 25, dy - 10 - flap), (x + s * 18, dy + 7)]
-                draw_aa_poly(screen, (242, 242, 242), wing_in)
-        elif hero_id == "lost":
-            draw_aa_poly(screen, (186, 186, 186), [(x - 13, dy + 2), (x + 13, dy + 2), (x, dy + 26 + math.sin(i_phase) * 2)])
-
-        tw, th = 23, 16
-        torso_rect = pygame.Rect(int(x - tw * 0.5 + sway_x), int(dy - 1), tw, th)
-        pygame.draw.rect(screen, (14, 14, 14), torso_rect.inflate(4, 4), border_radius=7)
-        pygame.draw.rect(screen, (cloak_lum, cloak_lum, cloak_lum), torso_rect, border_radius=6)
-        t_hi = min(248, cloak_lum + 42)
-        t_sh = max(18, cloak_lum - 26)
-        pygame.draw.line(screen, (t_hi, t_hi, t_hi), (torso_rect.left + 4, torso_rect.top + 2), (torso_rect.right - 4, torso_rect.top + 2), 1)
-        pygame.draw.line(screen, (t_sh, t_sh, t_sh), (torso_rect.left + 2, torso_rect.bottom - 4), (torso_rect.right - 2, torso_rect.bottom - 4), 2)
-        pygame.draw.rect(screen, (min(242, acc_lum + 20), min(242, acc_lum + 20), min(242, acc_lum + 20)), (torso_rect.centerx - 2, torso_rect.bottom - 5, 4, 3), border_radius=1)
-
-        if not has_flight:
-            draw_aa_ellipse(screen, (14, 14, 14), x - 5.5, dy + 15.5 + step, 4.4, 3.6)
-            draw_aa_ellipse(screen, (14, 14, 14), x + 5.5, dy + 15.5 - step, 4.4, 3.6)
-            draw_aa_ellipse(screen, (158, 158, 158), x - 5.5, dy + 14.8 + step, 2.8, 2.0)
-            draw_aa_ellipse(screen, (158, 158, 158), x + 5.5, dy + 14.8 - step, 2.8, 2.0)
-
-        hand_swing = math.sin(w_phase * 2.0) * 3.5 if moving else math.sin(i_phase) * 1.2
-        draw_aa_circle(screen, (18, 18, 18), x - 14 + sway_x, dy + 6 - hand_swing, 4.2)
-        draw_aa_circle(screen, (body_lum, body_lum, body_lum), x - 14 + sway_x, dy + 6 - hand_swing, 2.9)
-        draw_aa_circle(screen, (18, 18, 18), x + 14 + sway_x, dy + 6 + hand_swing, 4.2)
-        draw_aa_circle(screen, (body_lum, body_lum, body_lum), x + 14 + sway_x, dy + 6 + hand_swing, 2.9)
-
-        if hero_id == "forgotten":
-            pygame.draw.line(screen, (242, 242, 242), (int(x + 14), int(dy + 6 + hand_swing)), (int(x + 25), int(dy - 12)), 4)
-            draw_aa_circle(screen, (246, 246, 246), x + 25, dy - 13, 4.5)
-
-        head_r = 16
-        head_cx = x + sway_x * 0.5
-        head_cy = dy - 12
-        head = get_disc_sprite(head_r, body_lum, outline_lum=14, hi_lum=254)
-        screen.blit(head, (int(round(head_cx - head.get_width() * 0.5)), int(round(head_cy - head.get_height() * 0.5))))
-
-        eye_y = head_cy + fy * 2.8
-        eye_x_off = fx * 2.8
-        eye_col = (250, 250, 250) if body_lum < 120 else (16, 16, 16)
-        if hero_id == "cain":
-            draw_aa_circle(screen, eye_col, head_cx - 5.2 + eye_x_off, eye_y, 3.4)
-            draw_aa_circle(screen, (248, 248, 248) if eye_col[0] < 100 else (24, 24, 24), head_cx - 5.6 + eye_x_off, eye_y - 0.8, 1.2)
-            pygame.draw.line(screen, (14, 14, 14), (int(head_cx + 1), int(eye_y - 4)), (int(head_cx + 10), int(eye_y + 3)), 4)
-        elif hero_id == "lilith":
-            pygame.draw.rect(screen, (16, 16, 16), (int(head_cx - 12 + eye_x_off * 0.5), int(eye_y - 4), 24, 7), border_radius=3)
-        elif hero_id == "warden":
-            pygame.draw.rect(screen, (16, 16, 16), (int(head_cx - 11 + eye_x_off * 0.4), int(eye_y - 3), 22, 6), border_radius=2)
-            pygame.draw.line(screen, (244, 244, 244), (int(head_cx - 7 + eye_x_off * 0.4), int(eye_y)), (int(head_cx + 7 + eye_x_off * 0.4), int(eye_y)), 2)
-        elif hero_id == "keeper":
-            for sx_o in (-5.5, 5.5):
-                pygame.draw.line(screen, (16, 16, 16), (int(head_cx + sx_o - 2.5 + eye_x_off), int(eye_y - 2.5)), (int(head_cx + sx_o + 2.5 + eye_x_off), int(eye_y + 2.5)), 2)
-                pygame.draw.line(screen, (16, 16, 16), (int(head_cx + sx_o + 2.5 + eye_x_off), int(eye_y - 2.5)), (int(head_cx + sx_o - 2.5 + eye_x_off), int(eye_y + 2.5)), 2)
-        else:
-            draw_aa_circle(screen, eye_col, head_cx - 5.5 + eye_x_off, eye_y, 3.4)
-            draw_aa_circle(screen, eye_col, head_cx + 5.5 + eye_x_off, eye_y, 3.4)
-            glint = (250, 250, 250) if eye_col[0] < 100 else (16, 16, 16)
-            draw_aa_circle(screen, glint, head_cx - 6.0 + eye_x_off, eye_y - 0.8, 1.2)
-            draw_aa_circle(screen, glint, head_cx + 5.0 + eye_x_off, eye_y - 0.8, 1.2)
-            tear_col = (244, 244, 244) if body_lum < 120 else (178, 178, 178)
-            pygame.draw.line(screen, tear_col, (int(head_cx - 5.5 + eye_x_off), int(eye_y + 3)), (int(head_cx - 5.5 + eye_x_off), int(eye_y + 9)), 2)
-            pygame.draw.line(screen, tear_col, (int(head_cx + 5.5 + eye_x_off), int(eye_y + 3)), (int(head_cx + 5.5 + eye_x_off), int(eye_y + 9)), 2)
-
-        if hero_id in ("azazel", "lilith"):
-            for s in (-1, 1):
-                draw_aa_poly(screen, (16, 16, 16), [(head_cx + s * 7, head_cy - 12), (head_cx + s * 16, head_cy - 23), (head_cx + s * 12, head_cy - 8)])
-                draw_aa_poly(screen, (acc_lum, acc_lum, acc_lum), [(head_cx + s * 8, head_cy - 12), (head_cx + s * 14, head_cy - 20), (head_cx + s * 10, head_cy - 9)])
-        elif hero_id == "judas":
-            pygame.draw.rect(screen, (14, 14, 14), (int(head_cx - 9), int(head_cy - 22), 18, 11), border_radius=2)
-            pygame.draw.rect(screen, (96, 96, 96), (int(head_cx - 7), int(head_cy - 20), 14, 7), border_radius=2)
-        elif hero_id in ("lost", "bethany", "lazarus", "seraph"):
-            draw_aa_ellipse(screen, (248, 248, 248), head_cx, head_cy - 21, 12, 4.2)
-            draw_aa_ellipse(screen, (18, 18, 18), head_cx, head_cy - 21, 6.5, 2.0)
-        elif hero_id == "eden":
-            draw_aa_poly(screen, (244, 244, 244), [(head_cx - 11, head_cy - 12), (head_cx - 5, head_cy - 22), (head_cx, head_cy - 14), (head_cx + 6, head_cy - 23), (head_cx + 11, head_cy - 12)])
-        elif hero_id == "magdalene":
-            draw_aa_circle(screen, (242, 242, 242), head_cx - 13, head_cy - 6, 4.5)
-            draw_aa_circle(screen, (242, 242, 242), head_cx + 13, head_cy - 6, 4.5)
-        elif hero_id == "samson":
-            pygame.draw.rect(screen, (238, 238, 238), (int(head_cx - 14), int(head_cy - 11), 28, 4), border_radius=2)
-        elif hero_id == "nocturne":
-            draw_aa_poly(screen, (244, 244, 244), [(head_cx - 10, head_cy - 12), (head_cx, head_cy - 25), (head_cx + 10, head_cy - 12), (head_cx, head_cy - 16)])
-        elif hero_id == "chrono":
-            draw_aa_ring(screen, (242, 242, 242), head_cx + 5.5 + eye_x_off, eye_y, 5.2, 1)
-            pygame.draw.line(screen, (242, 242, 242), (int(head_cx), int(head_cy - 16)), (int(head_cx), int(head_cy - 24)), 2)
-        elif hero_id == "alchemist":
-            draw_aa_ring(screen, (240, 240, 240), head_cx - 5.5 + eye_x_off, eye_y, 4.8, 1)
-            draw_aa_ring(screen, (240, 240, 240), head_cx + 5.5 + eye_x_off, eye_y, 4.8, 1)
-
-        _draw_hero_distinct_kit(
+        draw_humanoid_hero(
             screen,
             hero_id,
             x,
-            dy,
-            head_cx,
-            head_cy,
-            hand_swing,
-            sway_x,
-            1.0,
-            acc_lum,
+            y,
+            body_lum,
             cloak_lum,
-            i_phase,
+            acc_lum,
+            scale=1.0,
+            fx=fx,
+            fy=fy,
+            walk_phase=w_phase,
+            idle_phase=i_phase,
+            anim_state="hurt" if hurt_flash > 0 else ("move" if moving else "idle"),
+            hurt_active=hurt_flash > 0,
+            has_flight=has_flight,
+            cloak_nodes=cloak_nodes,
+            air_z=air_z,
+            show_weapon=True,
         )
 
     label_surf = _get_player_tag_surf(player_tag)

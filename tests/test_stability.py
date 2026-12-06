@@ -295,8 +295,8 @@ class TestSaveCrashProtection(unittest.TestCase):
                     speed=4.0,
                     damage=3.5,
                     fire_delay=12.0,
-                    tear_speed=8.0,
-                    tear_range=400.0,
+                    shot_speed=8.0,
+                    shot_range=400.0,
                     luck=1,
                     coins=10,
                     bombs=2,
@@ -619,7 +619,7 @@ class TestCoopInterfaceAndGameplay(unittest.TestCase):
                         self.current_room = self.rooms[(0, 0)]
                         self.devil_room = None
                         self.quest_manager = None
-                        self.tears = []
+                        self.shots = []
                         self.enemy_projectiles = []
                         self.particles = []
                         self.bombs = []

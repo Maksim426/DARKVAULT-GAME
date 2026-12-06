@@ -211,8 +211,8 @@ PALETTE = {
     "bomb": (164, 164, 164),
     "key": (210, 210, 210),
     "hud_bar": (14, 14, 14),
-    "tears": (246, 246, 246),
-    "tears_rim": (26, 26, 26),
+    "shots": (246, 246, 246),
+    "shots_rim": (26, 26, 26),
     "enemy_shot": (22, 22, 22),
     "enemy_shot_rim": (244, 244, 244),
 }
@@ -1931,7 +1931,7 @@ def get_stone_grain_overlay(w, h, seed=1, contrast=18):
 
 
 def _draw_projected_shadow_wedge(surf, x, y, base_w, base_h, dx, dy, length, alpha):
-    """Draw a smooth, rounded teardrop/capsule directional cast shadow hugging the entity's feet."""
+    """Draw a smooth, rounded tapered-oval/capsule directional cast shadow hugging the entity's feet."""
     if length < 3.0 or alpha < 10:
         return
     a = int(clamp(round(alpha), 0, 175))

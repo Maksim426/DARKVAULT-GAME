@@ -175,7 +175,7 @@ class LightningArcParticle:
 
 
 
-class Tear:
+class Projectile:
     def __init__(
         self,
         x,
@@ -206,6 +206,10 @@ class Tear:
         ambush=False,
         owner_x=None,
         owner_y=None,
+        weapon_style="default",
+        wave_amp=0.0,
+        wave_freq=0.0,
+        accel=0.0,
     ):
         self.x = float(x)
         self.y = float(y)
@@ -214,7 +218,7 @@ class Tear:
         self.damage = float(damage)
         self.max_range = float(max_range)
         self.radius = float(radius)
-        self.color = gray(color) if color else PALETTE["tears"]
+        self.color = gray(color) if color else PALETTE["shots"]
         self.piercing = bool(piercing)
         self.bouncing = bool(bouncing)
         self.homing = bool(homing)
@@ -233,6 +237,10 @@ class Tear:
         self.vortex = bool(vortex)
         self.chain_arc = bool(chain_arc)
         self.ambush = bool(ambush)
+        self.weapon_style = str(weapon_style or "default")
+        self.wave_amp = float(wave_amp)
+        self.wave_freq = float(wave_freq)
+        self.accel = float(accel)
         self.explode_on_death = bool(self.explosive or self.lobbed)
         self.should_explode = False
         self.air_z = 0.0
@@ -301,8 +309,25 @@ class Tear:
                 self.vx *= scale
                 self.vy *= scale
 
-        nx = self.x + self.vx * dt
-        ny = self.y + self.vy * dt
+        if self.accel != 0.0:
+            spd_now = math.hypot(self.vx, self.vy)
+            if spd_now > 0.2:
+                factor = max(0.45, min(1.85, 1.0 + self.accel * dt))
+                n_spd = max(3.0, min(18.5, spd_now * factor))
+                self.vx = (self.vx / spd_now) * n_spd
+                self.vy = (self.vy / spd_now) * n_spd
+
+        wx_off = 0.0
+        wy_off = 0.0
+        if self.wave_amp != 0.0 and self.wave_freq != 0.0:
+            spd_now = math.hypot(self.vx, self.vy) or 1.0
+            px, py = -self.vy / spd_now, self.vx / spd_now
+            wv = math.cos(self.age * self.wave_freq) * self.wave_amp * dt
+            wx_off = px * wv
+            wy_off = py * wv
+
+        nx = self.x + self.vx * dt + wx_off
+        ny = self.y + self.vy * dt + wy_off
         self.traveled += math.hypot(nx - self.x, ny - self.y)
         self.x = nx
         self.y = ny
@@ -346,7 +371,7 @@ class Tear:
 
         if not self.spectral and self.air_z < 12.0 and not hit_wall and room is not None:
             for obs in room.obstacles:
-                if not obs.alive or not obs.blocks_tears:
+                if not obs.alive or not obs.blocks_shots:
                     continue
                 if obs.rect.collidepoint(self.x, self.y):
                     if obs.kind in ("poop", "urn"):
@@ -450,13 +475,97 @@ class Tear:
             return
 
         lum = 252 if self.ambush else (246 if self.holy else (218 if self.brimstone else max(226, self.color[0])))
+        ws = self.weapon_style
+        ang = math.atan2(self.vy, self.vx)
+        ux, uy = math.cos(ang), math.sin(ang)
+        px, py = -uy, ux
+
+        if ws in ("bolt", "lance", "stiletto", "chrono_needle", "rapier", "radiant_spear", "dagger"):
+            length = r * (2.25 if ws in ("rapier", "radiant_spear", "chrono_needle", "lance") else 1.75)
+            bw = r * (0.42 if ws in ("chrono_needle", "rapier", "stiletto") else 0.58)
+            tip = (self.x + ux * length, draw_y + uy * length)
+            tail = (self.x - ux * (length * 0.8), draw_y - uy * (length * 0.8))
+            poly_out = [
+                tip,
+                (self.x + px * (bw + 1.8), draw_y + py * (bw + 1.8)),
+                tail,
+                (self.x - px * (bw + 1.8), draw_y - py * (bw + 1.8)),
+            ]
+            poly_in = [
+                tip,
+                (self.x + px * bw, draw_y + py * bw),
+                (self.x - ux * (length * 0.55), draw_y - uy * (length * 0.55)),
+                (self.x - px * bw, draw_y - py * bw),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), poly_out)
+            draw_aa_poly(screen, (lum, lum, lum), poly_in)
+            if ws == "radiant_spear":
+                draw_aa_ring(screen, (250, 250, 250), self.x, draw_y, r + 2, 1)
+            return
+
+        if ws in ("crescent_blade", "katana_arc"):
+            span = r * (1.85 if ws == "crescent_blade" else 1.65)
+            thick = r * (0.68 if ws == "crescent_blade" else 0.44)
+            pts = [
+                (self.x + px * span - ux * thick, draw_y + py * span - uy * thick),
+                (self.x + ux * (thick * 1.45), draw_y + uy * (thick * 1.45)),
+                (self.x - px * span - ux * thick, draw_y - py * span - uy * thick),
+                (self.x + ux * (thick * 0.25), draw_y + uy * (thick * 0.25)),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), [
+                (self.x + px * (span + 2.2) - ux * (thick + 1.6), draw_y + py * (span + 2.2) - uy * (thick + 1.6)),
+                (self.x + ux * (thick * 1.8 + 1.5), draw_y + uy * (thick * 1.8 + 1.5)),
+                (self.x - px * (span + 2.2) - ux * (thick + 1.6), draw_y - py * (span + 2.2) - uy * (thick + 1.6)),
+                (self.x, draw_y),
+            ])
+            draw_aa_poly(screen, (250, 250, 250), pts)
+            return
+
+        if ws == "scythe":
+            sa = self.spin * 1.9
+            su, sv = math.cos(sa), math.sin(sa)
+            sp, sq = -sv, su
+            rad_s = r * 1.45
+            blade = [
+                (self.x - su * rad_s, draw_y - sv * rad_s),
+                (self.x + sp * rad_s * 0.9, draw_y + sq * rad_s * 0.9),
+                (self.x + su * rad_s, draw_y + sv * rad_s),
+                (self.x + sp * rad_s * 0.25, draw_y + sq * rad_s * 0.25),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), blade)
+            draw_aa_ring(screen, (238, 238, 238), self.x, draw_y, int(rad_s * 0.78), 2)
+            return
+
+        if ws in ("pulse_wave", "shock_wave", "soul_pulse"):
+            draw_aa_ring(screen, (14, 14, 14), self.x, draw_y, r + 3, 3)
+            draw_aa_ring(screen, (248, 248, 248), self.x, draw_y, r + 2, 2)
+            draw_aa_circle(screen, (lum, lum, lum), self.x, draw_y, max(2.5, r * 0.56))
+            return
+
+        if ws == "prism_ray":
+            pts = [
+                (self.x + ux * r * 1.5, draw_y + uy * r * 1.5),
+                (self.x + px * r * 0.95, draw_y + py * r * 0.95),
+                (self.x - ux * r * 1.5, draw_y - uy * r * 1.5),
+                (self.x - px * r * 0.95, draw_y - py * r * 0.95),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), pts)
+            draw_aa_circle(screen, (254, 254, 254), self.x, draw_y, max(2, r * 0.52))
+            return
+
+        if ws == "coin_shot":
+            draw_aa_circle(screen, (14, 14, 14), self.x, draw_y, r + 1.4)
+            draw_aa_circle(screen, (236, 236, 236), self.x, draw_y, max(2, r * 0.88))
+            pygame.draw.line(screen, (34, 34, 34), (int(self.x), int(draw_y - r * 0.48)), (int(self.x), int(draw_y + r * 0.48)), 1)
+            return
+
         disc = get_disc_sprite(r, lum, outline_lum=18, hi_lum=255)
         screen.blit(disc, (int(round(self.x - disc.get_width() * 0.5)), int(round(draw_y - disc.get_height() * 0.5))))
-        if self.explosive or self.lobbed:
+        if self.explosive or self.lobbed or ws == "venom_flask":
             draw_aa_circle(screen, (24, 24, 24), self.x, draw_y, max(2, int(r * 0.48)))
             spark_l = 255 if int(self.age * 0.5) % 2 == 0 else 190
             draw_aa_circle(screen, (spark_l, spark_l, spark_l), self.x + r * 0.2, draw_y - r * 0.2, max(1.5, r * 0.25))
-        if self.homing:
+        if self.homing or ws in ("spark_orb", "echo_bolt"):
             draw_aa_ring(screen, m(252), self.x, draw_y, r + 2, 1)
 
 
@@ -545,7 +654,7 @@ class EnemyProjectile:
 
         if room is not None:
             for obs in room.obstacles:
-                if obs.alive and obs.blocks_tears and obs.rect.collidepoint(self.x, self.y):
+                if obs.alive and obs.blocks_shots and obs.rect.collidepoint(self.x, self.y):
                     self.alive = False
                     return
 

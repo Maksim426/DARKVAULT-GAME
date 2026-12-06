@@ -369,8 +369,8 @@ export const RELICS_DATA = [
     "cat": "passive"
   },
   {
-    "id": "monolith_shot",
-    "name": "заряда монолита",
+    "id": "monolith_spike",
+    "name": "Стержень монолита",
     "desc": "Пронзание, сквозь камни и +90 Дальность",
     "type": "passive",
     "cat": "passive"
@@ -392,7 +392,7 @@ export const RELICS_DATA = [
   {
     "id": "spoon_bender",
     "name": "Ложка-маг",
-    "desc": "+Самонаведение заряд",
+    "desc": "+Самонаведение зарядов",
     "type": "passive",
     "cat": "passive"
   },
@@ -413,7 +413,7 @@ export const RELICS_DATA = [
   {
     "id": "cricket_body",
     "name": "Тело Крикета",
-    "desc": "заряды расщепляются",
+    "desc": "Заряды расщепляются",
     "type": "passive",
     "cat": "passive"
   },
@@ -427,7 +427,7 @@ export const RELICS_DATA = [
   {
     "id": "mutant_spider",
     "name": "Паук-мутант",
-    "desc": "4 заряды за выстрел",
+    "desc": "4 заряда за выстрел",
     "type": "passive",
     "cat": "passive"
   },
@@ -448,7 +448,7 @@ export const RELICS_DATA = [
   {
     "id": "my_reflection",
     "name": "Отражение",
-    "desc": "заряды возвращаются",
+    "desc": "Заряды возвращаются",
     "type": "passive",
     "cat": "passive"
   },
@@ -504,7 +504,7 @@ export const RELICS_DATA = [
   {
     "id": "rubber_cement",
     "name": "Резиновый клей",
-    "desc": "заряды отскакивают от стен",
+    "desc": "Заряды отскакивают от стен",
     "type": "passive",
     "cat": "passive"
   },
@@ -609,7 +609,7 @@ export const RELICS_DATA = [
   {
     "id": "tooth_picks",
     "name": "Зубочистки",
-    "desc": "+Скорострельность и скорость заряд",
+    "desc": "+Скорострельность и скорость зарядов",
     "type": "passive",
     "cat": "passive"
   },
@@ -651,7 +651,7 @@ export const RELICS_DATA = [
   {
     "id": "cat_o_nine_tails",
     "name": "Хлыст",
-    "desc": "+Скорость заряд и +0.9 Урон",
+    "desc": "+Скорость зарядов и +0.9 Урон",
     "type": "passive",
     "cat": "passive"
   },
@@ -686,7 +686,7 @@ export const RELICS_DATA = [
   {
     "id": "wire_coat_hanger",
     "name": "Вешалка",
-    "desc": "+Быстрая перезарядка заряд",
+    "desc": "+Быстрая перезарядка зарядов",
     "type": "passive",
     "cat": "passive"
   },
@@ -749,7 +749,7 @@ export const RELICS_DATA = [
   {
     "id": "magic_8_ball",
     "name": "Шар 8",
-    "desc": "+Скорость заряд и +1 Удача",
+    "desc": "+Скорость зарядов и +1 Удача",
     "type": "passive",
     "cat": "passive"
   },
@@ -770,7 +770,7 @@ export const RELICS_DATA = [
   {
     "id": "growth_hormones",
     "name": "Гормон роста",
-    "desc": "+0.9 Урон и +Скорость заряд",
+    "desc": "+0.9 Урон и +Скорость зарядов",
     "type": "passive",
     "cat": "passive"
   },
@@ -868,7 +868,7 @@ export const RELICS_DATA = [
   {
     "id": "stem_cells",
     "name": "Стволовые клетки",
-    "desc": "+1 Сердце и +Скорость заряд",
+    "desc": "+1 Сердце и +Скорость зарядов",
     "type": "passive",
     "cat": "passive"
   },
@@ -1008,7 +1008,7 @@ export const RELICS_DATA = [
   {
     "id": "lump_of_coal",
     "name": "Кусок угля",
-    "desc": "заряды растут в уроне по мере полёта",
+    "desc": "Заряды растут в уроне по мере полёта",
     "type": "passive",
     "cat": "passive"
   },
@@ -1099,14 +1099,14 @@ export const RELICS_DATA = [
   {
     "id": "chrono_pocket",
     "name": "Карманные часы",
-    "desc": "Замораживает врагов и ускоряет темп заряд",
+    "desc": "Замораживает врагов и ускоряет темп зарядов",
     "type": "active",
     "cat": "active"
   },
   {
     "id": "philosopher_vial",
     "name": "Философский сосуд",
-    "desc": "Залп из 8 ядовитых заряд и припас",
+    "desc": "Залп из 8 ядовитых зарядов и припас",
     "type": "active",
     "cat": "active"
   },
@@ -1118,16 +1118,16 @@ export const RELICS_DATA = [
     "cat": "active"
   },
   {
-    "id": "seraph_bell",
-    "name": "Колокол Серафима",
+    "id": "seraph_resonator",
+    "name": "Резонатор Серафима",
     "desc": "Обновляет щит и бьёт 8 святыми лучами",
     "type": "active",
     "cat": "active"
   },
   {
-    "id": "blast_shot",
-    "name": "Взрывная заряда",
-    "desc": "заряды взрываются по площади и рушат камни",
+    "id": "blast_charge",
+    "name": "Взрывной заряд",
+    "desc": "Заряды взрываются по площади и рушат камни",
     "type": "passive",
     "cat": "passive"
   },
@@ -1843,8 +1843,8 @@ export const CHRONICLE_CHAPTERS = [
     "id": "ch5",
     "title": "Глава V. Голоса за стеной",
     "title_en": "Chapter V. Voices in the Caves",
-    "body": "На втором ярусе стены больше не кажутся мёртвыми. Пещеры Тишины пронизаны нитями Ткачей, а из-под плит доносится глухой звон Полых Колоколов. Путники находили здесь старые аудиотерминалы с позывным «ПЕПЕЛ FM» — из треснувших динамиков лилась приглушённая музыка, будто кто-то вёл передачу с глубины, куда ещё не ступала ни одна живая нога.",
-    "body_en": "By the second floor the walls no longer feel dead. Silk lines of Shadow Weavers cross the Caves of Silence, and obsidian automatons toll softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled synth melodies drifting through static as if someone were broadcasting from depths no living boot had yet reached."
+    "body": "На втором ярусе стены больше не кажутся мёртвыми. Пещеры Тишины пронизаны нитями Ткачей, а из-под плит доносится глухой гул Обсидиановых Автоматонов. Путники находили здесь старые аудиотерминалы с позывным «ПЕПЕЛ FM» — из треснувших динамиков лилась приглушённая музыка, будто кто-то вёл передачу с глубины, куда ещё не ступала ни одна живая нога.",
+    "body_en": "By the second floor the walls no longer feel dead. Silk lines of Shadow Weavers cross the Caves of Silence, and obsidian automatons hum softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled synth melodies drifting through static as if someone were broadcasting from depths no living boot had yet reached."
   },
   {
     "id": "ch6",

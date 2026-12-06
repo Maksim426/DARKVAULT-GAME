@@ -88,24 +88,24 @@ class FullProjectAuditTests(unittest.TestCase):
     def test_melee_three_hit_combo_reflection_and_hud(self):
         rm = room_mod.Room((0, 0), room_type="normal", floor_level=3, layout_key="empty")
         p = Player(400, 360, "isaac")
-        tears = []
+        shots = []
         particles = []
         eprojs = [EnemyProjectile(440, 360, -4.0, 0.0, 1, 5.0)]
 
-        r1 = p.try_melee(1.0, 0.0, rm, [], eprojs, particles, tears=tears)
+        r1 = p.try_melee(1.0, 0.0, rm, [], eprojs, particles, shots=shots)
         self.assertTrue(r1["hit"])
         self.assertEqual(r1["combo"], 1)
         self.assertFalse(r1["finisher"])
         self.assertEqual(r1["deflected"], 1)
-        self.assertEqual(len(tears), 1)
+        self.assertEqual(len(shots), 1)
 
         p.melee_cd = 0.0
-        r2 = p.try_melee(1.0, 0.0, rm, [], [], particles, tears=tears)
+        r2 = p.try_melee(1.0, 0.0, rm, [], [], particles, shots=shots)
         self.assertEqual(r2["combo"], 2)
         self.assertFalse(r2["finisher"])
 
         p.melee_cd = 0.0
-        r3 = p.try_melee(1.0, 0.0, rm, [], [], particles, tears=tears)
+        r3 = p.try_melee(1.0, 0.0, rm, [], [], particles, shots=shots)
         self.assertEqual(r3["combo"], 3)
         self.assertTrue(r3["finisher"])
 

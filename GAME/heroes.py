@@ -664,7 +664,7 @@ HERO_ROSTER = [
         "coins": 2,
         "bombs": 1,
         "keys": 1,
-        "starting_active": "seraph_bell",
+        "starting_active": "seraph_resonator",
         "starting_passive": ["mitre"],
         "color_body": (244, 244, 244),
         "color_cloak": (172, 172, 172),

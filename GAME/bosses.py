@@ -2,6 +2,7 @@ import math
 import random
 import pygame
 from boss_profiles import BOSS_SIGNATURE_PROFILES, get_boss_profile
+from boss_visuals import draw_angular_boss
 from bullet import EnemyProjectile
 from enemy import create_enemy
 from i18n import tr_boss
@@ -678,139 +679,31 @@ def draw_boss_visual(
     if lum is None:
         lum = int(cfg["lum"])
     r = max(14, int(round(r)))
-
-    if telegraph_lines:
-        pulse_l = int(175 + 75 * (0.5 + 0.5 * math.sin(age * 18.0)))
-        line_col = (pulse_l, pulse_l, pulse_l)
-        for lx1, ly1, lx2, ly2 in telegraph_lines:
-            pygame.draw.line(screen, (22, 22, 22), (int(lx1), int(ly1)), (int(lx2), int(ly2)), 5)
-            pygame.draw.line(screen, line_col, (int(lx1), int(ly1)), (int(lx2), int(ly2)), 2)
-
-    if telegraph_r > 0:
-        tx = target_x if airborne and target_x is not None else x
-        ty = target_y if airborne and target_y is not None else y
-        draw_aa_ring(screen, (238, 238, 238), tx, ty, int(telegraph_r), 2)
-
-    if style == "worm" and segments:
-        for idx in range(len(segments) - 1, -1, -1):
-            sx, sy = segments[idx]
-            sr = max(10, int(r * (0.86 - idx * 0.08)))
-            seg_lum = 248 if flash else (228 if boss_key == "frail" else max(74, lum - idx * 14))
-            seg_disc = get_disc_sprite(sr, seg_lum, outline_lum=14, hi_lum=238)
-            screen.blit(seg_disc, (int(round(sx - seg_disc.get_width() * 0.5)), int(round(sy - seg_disc.get_height() * 0.5))))
-            if boss_key == "frail" and idx % 2 == 0:
-                draw_aa_ring(screen, (24, 24, 24), sx, sy, int(sr * 0.62), 2)
-
-    jit_x = math.sin(age * 46.0) * (2.6 * windup_progress) if expression == "windup" else 0.0
-    jit_y = math.cos(age * 52.0) * (1.8 * windup_progress) if expression == "windup" else 0.0
-    draw_x = x + jit_x
-    dy = y - air_z + math.sin(age * 1.6) * 2.4 + jit_y
-
-    gl = get_glow_surf(int(r * 2.25), 240, 82 if phase >= 2 else 52)
-    screen.blit(gl, (int(round(draw_x - gl.get_width() * 0.5)), int(round(dy - gl.get_height() * 0.5))))
-
-    if phase >= 2:
-        draw_aa_ring(screen, (214, 214, 214), draw_x, dy, r + 8 + int(math.sin(age * 2.6) * 2.8), 1)
-    if phase >= 3:
-        draw_aa_ring(screen, (248, 248, 248), draw_x, dy, r + 14 + int(math.cos(age * 3.2) * 3.0), 1)
-
-    if style == "eclipse":
-        draw_aa_ring(screen, (244, 244, 244), draw_x, dy, r + 11, 2)
-        for si in range(6):
-            a = age * 0.85 + si * (math.pi / 3.0)
-            bx = draw_x + math.cos(a) * (r + 15)
-            by = dy + math.sin(a) * (r + 15)
-            draw_aa_poly(screen, (244, 244, 244), [(bx + math.cos(a) * 6, by + math.sin(a) * 6), (bx - math.sin(a) * 4, by + math.cos(a) * 4), (bx + math.sin(a) * 4, by - math.cos(a) * 4)])
-    elif style == "architect":
-        for s in range(4):
-            a = age * 0.65 + s * (math.pi * 0.5)
-            px = draw_x + math.cos(a) * (r + 16)
-            py = dy + math.sin(a) * (r + 16)
-            pygame.draw.rect(screen, (18, 18, 18), (int(px - 6), int(py - 9), 12, 18), border_radius=3)
-            pygame.draw.rect(screen, (232, 232, 232), (int(px - 4), int(py - 7), 8, 14), border_radius=2)
-    elif style in ("angel", "ghost") or boss_key in ("satan", "fallen"):
-        flap_spd = 5.4 if expression in ("windup", "charge", "attack") else 2.8
-        wing_spread = r * (1.82 + 0.28 * math.sin(age * flap_spd))
-        w_lum = 62 if boss_key in ("satan", "fallen") else 238
-        for side in (-1, 1):
-            draw_aa_poly(screen, (14, 14, 14), [(draw_x, dy), (draw_x + side * wing_spread, dy - r * 0.72), (draw_x + side * wing_spread * 0.72, dy + r * 0.28)])
-            draw_aa_poly(screen, (w_lum, w_lum, w_lum), [(draw_x, dy), (draw_x + side * wing_spread * 0.92, dy - r * 0.64), (draw_x + side * wing_spread * 0.65, dy + r * 0.20)])
-        if style == "angel":
-            draw_aa_ellipse(screen, (248, 248, 248), draw_x, dy - r * 1.18, r * 0.76, r * 0.23)
-            draw_aa_ellipse(screen, (18, 18, 18), draw_x, dy - r * 1.18, r * 0.42, r * 0.10)
-    elif style == "horseman":
-        draw_aa_poly(screen, (18, 18, 18), [(draw_x - r * 0.96, dy), (draw_x + r * 0.96, dy), (draw_x + r * 1.24, dy + r * 0.98), (draw_x - r * 1.24, dy + r * 0.98)])
-        draw_aa_poly(screen, (112, 112, 112), [(draw_x - r * 0.86, dy + 2), (draw_x + r * 0.86, dy + 2), (draw_x + r * 1.12, dy + r * 0.88), (draw_x - r * 1.12, dy + r * 0.88)])
-    elif style == "spider_boss":
-        leg_spd = 7.2 if expression in ("windup", "charge") else 3.2
-        swing = math.sin(age * leg_spd) * 6.0
-        for s in (-1, 1):
-            for li in range(4):
-                jx = draw_x + s * (r * 1.02)
-                jy = dy + (li - 1.5) * 9 - 8
-                lx = draw_x + s * (r * 1.62)
-                ly = dy + (li - 1.5) * 11 + (swing if li % 2 == 0 else -swing)
-                pygame.draw.line(screen, (14, 14, 14), (int(draw_x), int(dy)), (int(jx), int(jy)), 5)
-                pygame.draw.line(screen, (216, 216, 216), (int(draw_x), int(dy)), (int(jx), int(jy)), 2)
-                pygame.draw.line(screen, (14, 14, 14), (int(jx), int(jy)), (int(lx), int(ly)), 4)
-                pygame.draw.line(screen, (184, 184, 184), (int(jx), int(jy)), (int(lx), int(ly)), 1)
-
-    if boss_key == "mega_satan":
-        fist_bob = math.sin(age * (4.0 if expression != "idle" else 1.8)) * 6.5
-        for side in (-1, 1):
-            fx = draw_x + side * (r * 1.35)
-            fy = dy + r * 0.25 + (fist_bob if side < 0 else -fist_bob)
-            f_disc = get_disc_sprite(int(r * 0.45), 76 if not flash else 245, outline_lum=12, hi_lum=190)
-            screen.blit(f_disc, (int(fx - f_disc.get_width() * 0.5), int(fy - f_disc.get_height() * 0.5)))
-
-    base = _get_boss_base_sprite(boss_key, r, style, lum, flash=flash)
-    sx_f = clamp(float(scale_x), 0.72, 1.34)
-    sy_f = clamp(float(scale_y), 0.72, 1.34)
-    if abs(sx_f - 1.0) > 0.03 or abs(sy_f - 1.0) > 0.03:
-        nw = max(12, int(round(base.get_width() * sx_f * 0.5) * 2))
-        nh = max(12, int(round(base.get_height() * sy_f * 0.5) * 2))
-        sc_key = (boss_key, r, style, int(lum // 8) * 8, bool(flash), nw, nh)
-        sc_spr = _BOSS_SCALED_CACHE.get(sc_key)
-        if sc_spr is None:
-            _prune_cache(_BOSS_SCALED_CACHE, 256)
-            try:
-                sc_spr = pygame.transform.smoothscale(base, (nw, nh))
-            except Exception:
-                sc_spr = pygame.transform.scale(base, (nw, nh))
-            _BOSS_SCALED_CACHE[sc_key] = sc_spr
-        base = sc_spr
-    screen.blit(base, (int(round(draw_x - base.get_width() * 0.5)), int(round(dy - base.get_height() * 0.5))))
-
-    # Dynamic animated facial expression & pre-movement telegraph face
-    _draw_boss_face_overlay(
+    draw_angular_boss(
         screen,
-        draw_x,
-        dy,
-        r * ((sx_f + sy_f) * 0.5),
-        lum,
-        age,
+        boss_key,
+        x,
+        y,
+        r,
+        age=age,
+        flash=flash,
+        phase=phase,
+        air_z=air_z,
+        target_x=target_x,
+        target_y=target_y,
+        airborne=airborne,
+        telegraph_r=telegraph_r,
+        segments=segments,
+        style=style,
+        lum=lum,
         expression=expression,
+        scale_x=scale_x,
+        scale_y=scale_y,
         look_x=look_x,
         look_y=look_y,
         windup_progress=windup_progress,
-        flash=flash,
+        telegraph_lines=telegraph_lines,
     )
-
-    if boss_key in ("peep", "blight_ovum"):
-        eye_base = _get_peep_eye_sprite()
-        ehw = eye_base.get_width() * 0.5
-        ehh = eye_base.get_height() * 0.5
-        for ei in range(2):
-            a = age * 1.5 + ei * math.pi
-            ex = draw_x + math.cos(a) * (r * 1.25)
-            ey = dy + math.sin(a) * (r * 1.25)
-            screen.blit(eye_base, (int(round(ex - ehw)), int(round(ey - ehh))))
-            draw_aa_circle(screen, (16, 16, 16), ex + math.cos(a) * 1.5, ey + math.sin(a) * 1.5, 2.2)
-
-    if style == "delirium":
-        for gi in range(3):
-            ga = age * 2.2 + gi * 2.1
-            draw_aa_ring(screen, (236, 236, 236), draw_x + math.cos(ga) * 3, dy + math.sin(ga) * 3, r + 4 + gi * 3, 1)
 
 
 def pick_floor_boss_key(floor_level, rng=None):
@@ -1909,7 +1802,7 @@ class BossBase:
         elif self.combat_role == "cardinal" and sig_id in ("swarm_cough", "twin_orbit_nova", "flame_helix"):
             self._fire_cardinal_salvo(enemy_projectiles, diag=(self.phase >= 2), spd=5.4)
             self._fire_ring(enemy_projectiles, 8, 4.2, offset=self.age)
-        elif sig_id in ("necrotic_homing", "void_tears"):
+        elif sig_id in ("necrotic_homing", "void_volleys"):
             self._fire_homing_orbs(enemy_projectiles, count=3 + self.phase, spd=3.6)
             self._fire_spiral(enemy_projectiles, arms=4, waves=2, spd=4.2)
         elif sig_id in ("fortress_waves", "stomp_walls", "architect_maze"):

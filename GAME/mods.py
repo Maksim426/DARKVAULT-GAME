@@ -125,8 +125,8 @@ def on_register(api):
         "speed": 4.4,
         "damage": 4.2,
         "fire_delay": 16,
-        "tear_speed": 8.0,
-        "tear_range": 430,
+        "shot_speed": 8.0,
+        "shot_range": 430,
         "luck": 1,
         "coins": 10,
         "bombs": 2,
@@ -383,8 +383,8 @@ class ModAPI:
         entry.setdefault("speed", 4.2)
         entry.setdefault("damage", 3.6)
         entry.setdefault("fire_delay", 17)
-        entry.setdefault("tear_speed", 7.8)
-        entry.setdefault("tear_range", 420)
+        entry.setdefault("shot_speed", 7.8)
+        entry.setdefault("shot_range", 420)
         entry.setdefault("luck", 0)
         entry.setdefault("coins", 3)
         entry.setdefault("bombs", 1)
@@ -394,7 +394,7 @@ class ModAPI:
         entry.setdefault("color_body", (226, 226, 226))
         entry.setdefault("color_cloak", (92, 92, 92))
         entry.setdefault("color_accent", (245, 245, 245))
-        entry.setdefault("color_tear", (242, 242, 242))
+        entry.setdefault("color_shot", (242, 242, 242))
         entry.setdefault("has_flight", False)
         entry.setdefault("has_piercing", False)
 

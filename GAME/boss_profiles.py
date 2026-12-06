@@ -601,9 +601,9 @@ BOSS_SIGNATURE_PROFILES = {
         "sig_call": ("СИЯНИЕ!", "RADIANCE!"),
     },
     "blue_baby": {
-        "sig_p1": "void_tears",
+        "sig_p1": "void_volleys",
         "sig_p2": "continuum_veil",
-        "sig_p3": "void_tears",
+        "sig_p3": "void_volleys",
         "wall_pattern": "ring",
         "beam_pattern": "quad_spin",
         "wall_min_phase": 2,
@@ -641,7 +641,7 @@ BOSS_SIGNATURE_PROFILES = {
     },
     "hush": {
         "sig_p1": "continuum_veil",
-        "sig_p2": "void_tears",
+        "sig_p2": "void_volleys",
         "sig_p3": "continuum_veil",
         "wall_pattern": "ring",
         "beam_pattern": "prism_star",

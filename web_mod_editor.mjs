@@ -76,8 +76,8 @@ def on_register(api):
         "speed": 4.4,
         "damage": 4.2,
         "fire_delay": 16,
-        "tear_speed": 8.0,
-        "tear_range": 430,
+        "shot_speed": 8.0,
+        "shot_range": 430,
         "luck": 1,
         "coins": 10,
         "bombs": 2,
@@ -131,7 +131,7 @@ def on_room_clear(player, room, api):
   {
     filename: "coop_sync_blessings.py",
     title: "Узы Двойной Тени",
-    desc: "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу слёз для обоих спутников.",
+    desc: "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу зарядов для обоих спутников.",
     enabled: true,
     builtIn: true,
     code: `# Global Community Mod: Co-op Sync Blessings
@@ -144,8 +144,8 @@ MOD_META = {
     "version": "1.1",
     "author": "ChronoSmith",
     "scope": "global",
-    "description": "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу слёз для обоих спутников.",
-    "description_en": "Grants +1 Soul Heart on each new floor and unlocks Chain-Arc tears for solo & co-op runs.",
+    "description": "Дарует +1 Сердце души при спуске на новый ярус и цепную дугу зарядов для обоих спутников.",
+    "description_en": "Grants +1 Soul Heart on each new floor and unlocks Chain-Arc shots for solo & co-op runs.",
 }
 
 
@@ -242,7 +242,7 @@ def on_room_clear(player, room, api):
   {
     filename: "echo_ricochet_arsenal.py",
     title: "Арсенал Эхо-Рикошета",
-    desc: "Добавляет реликвию «Призма Эха», двойной залп, отскок слёз от стен и спектральный полёт сквозь камни.",
+    desc: "Добавляет реликвию «Призма Эха», двойной залп, отскок зарядов от стен и спектральный полёт сквозь камни.",
     enabled: true,
     builtIn: true,
     code: `# Global Community Mod: Echo Ricochet Arsenal
@@ -255,8 +255,8 @@ MOD_META = {
     "version": "1.1",
     "author": "VaultTinker",
     "scope": "global",
-    "description": "Добавляет реликвию «Призма Эха», двойной залп, отскок слёз от стен и спектральный полёт сквозь камни.",
-    "description_en": "Adds the 'Echo Prism' relic, twin shots, wall-bouncing tears, and spectral shots through rocks.",
+    "description": "Добавляет реликвию «Призма Эха», двойной залп, отскок зарядов от стен и спектральный полёт сквозь камни.",
+    "description_en": "Adds the 'Echo Prism' relic, twin shots, wall-bouncing shots, and spectral shots through rocks.",
 }
 
 
@@ -265,11 +265,11 @@ def on_register(api):
         "id": "echo_prism",
         "name": "Призма Эха",
         "name_en": "Echo Prism",
-        "desc": "+1.1 Урон, +1.2 Скорость слёз, +60 Дальность",
-        "desc_en": "+1.1 DMG, +1.2 Tear Speed, +60 Range",
+        "desc": "+1.1 Урон, +1.2 Скорость зарядов, +60 Дальность",
+        "desc_en": "+1.1 DMG, +1.2 Shot Speed, +60 Range",
         "type": "passive",
         "dmg_add": 1.1,
-        "tear_speed_add": 1.2,
+        "shot_speed_add": 1.2,
         "range_add": 60,
         "color": (240, 240, 240),
         "icon": "prism",
@@ -280,7 +280,7 @@ def on_player_init(player, api):
     player.has_bouncing = True
     player.has_spectral = True
     player.multi_shot = max(2, int(getattr(player, "multi_shot", 1)))
-    player.tear_speed += 1.0
+    player.shot_speed += 1.0
 `,
   },
   {
@@ -547,7 +547,7 @@ def on_new_floor(player, floor_num, api):
   {
     filename: "blood_moon_harvester.py",
     title: "Жнец Кровавой Луны",
-    desc: "Добавляет реликвию «Алая Чаша», пробивающие слёзы, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
+    desc: "Добавляет реликвию «Алая Чаша», пробивающие заряды, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
     enabled: true,
     builtIn: true,
     code: `# Global Community Mod: Blood Moon Harvester
@@ -560,8 +560,8 @@ MOD_META = {
     "version": "1.0",
     "author": "NoirReaper",
     "scope": "global",
-    "description": "Добавляет реликвию «Алая Чаша», пробивающие слёзы, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
-    "description_en": "Adds the 'Crimson Chalice' relic, piercing tears, +1.2 DMG, and a heart drop chance on room clears.",
+    "description": "Добавляет реликвию «Алая Чаша», пробивающие заряды, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
+    "description_en": "Adds the 'Crimson Chalice' relic, piercing shots, +1.2 DMG, and a heart drop chance on room clears.",
 }
 
 
@@ -570,8 +570,8 @@ def on_register(api):
         "id": "crimson_chalice",
         "name": "Алая Чаша",
         "name_en": "Crimson Chalice",
-        "desc": "+1.6 Урон, пробивающие слёзы, +1 Контейнер сердца",
-        "desc_en": "+1.6 DMG, piercing tears, +1 Heart Container",
+        "desc": "+1.6 Урон, пробивающие заряды, +1 Контейнер сердца",
+        "desc_en": "+1.6 DMG, piercing shots, +1 Heart Container",
         "type": "passive",
         "dmg_add": 1.6,
         "hp_add": 2,
@@ -607,7 +607,7 @@ MOD_META = {
     "author": "VaultGlass",
     "scope": "global",
     "description": "Добавляет реликвию «Осколок Зеркала», щит душ, увеличенную дальность выстрела и шанс выпадения сердца души.",
-    "description_en": "Adds the 'Mirror Shard' relic, extra soul shield, extended tear range, and a soul heart drop chance.",
+    "description_en": "Adds the 'Mirror Shard' relic, extra soul shield, extended shot range, and a soul heart drop chance.",
 }
 
 
@@ -616,8 +616,8 @@ def on_register(api):
         "id": "mirror_shard",
         "name": "Осколок Зеркала",
         "name_en": "Mirror Shard",
-        "desc": "+2 Сердца души, +70 Дальность, отскок слёз",
-        "desc_en": "+2 Soul Hearts, +70 Range, bouncing tears",
+        "desc": "+2 Сердца души, +70 Дальность, отскок зарядов",
+        "desc_en": "+2 Soul Hearts, +70 Range, bouncing shots",
         "type": "passive",
         "soul_add": 4,
         "range_add": 70,
@@ -628,7 +628,7 @@ def on_register(api):
 
 def on_player_init(player, api):
     player.soul_hp += 2
-    player.tear_range = float(getattr(player, "tear_range", 320.0)) + 55.0
+    player.shot_range = float(getattr(player, "shot_range", 320.0)) + 55.0
 
 
 def on_room_clear(player, room, api):

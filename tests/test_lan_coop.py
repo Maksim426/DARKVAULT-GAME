@@ -44,7 +44,7 @@ class TestLanCoop(unittest.TestCase):
             "p2": {"x": 300.0, "y": 400.0, "air_z": 10.0, "hero_id": "cain"},
             "enemies": [[100.0, 100.0, 14.0, 10, 10, "gaper", 0.0]],
             "bosses": [[500.0, 300.0, 32.0, 100, 100, "BOSS", "monstro", "neutral", 0.0]],
-            "tears": [{"id": 101, "x": 200.0, "y": 200.0, "vx": 8.0, "vy": 0.0, "r": 6.0, "trav": 10.0}],
+            "shots": [{"id": 101, "x": 200.0, "y": 200.0, "vx": 8.0, "vy": 0.0, "r": 6.0, "trav": 10.0}],
             "eproj": [{"id": 201, "x": 400.0, "y": 300.0, "vx": -8.0, "vy": 0.0, "r": 6.0, "el": 5.0}],
         }
         curr_st = {
@@ -54,7 +54,7 @@ class TestLanCoop(unittest.TestCase):
             "p2": {"x": 340.0, "y": 420.0, "air_z": 0.0, "hero_id": "cain"},
             "enemies": [[120.0, 110.0, 14.0, 8, 10, "gaper", 2.0]],
             "bosses": [[540.0, 320.0, 32.0, 90, 100, "BOSS", "monstro", "angry", 1.0]],
-            "tears": [{"id": 101, "x": 240.0, "y": 200.0, "vx": 8.0, "vy": 0.0, "r": 6.0, "trav": 50.0}],
+            "shots": [{"id": 101, "x": 240.0, "y": 200.0, "vx": 8.0, "vy": 0.0, "r": 6.0, "trav": 50.0}],
             "eproj": [{"id": 201, "x": 360.0, "y": 300.0, "vx": -8.0, "vy": 0.0, "r": 6.0, "el": 10.0}],
         }
         mid = interpolate_lan_snapshot(prev_st, curr_st, 0.5)
@@ -64,12 +64,12 @@ class TestLanCoop(unittest.TestCase):
         self.assertAlmostEqual(mid["p2"]["x"], 320.0, places=3)
         self.assertAlmostEqual(mid["enemies"][0][0], 110.0, places=3)
         self.assertAlmostEqual(mid["bosses"][0][0], 520.0, places=3)
-        self.assertAlmostEqual(mid["tears"][0]["x"], 220.0, places=3)
-        self.assertAlmostEqual(mid["tears"][0]["trav"], 30.0, places=3)
+        self.assertAlmostEqual(mid["shots"][0]["x"], 220.0, places=3)
+        self.assertAlmostEqual(mid["shots"][0]["trav"], 30.0, places=3)
         # Reused ID with reversed velocity or reset travel must snap, never rubber-band
-        reused = dict(curr_st, tears=[{"id": 101, "x": 240.0, "y": 200.0, "vx": -8.0, "vy": 0.0, "r": 6.0, "trav": 2.0}])
+        reused = dict(curr_st, shots=[{"id": 101, "x": 240.0, "y": 200.0, "vx": -8.0, "vy": 0.0, "r": 6.0, "trav": 2.0}])
         mid_reused = interpolate_lan_snapshot(prev_st, reused, 0.5)
-        self.assertAlmostEqual(mid_reused["tears"][0]["x"], 240.0, places=3)
+        self.assertAlmostEqual(mid_reused["shots"][0]["x"], 240.0, places=3)
 
         # Room change snaps immediately without lerping across rooms
         next_room = dict(curr_st, coord=[1, 0])
@@ -268,13 +268,13 @@ class TestLanCoop(unittest.TestCase):
             walk_t2 = client_game._lan_anim["player_P2"]["walk"]
             self.assertAlmostEqual(walk_t2 - walk_t1, 0.26, places=3)
 
-            # Populate an enemy, boss, tear, and projectile to verify 4x sprite parity render on client
+            # Populate an enemy, boss, shot, and projectile to verify 4x sprite parity render on client
             from bosses import spawn_boss_for_room
-            from bullet import EnemyProjectile, Tear
+            from bullet import EnemyProjectile, Projectile
             from enemy import create_enemy
             host_game.current_room.enemies.append(create_enemy("gaper", 360, 260, 1))
             host_game.current_room.bosses.extend(spawn_boss_for_room(host_game.current_room, "monstro", 540, 260, floor_level=1))
-            host_game.tears.append(Tear(300, 300, 4.0, 0.0, homing=True))
+            host_game.shots.append(Projectile(300, 300, 4.0, 0.0, homing=True))
             host_game.enemy_projectiles.append(EnemyProjectile(420, 300, -3.0, 0.0))
             host_game._push_lan_snapshot()
             self.assertTrue(_wait_until(lambda: len((client_game.lan_client.get_latest_state() or {}).get("enemies", [])) >= 1, timeout=1.5))

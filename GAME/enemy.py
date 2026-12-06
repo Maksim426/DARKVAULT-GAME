@@ -2,6 +2,7 @@ import math
 import random
 import pygame
 from bullet import EnemyProjectile
+from enemy_visuals import draw_angular_enemy
 from sound import play_sound
 from settings import (
     ENEMY_BASE_STATS,
@@ -99,253 +100,40 @@ REGULAR_ENEMY_TYPES = [
     "pulse_sentinel",
 ]
 
-def draw_enemy_visual(screen, enemy_type, x, y, r, age=0.0, flash=False, facing_angle=0.0, disguised=False, trail=None, slam_ring=0.0, air_z=0.0, light_sources=None):
-    ir = max(10, int(round(r)))
-    flying = enemy_type in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton", "pulse_sentinel")
-    hover_y = (-6.0 + math.sin(age * 2.0) * 3.0) if flying else math.sin(age * 1.8) * 1.1
-    draw_dynamic_shadow(
+def draw_enemy_visual(
+    screen,
+    enemy_type,
+    x,
+    y,
+    r,
+    age=0.0,
+    flash=False,
+    facing_angle=0.0,
+    disguised=False,
+    trail=None,
+    slam_ring=0.0,
+    air_z=0.0,
+    light_sources=None,
+    telegraph=0.0,
+    death_progress=0.0,
+):
+    draw_angular_enemy(
         screen,
+        enemy_type,
         x,
-        y + ir + 3,
-        int(ir * 2.35),
-        max(8, int(ir * 0.85)),
+        y,
+        r,
+        age=age,
+        flash=flash,
+        facing_angle=facing_angle,
+        disguised=disguised,
+        trail=trail,
+        slam_ring=slam_ring,
+        air_z=air_z,
         light_sources=light_sources,
-        air_z=air_z + (12.0 if flying else 0.0),
-        alpha=92 if (flying or air_z > 4) else 128,
+        telegraph=telegraph,
+        death_progress=death_progress,
     )
-    dy = y + hover_y - air_z
-
-    if slam_ring > 0:
-        ring_r = int((24 - slam_ring) * 3.2) + ir
-        draw_aa_ring(screen, (238, 238, 238), x, dy, ring_r, 2)
-
-    if enemy_type == "shadow_weaver":
-        for side in (-1, 1):
-            for leg_i in range(3):
-                phase = age * 2.5 + leg_i * 1.2 + (0.0 if side == 1 else 1.4)
-                jx = x + side * (ir * 1.05)
-                jy = dy - 5 + math.sin(phase) * 3.0
-                fx = x + side * (ir * 1.42)
-                fy = dy + (leg_i - 1) * 7 + math.cos(phase) * 3.0
-                pygame.draw.line(screen, (18, 18, 18), (int(x), int(dy)), (int(jx), int(jy)), 3)
-                pygame.draw.line(screen, (18, 18, 18), (int(jx), int(jy)), (int(fx), int(fy)), 2)
-        body = get_disc_sprite(ir, 245 if flash else 48, outline_lum=12, hi_lum=210)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (245, 245, 245), x - ir * 0.28, dy - ir * 0.14, max(2, ir * 0.17))
-        draw_aa_circle(screen, (245, 245, 245), x + ir * 0.28, dy - ir * 0.14, max(2, ir * 0.17))
-
-    elif enemy_type == "whispering_phantom":
-        if trail:
-            for idx, (tx, ty) in enumerate(reversed(trail)):
-                frac = (idx + 1) / (len(trail) + 1)
-                ps = get_particle_surf(max(2, int(ir * 0.72 * frac)), 222, int(112 * frac))
-                screen.blit(ps, (int(round(tx - ps.get_width() * 0.5)), int(round(ty + hover_y - ps.get_height() * 0.5))))
-        gl = get_glow_surf(int(ir * 1.85), 242, 66)
-        screen.blit(gl, (int(round(x - gl.get_width() * 0.5)), int(round(dy - gl.get_height() * 0.5))))
-        body = get_disc_sprite(ir, 250 if flash else 224, outline_lum=18, hi_lum=255)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (20, 20, 20), x - ir * 0.30, dy - ir * 0.16, 3)
-        draw_aa_circle(screen, (20, 20, 20), x + ir * 0.30, dy - ir * 0.16, 3)
-        draw_aa_circle(screen, (20, 20, 20), x, dy + ir * 0.24, 3)
-
-    elif enemy_type == "mimic_double":
-        lum = 248 if flash else (136 if disguised else 172)
-        body = get_disc_sprite(ir, lum, outline_lum=14, hi_lum=248)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        if disguised:
-            draw_aa_ring(screen, (226, 226, 226), x, dy, ir + 5, 1)
-            draw_aa_circle(screen, (238, 238, 238), x, dy, max(3, ir * 0.3))
-        else:
-            draw_aa_circle(screen, (250, 250, 250), x - ir * 0.32, dy - ir * 0.16, max(2, ir * 0.16))
-            draw_aa_circle(screen, (250, 250, 250), x + ir * 0.32, dy - ir * 0.16, max(2, ir * 0.16))
-            for ti in range(-2, 3):
-                tx = x + ti * (ir * 0.18)
-                draw_aa_poly(screen, (245, 245, 245), [(tx - 2, dy + ir * 0.12), (tx + 2, dy + ir * 0.12), (tx, dy + ir * 0.38)])
-
-    elif enemy_type == "many_eyed_watcher":
-        gl = get_glow_surf(int(ir * 2.0), 240, 72)
-        screen.blit(gl, (int(round(x - gl.get_width() * 0.5)), int(round(dy - gl.get_height() * 0.5))))
-        body = get_disc_sprite(ir, 248 if flash else 48, outline_lum=12, hi_lum=200)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        eye_spr = _get_ally_sprite("watcher_eye")
-        ehw = eye_spr.get_width() * 0.5
-        ehh = eye_spr.get_height() * 0.5
-        for ei in range(8):
-            a = age * 0.42 + ei * (2.0 * math.pi / 8.0)
-            ex = x + math.cos(a) * (ir * 1.15)
-            ey = dy + math.sin(a) * (ir * 1.15)
-            screen.blit(eye_spr, (int(round(ex - ehw)), int(round(ey - ehh))))
-        draw_aa_circle(screen, (248, 248, 248), x - ir * 0.22, dy - ir * 0.10, 3.2)
-        draw_aa_circle(screen, (248, 248, 248), x + ir * 0.22, dy - ir * 0.10, 3.2)
-
-    elif enemy_type == "obsidian_automaton":
-        draw_aa_poly(
-            screen,
-            (14, 14, 14),
-            [(x - ir * 0.9, dy + ir * 0.78), (x + ir * 0.9, dy + ir * 0.78), (x + ir * 0.56, dy - ir * 0.85), (x - ir * 0.56, dy - ir * 0.85)],
-        )
-        fill_lum = 248 if flash else 188
-        draw_aa_poly(
-            screen,
-            (fill_lum, fill_lum, fill_lum),
-            [(x - ir * 0.78, dy + ir * 0.68), (x + ir * 0.78, dy + ir * 0.68), (x + ir * 0.46, dy - ir * 0.74), (x - ir * 0.46, dy - ir * 0.74)],
-        )
-        draw_aa_circle(screen, (22, 22, 22), x, dy + ir * 0.82, max(4, ir * 0.24))
-        draw_aa_circle(screen, (242, 242, 242), x, dy - ir * 0.14, max(3, ir * 0.22))
-
-    elif enemy_type in ("thread_serpent", "ash_stalker"):
-        lum = 248 if flash else (196 if enemy_type == "thread_serpent" else 68)
-        if trail:
-            for idx, (tx, ty) in enumerate(reversed(trail)):
-                sr = max(4, int(ir * (0.45 + 0.45 * ((idx + 1) / max(1, len(trail))))))
-                seg = get_disc_sprite(sr, lum, outline_lum=14, hi_lum=240)
-                screen.blit(seg, (int(round(tx - seg.get_width() * 0.5)), int(round(ty - seg.get_height() * 0.5))))
-        head = get_disc_sprite(ir, 250 if flash else min(230, lum + 24), outline_lum=12, hi_lum=252)
-        screen.blit(head, (int(round(x - head.get_width() * 0.5)), int(round(dy - head.get_height() * 0.5))))
-        eye_c = (248, 248, 248) if lum < 120 else (18, 18, 18)
-        draw_aa_circle(screen, eye_c, x - ir * 0.26, dy - ir * 0.14, max(2, ir * 0.15))
-        draw_aa_circle(screen, eye_c, x + ir * 0.26, dy - ir * 0.14, max(2, ir * 0.15))
-
-    elif enemy_type in ("fly", "pooter"):
-        wing_span = ir * (0.95 + 0.25 * math.sin(age * 7.5))
-        draw_aa_ellipse(screen, (216, 216, 216), x - ir * 0.68, dy - ir * 0.48, wing_span * 0.54, ir * 0.32)
-        draw_aa_ellipse(screen, (216, 216, 216), x + ir * 0.68, dy - ir * 0.48, wing_span * 0.54, ir * 0.32)
-        lum = 248 if flash else (140 if enemy_type == "pooter" else 88)
-        body = get_disc_sprite(ir, lum, outline_lum=16, hi_lum=236)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (240, 240, 240), x - ir * 0.28, dy - ir * 0.14, max(2, ir * 0.19))
-        draw_aa_circle(screen, (240, 240, 240), x + ir * 0.28, dy - ir * 0.14, max(2, ir * 0.19))
-
-    elif enemy_type == "spider":
-        swing_base = math.sin(age * 4.2) * (ir * 0.24)
-        for side in (-1, 1):
-            for leg_i in range(4):
-                spread = (leg_i - 1.5) * (ir * 0.44)
-                sw = swing_base if (leg_i + (0 if side == 1 else 1)) % 2 == 0 else -swing_base
-                hip_x = x + side * (ir * 0.36)
-                hip_y = dy + spread * 0.35
-                knee_x = x + side * (ir * 1.12)
-                knee_y = dy + spread * 0.92 - ir * 0.34 + sw * 0.65
-                foot_x = x + side * (ir * 1.54 + (1.5 if leg_i in (1, 2) else 0.0))
-                foot_y = dy + spread * 1.25 + ir * 0.22 + sw
-                pygame.draw.line(screen, (16, 16, 16), (int(hip_x), int(hip_y)), (int(knee_x), int(knee_y)), max(2, int(ir * 0.22)))
-                pygame.draw.line(screen, (16, 16, 16), (int(knee_x), int(knee_y)), (int(foot_x), int(foot_y)), max(2, int(ir * 0.16)))
-                pygame.draw.line(screen, (96, 96, 96), (int(hip_x), int(hip_y)), (int(knee_x), int(knee_y)), 1)
-                draw_aa_circle(screen, (72, 72, 72), knee_x, knee_y, max(1.4, ir * 0.10))
-        ab_lum = 248 if flash else 54
-        head_lum = 248 if flash else 74
-        abdomen = get_disc_sprite(max(6, int(ir * 0.88)), ab_lum, outline_lum=12, hi_lum=196)
-        screen.blit(abdomen, (int(round(x - abdomen.get_width() * 0.5)), int(round(dy - ir * 0.22 - abdomen.get_height() * 0.5))))
-        draw_aa_poly(
-            screen,
-            (184, 184, 184) if not flash else (40, 40, 40),
-            [(x, dy - ir * 0.54), (x + ir * 0.18, dy - ir * 0.26), (x, dy - ir * 0.02), (x - ir * 0.18, dy - ir * 0.26)],
-        )
-        head = get_disc_sprite(max(5, int(ir * 0.68)), head_lum, outline_lum=12, hi_lum=218)
-        screen.blit(head, (int(round(x - head.get_width() * 0.5)), int(round(dy + ir * 0.20 - head.get_height() * 0.5))))
-        for side in (-1, 1):
-            draw_aa_poly(
-                screen,
-                (212, 212, 212),
-                [(x + side * ir * 0.16, dy + ir * 0.62), (x + side * ir * 0.30, dy + ir * 0.66), (x + side * ir * 0.10, dy + ir * 0.94)],
-            )
-            draw_aa_circle(screen, (248, 248, 248), x + side * ir * 0.22, dy + ir * 0.20, max(1.8, ir * 0.15))
-            draw_aa_circle(screen, (216, 216, 216), x + side * ir * 0.42, dy + ir * 0.08, max(1.2, ir * 0.09))
-
-    elif enemy_type in ("maggot", "leech"):
-        lum = 248 if flash else (196 if enemy_type == "maggot" else 84)
-        seg = get_disc_sprite(ir, lum, outline_lum=16, hi_lum=244)
-        screen.blit(seg, (int(round(x - seg.get_width() * 0.5)), int(round(dy - seg.get_height() * 0.5))))
-        seg2 = get_disc_sprite(max(6, int(ir * 0.78)), max(48, lum - 20), outline_lum=16, hi_lum=220)
-        screen.blit(
-            seg2,
-            (int(round(x - math.cos(facing_angle) * ir * 0.65 - seg2.get_width() * 0.5)), int(round(dy - math.sin(facing_angle) * ir * 0.65 - seg2.get_height() * 0.5))),
-        )
-        eye_c = (242, 242, 242) if lum < 120 else (18, 18, 18)
-        draw_aa_circle(screen, eye_c, x - ir * 0.26, dy - ir * 0.12, max(2, ir * 0.14))
-        draw_aa_circle(screen, eye_c, x + ir * 0.26, dy - ir * 0.12, max(2, ir * 0.14))
-
-    elif enemy_type == "bony":
-        body = get_disc_sprite(ir, 250 if flash else 234, outline_lum=14, hi_lum=255)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (16, 16, 16), x - ir * 0.30, dy - ir * 0.15, max(2.5, ir * 0.18))
-        draw_aa_circle(screen, (16, 16, 16), x + ir * 0.30, dy - ir * 0.15, max(2.5, ir * 0.18))
-        pygame.draw.line(screen, (18, 18, 18), (int(x - 4), int(dy + 4)), (int(x + 4), int(dy + 4)), 2)
-
-    elif enemy_type in ("vis", "boil", "clot"):
-        lum = 248 if flash else (152 if enemy_type == "boil" else 132)
-        body = get_disc_sprite(ir, lum, outline_lum=16, hi_lum=238)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        if enemy_type == "vis":
-            draw_aa_circle(screen, (242, 242, 242), x, dy, max(3, ir * 0.26))
-            draw_aa_circle(screen, (18, 18, 18), x, dy, max(1.5, ir * 0.12))
-        elif enemy_type == "boil":
-            for bx, by in ((-0.3, -0.2), (0.32, -0.1), (0.0, 0.26)):
-                draw_aa_circle(screen, (224, 224, 224), x + ir * bx, dy + ir * by, max(2, ir * 0.18))
-        else:
-            draw_aa_circle(screen, (238, 238, 238), x - ir * 0.28, dy - ir * 0.16, max(2, ir * 0.16))
-            draw_aa_circle(screen, (238, 238, 238), x + ir * 0.28, dy - ir * 0.16, max(2, ir * 0.16))
-
-    elif enemy_type == "abyss_leaper":
-        for side in (-1, 1):
-            draw_aa_poly(
-                screen,
-                (18, 18, 18),
-                [(x + side * ir * 0.35, dy - ir * 0.6), (x + side * ir * 0.95, dy - ir * 1.25), (x + side * ir * 0.72, dy - ir * 0.2)],
-            )
-            draw_aa_poly(
-                screen,
-                (230, 230, 230),
-                [(x + side * ir * 0.42, dy - ir * 0.58), (x + side * ir * 0.84, dy - ir * 1.08), (x + side * ir * 0.64, dy - ir * 0.28)],
-            )
-        body = get_disc_sprite(ir, 250 if flash else 84, outline_lum=12, hi_lum=230)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (248, 248, 248), x - ir * 0.28, dy - ir * 0.12, max(2.2, ir * 0.18))
-        draw_aa_circle(screen, (248, 248, 248), x + ir * 0.28, dy - ir * 0.12, max(2.2, ir * 0.18))
-        draw_aa_ring(screen, (200, 200, 200), x, y + ir * 0.4, max(6, int(ir * 0.9)), 1)
-
-    elif enemy_type == "mortar_cultist":
-        draw_aa_poly(
-            screen,
-            (16, 16, 16),
-            [(x - ir * 0.88, dy + ir * 0.82), (x + ir * 0.88, dy + ir * 0.82), (x + ir * 0.42, dy - ir * 0.98), (x - ir * 0.42, dy - ir * 0.98)],
-        )
-        lum = 248 if flash else 128
-        draw_aa_poly(
-            screen,
-            (lum, lum, lum),
-            [(x - ir * 0.74, dy + ir * 0.70), (x + ir * 0.74, dy + ir * 0.70), (x + ir * 0.34, dy - ir * 0.82), (x - ir * 0.34, dy - ir * 0.82)],
-        )
-        draw_aa_circle(screen, (245, 245, 245), x, dy - ir * 0.85, max(4, ir * 0.34))
-        draw_aa_circle(screen, (18, 18, 18), x, dy - ir * 0.85, max(2, ir * 0.18))
-        draw_aa_circle(screen, (248, 248, 248), x - ir * 0.22, dy - ir * 0.12, max(1.8, ir * 0.14))
-        draw_aa_circle(screen, (248, 248, 248), x + ir * 0.22, dy - ir * 0.12, max(1.8, ir * 0.14))
-
-    elif enemy_type == "cinder_bomber":
-        lum = 250 if flash else (225 if int(age * 4.0) % 2 == 0 else 72)
-        body = get_disc_sprite(ir, lum, outline_lum=10, hi_lum=252)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        pygame.draw.line(screen, (220, 220, 220), (int(x), int(dy - ir * 0.85)), (int(x + ir * 0.45), int(dy - ir * 1.32)), 2)
-        spark_r = 3.2 + math.sin(age * 9.0) * 1.4
-        draw_aa_circle(screen, (255, 255, 255), x + ir * 0.48, dy - ir * 1.35, max(1.5, spark_r))
-        eye_c = (18, 18, 18) if lum > 150 else (248, 248, 248)
-        draw_aa_circle(screen, eye_c, x - ir * 0.28, dy - ir * 0.12, max(2.2, ir * 0.17))
-        draw_aa_circle(screen, eye_c, x + ir * 0.28, dy - ir * 0.12, max(2.2, ir * 0.17))
-
-    elif enemy_type == "pulse_sentinel":
-        pulse = ir + 6 + int(math.sin(age * 3.0) * 4)
-        draw_aa_ring(screen, (226, 226, 226), x, dy, pulse, 1)
-        body = get_disc_sprite(ir, 250 if flash else 176, outline_lum=14, hi_lum=252)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_ring(screen, (20, 20, 20), x, dy, max(4, int(ir * 0.55)), 2)
-        draw_aa_circle(screen, (248, 248, 248), x, dy, max(2.4, ir * 0.24))
-
-    else:
-        body = get_disc_sprite(ir, 250 if flash else 198, outline_lum=16, hi_lum=250)
-        screen.blit(body, (int(round(x - body.get_width() * 0.5)), int(round(dy - body.get_height() * 0.5))))
-        draw_aa_circle(screen, (18, 18, 18), x - ir * 0.30, dy - ir * 0.16, max(2.5, ir * 0.18))
-        draw_aa_circle(screen, (18, 18, 18), x + ir * 0.30, dy - ir * 0.16, max(2.5, ir * 0.18))
-        draw_aa_ellipse(screen, (18, 18, 18), x, dy + ir * 0.26, ir * 0.32, ir * 0.18)
 
 
 class Enemy:
@@ -383,6 +171,8 @@ class Enemy:
         self.pending_slam = None
         self.pending_explosion = None
         self.pending_shockwave = None
+        self.death_timer = 0.0
+        self.death_max = 18.0
 
     def take_damage(self, dmg, kx=0.0, ky=0.0):
         actual = float(dmg)
@@ -401,6 +191,7 @@ class Enemy:
         self.knockback_y += ky
         if self.hp <= 0:
             self.alive = False
+            self.death_timer = self.death_max
             if self.enemy_type == "cinder_bomber" and self.pending_explosion is None:
                 self.pending_explosion = (self.x, self.y, 76.0, 1)
 
@@ -953,8 +744,37 @@ class Enemy:
         else:
             self._move_with_room(room, ux * self.speed * dt, uy * self.speed * dt)
 
+    def _compute_telegraph(self):
+        if self.disguised:
+            return 0.0
+        t = 0.0
+        if self.enemy_type == "cinder_bomber" and self.fuse_timer > 0.0:
+            t = max(t, clamp(self.fuse_timer / 48.0, 0.0, 1.0))
+        if self.enemy_type in (
+            "pooter", "clot", "horf", "bony", "vis", "boil",
+            "shadow_weaver", "many_eyed_watcher", "mortar_cultist", "pulse_sentinel",
+        ):
+            if 0.0 < self.shoot_cd <= 28.0:
+                t = max(t, 1.0 - self.shoot_cd / 28.0)
+        if self.enemy_type in ("hopper", "abyss_leaper", "obsidian_automaton", "ash_stalker", "leech", "spider"):
+            if 0.0 < self.ai_timer <= 22.0 and self.air_z <= 1.0:
+                t = max(t, 1.0 - self.ai_timer / 22.0)
+        return clamp(t, 0.0, 1.0)
+
     def draw(self, screen, light_sources=None):
         if not self.alive:
+            if self.death_timer > 0.0:
+                prog = 1.0 - (self.death_timer / max(1.0, self.death_max))
+                draw_enemy_visual(
+                    screen,
+                    self.enemy_type,
+                    self.x,
+                    self.y,
+                    max(10, int(round(self.radius * 1.15))),
+                    age=self.age,
+                    death_progress=prog,
+                )
+                self.death_timer = max(0.0, self.death_timer - 1.0)
             return
         r = max(10, int(round(self.radius * 1.15 * (0.9 + 0.1 * self.scale_x))))
         draw_enemy_visual(
@@ -971,6 +791,7 @@ class Enemy:
             slam_ring=self.slam_ring,
             air_z=self.air_z,
             light_sources=light_sources,
+            telegraph=self._compute_telegraph(),
         )
 
         if self.hp < self.max_hp:

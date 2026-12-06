@@ -229,7 +229,7 @@ def interpolate_lan_snapshot(prev_st, curr_st, alpha):
     out["p2"] = _interp_player(prev_st.get("p2"), curr_st.get("p2"), t)
     out["enemies"] = _interp_entity_list(prev_st.get("enemies"), curr_st.get("enemies"), t, max_jump=150.0)
     out["bosses"] = _interp_entity_list(prev_st.get("bosses"), curr_st.get("bosses"), t, max_jump=190.0)
-    out["tears"] = _interp_entity_list(prev_st.get("tears"), curr_st.get("tears"), t, max_jump=130.0, is_projectile=True)
+    out["shots"] = _interp_entity_list(prev_st.get("shots"), curr_st.get("shots"), t, max_jump=130.0, is_projectile=True)
     out["eproj"] = _interp_entity_list(prev_st.get("eproj"), curr_st.get("eproj"), t, max_jump=130.0, is_projectile=True)
     return out
 

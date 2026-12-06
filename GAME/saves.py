@@ -694,8 +694,8 @@ def _serialize_player(player):
         "speed": float(getattr(player, "speed", 4.0)),
         "damage": float(getattr(player, "damage", 3.5)),
         "fire_delay": float(getattr(player, "fire_delay", 14.0)),
-        "tear_speed": float(getattr(player, "tear_speed", 9.0)),
-        "tear_range": float(getattr(player, "tear_range", 420.0)),
+        "shot_speed": float(getattr(player, "shot_speed", 9.0)),
+        "shot_range": float(getattr(player, "shot_range", 420.0)),
         "luck": float(getattr(player, "luck", 0.0)),
         "coins": int(getattr(player, "coins", 0)),
         "bombs": int(getattr(player, "bombs", 1)),
@@ -743,8 +743,8 @@ def _serialize_player(player):
         "wisps": int(getattr(player, "wisps", 0)),
         "holy_mantle": bool(getattr(player, "holy_mantle", False)),
         "mantle_broken_room": bool(getattr(player, "mantle_broken_room", False)),
-        "has_explosive_tears": bool(getattr(player, "has_explosive_tears", False)),
-        "has_lobbed_tears": bool(getattr(player, "has_lobbed_tears", False)),
+        "has_explosive_shots": bool(getattr(player, "has_explosive_shots", False)),
+        "has_lobbed_shots": bool(getattr(player, "has_lobbed_shots", False)),
         "has_seismic_boots": bool(getattr(player, "has_seismic_boots", False)),
         "has_shock_core": bool(getattr(player, "has_shock_core", False)),
         "has_vortex": bool(getattr(player, "has_vortex", False)),
@@ -797,7 +797,7 @@ def _deserialize_player(data):
 
     scalar_keys = (
         "hp", "max_hp", "soul_hp", "black_hp", "speed", "damage", "fire_delay",
-        "tear_speed", "tear_range", "luck", "coins", "bombs", "keys", "radius",
+        "shot_speed", "shot_range", "luck", "coins", "bombs", "keys", "radius",
         "has_flight", "has_piercing", "has_homing", "has_bouncing", "has_splitting",
         "has_spectral", "has_poison", "has_holy", "has_bone", "has_brimstone",
         "has_boomerang", "has_coal", "has_wafer", "has_pyromaniac", "has_steam_sale",
@@ -809,7 +809,7 @@ def _deserialize_player(data):
         "wisps", "holy_mantle", "mantle_broken_room", "dash_cd", "dash_max_cd",
         "jump_cd", "jump_max_cd", "bomb_cd", "bomb_max_cd", "melee_cd", "melee_max_cd",
         "melee_hits", "melee_kills", "active_slot",
-        "has_explosive_tears", "has_lobbed_tears", "has_seismic_boots", "has_shock_core",
+        "has_explosive_shots", "has_lobbed_shots", "has_seismic_boots", "has_shock_core",
         "has_vortex", "has_chain_arc", "has_dash_strike",
         "invis_timer", "invis_cd", "invis_max_cd", "ambush_mult",
         "inventory_page", "selected_inv_idx", "void_absorbed", "room_dmg_bonus",
@@ -1087,7 +1087,7 @@ def load_run_from_slot(slot_idx, game):
                 game.current_room = Room(game.current_coord, room_type="normal", floor_level=game.floor_level)
                 game.rooms[game.current_coord] = game.current_room
 
-        game.tears.clear()
+        game.shots.clear()
         game.enemy_projectiles.clear()
         game.bombs.clear()
         game.particles.clear()
