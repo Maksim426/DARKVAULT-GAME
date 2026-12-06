@@ -6751,6 +6751,22 @@ class Game:
                     self._error_overlay = None
                     return True
             return True
+        if self._error_overlay is not None:
+            for ev in events:
+                if ev.type == pygame.QUIT:
+                    return False
+                if ev.type == pygame.KEYDOWN:
+                    if ev.key == pygame.K_m:
+                        self._error_overlay = None
+                        self._return_to_menu()
+                        return True
+                    if ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        self._error_overlay = None
+                        return True
+                elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+                    self._error_overlay = None
+                    return True
+            return True
 
         for event in events:
             if event.type == pygame.QUIT:
