@@ -344,6 +344,25 @@ class Enemy:
             self.knockback_x *= damp
             self.knockback_y *= damp
 
+        # Soft neighbor separation so enemies fan out & flank instead of stacking
+        if room is not None and self.enemy_type != "boil":
+            sep_x = sep_y = 0.0
+            my_r = self.radius
+            for other in getattr(room, "enemies", ()):
+                if other is self or not getattr(other, "alive", False):
+                    continue
+                sdx = self.x - other.x
+                sdy = self.y - other.y
+                min_d = my_r + getattr(other, "radius", 14.0) + 8.0
+                if abs(sdx) < min_d and abs(sdy) < min_d:
+                    sd = math.hypot(sdx, sdy)
+                    if 0.01 < sd < min_d:
+                        push = (min_d - sd) / min_d
+                        sep_x += (sdx / sd) * push
+                        sep_y += (sdy / sd) * push
+            if sep_x or sep_y:
+                self._move_with_room(room, sep_x * 0.85 * dt, sep_y * 0.85 * dt)
+
         is_cloaked = getattr(player, "invis_timer", 0.0) > 0.0
         if is_cloaked:
             wander_a = self.age * 0.45 + (id(self) % 7)
@@ -540,11 +559,18 @@ class Enemy:
             self.vy *= 0.94 ** dt
 
         elif self.enemy_type == "pooter":
-            target_d = 180.0
-            move = 1.0 if dist > target_d else (-0.8 if dist < 110 else 0.0)
-            self._move_with_room(room, ux * self.speed * move * dt, uy * self.speed * move * dt)
+            target_d = 185.0
+            move = 1.0 if dist > target_d else (-0.85 if dist < 118 else 0.0)
+            strafe = math.sin(self.age * 0.85 + (id(self) % 5)) * 0.82
+            self._move_with_room(
+                room,
+                (ux * self.speed * move - uy * self.speed * strafe) * dt_move,
+                (uy * self.speed * move + ux * self.speed * strafe) * dt_move,
+            )
             if not is_cloaked:
-                self.shoot_cd -= dt
+                self.shoot_cd -= dt_move
+                if 0 < self.shoot_cd < 16.0:
+                    self.scale_x = 1.0 + (16.0 - self.shoot_cd) * 0.014
                 if self.shoot_cd <= 0 and not skatole_active:
                     base_a = math.atan2(dy, dx)
                     if floor_lvl >= 3:
@@ -552,35 +578,57 @@ class Enemy:
                             self._fire_rim(enemy_projectiles, base_a + off, 4.6, radius=6.0)
                     else:
                         self._fire_rim(enemy_projectiles, base_a, 4.4, radius=6.0)
+                    self.knockback_x -= math.cos(base_a) * 2.1
+                    self.knockback_y -= math.sin(base_a) * 2.1
+                    self.scale_x = 0.80
                     if not silent:
                         play_sound("enemy_spit", min_interval=0.14)
-                    self.shoot_cd = random.uniform(72, 106)
+                    self.shoot_cd = random.uniform(68, 98)
 
         elif self.enemy_type == "gaper":
-            rage = 1.38 if (not is_cloaked and self.hp < self.max_hp * 0.65) else 1.0
-            self._move_with_room(room, ux * self.speed * rage * dt, uy * self.speed * rage * dt)
+            rage = 1.42 if (not is_cloaked and self.hp < self.max_hp * 0.65) else 1.0
+            self.ai_timer -= dt_move
+            surge = 1.0
+            if not is_cloaked and dist < 245.0:
+                if self.ai_timer <= 0:
+                    self.ai_timer = random.uniform(54, 82)
+                    self.scale_x = 1.24
+                    if not silent:
+                        play_sound("enemy_dash", min_interval=0.22)
+                elif self.ai_timer > 42:
+                    surge = 1.65
+            flank = math.sin(self.age * 0.7 + (id(self) % 4)) * 0.32
+            self._move_with_room(
+                room,
+                (ux * self.speed * rage * surge - uy * self.speed * flank) * dt_move,
+                (uy * self.speed * rage * surge + ux * self.speed * flank) * dt_move,
+            )
             if not is_cloaked and floor_lvl >= 3 and rage > 1.0 and dist < 175.0:
-                self.shoot_cd -= dt
+                self.shoot_cd -= dt_move
                 if self.shoot_cd <= 0:
                     self.slam_ring = 14.0
                     for i in range(4):
                         a = math.atan2(dy, dx) + i * (math.pi * 0.5)
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 3.8, math.sin(a) * 3.8, radius=5.5))
+                        self._fire_rim(enemy_projectiles, a, 3.8, radius=5.5)
                     if not silent:
                         play_sound("enemy_spit", min_interval=0.18)
-                    self.shoot_cd = random.uniform(78, 108)
+                    self.shoot_cd = random.uniform(76, 104)
 
         elif self.enemy_type == "maggot":
-            self.ai_timer -= dt
-            if self.ai_timer <= 0:
+            self.ai_timer -= dt_move
+            aligned = (not is_cloaked) and (abs(dx) < 34.0 or abs(dy) < 34.0) and dist < 290.0
+            if self.ai_timer <= 0 or (aligned and self.ai_timer < 12.0):
+                boost = 1.75 if aligned else 1.0
                 if abs(dx) > abs(dy):
-                    self.vx = (1 if dx > 0 else -1) * self.speed
+                    self.vx = (1 if dx > 0 else -1) * self.speed * boost
                     self.vy = 0.0
                 else:
                     self.vx = 0.0
-                    self.vy = (1 if dy > 0 else -1) * self.speed
-                self.ai_timer = random.uniform(20, 40)
-            self._move_with_room(room, self.vx * dt, self.vy * dt)
+                    self.vy = (1 if dy > 0 else -1) * self.speed * boost
+                if aligned:
+                    self.scale_x = 1.22
+                self.ai_timer = random.uniform(18, 34)
+            self._move_with_room(room, self.vx * dt_move, self.vy * dt_move)
 
         elif self.enemy_type == "clot":
             self.ai_timer -= dt
@@ -626,8 +674,12 @@ class Enemy:
                         play_sound("enemy_jump", min_interval=0.16)
 
         elif self.enemy_type == "horf":
+            hop_lat = math.sin(self.age * 1.3 + (id(self) % 6)) * 0.55
+            self._move_with_room(room, -uy * hop_lat * dt_move, ux * hop_lat * dt_move)
             if not is_cloaked:
                 self.shoot_cd -= dt_move
+                if 0 < self.shoot_cd < 14.0:
+                    self.scale_x = 1.0 + (14.0 - self.shoot_cd) * 0.018
                 if self.shoot_cd <= 0:
                     base_a = math.atan2(dy, dx)
                     if floor_lvl >= 3:
@@ -635,17 +687,26 @@ class Enemy:
                             self._fire_rim(enemy_projectiles, base_a + off, 5.0, radius=6.2)
                     else:
                         self._fire_rim(enemy_projectiles, base_a, 5.0, radius=6.5)
+                    self.knockback_x -= math.cos(base_a) * 2.4
+                    self.knockback_y -= math.sin(base_a) * 2.4
+                    self.scale_x = 0.78
                     if not silent:
                         play_sound("enemy_spit", min_interval=0.14)
-                    self.shoot_cd = random.uniform(54, 82)
+                    self.shoot_cd = random.uniform(52, 78)
 
         elif self.enemy_type == "bony":
-            move_mul = -0.85 if (not is_cloaked and dist < 130.0) else 0.8
-            self._move_with_room(room, ux * self.speed * move_mul * dt_move, uy * self.speed * move_mul * dt_move)
+            move_mul = -0.90 if (not is_cloaked and dist < 135.0) else (0.78 if dist > 235.0 else 0.12)
+            orbit_dir = 1.0 if (id(self) % 2 == 0) else -1.0
+            orbit = orbit_dir * 0.68 * math.cos(self.age * 0.42)
+            self._move_with_room(
+                room,
+                (ux * self.speed * move_mul - uy * self.speed * orbit) * dt_move,
+                (uy * self.speed * move_mul + ux * self.speed * orbit) * dt_move,
+            )
             if not is_cloaked:
                 self.shoot_cd -= dt_move
                 if self.shoot_cd <= 0 and dist < 440:
-                    lead_t = (dist / 6.0) * (0.45 if floor_lvl >= 2 else 0.0)
+                    lead_t = (dist / 6.0) * (0.48 if floor_lvl >= 2 else 0.18)
                     tx = player.x + getattr(player, "vx", 0.0) * lead_t
                     ty = player.y + getattr(player, "vy", 0.0) * lead_t
                     ba = math.atan2(ty - self.y, tx - self.x)
@@ -654,14 +715,22 @@ class Enemy:
                             self._fire_rim(enemy_projectiles, ba + off, 5.6, radius=6.5)
                     else:
                         self._fire_rim(enemy_projectiles, ba, 5.4, radius=6.5)
+                    self.scale_x = 1.18
                     if not silent:
                         play_sound("enemy_bone", min_interval=0.14)
-                    self.shoot_cd = random.uniform(48, 76)
+                    self.shoot_cd = random.uniform(46, 74)
 
         elif self.enemy_type == "vis":
-            self._move_with_room(room, ux * self.speed * 0.6 * dt_move, uy * self.speed * 0.6 * dt_move)
+            flank_v = math.sin(self.age * 0.65) * 0.45
+            self._move_with_room(
+                room,
+                (ux * self.speed * 0.64 - uy * self.speed * flank_v) * dt_move,
+                (uy * self.speed * 0.64 + ux * self.speed * flank_v) * dt_move,
+            )
             if not is_cloaked:
                 self.shoot_cd -= dt_move
+                if 0 < self.shoot_cd < 18.0:
+                    self.scale_x = 1.0 + (18.0 - self.shoot_cd) * 0.015
                 if self.shoot_cd <= 0:
                     base_a = math.atan2(dy, dx)
                     steps = 4 if floor_lvl >= 3 else 3
@@ -671,23 +740,44 @@ class Enemy:
                     if floor_lvl >= 3:
                         for off in (-0.28, 0.28):
                             self._fire_rim(enemy_projectiles, base_a + off, 5.2, radius=6.0)
+                    self.knockback_x -= math.cos(base_a) * 2.8
+                    self.knockback_y -= math.sin(base_a) * 2.8
+                    self.scale_x = 0.76
                     if not silent:
                         play_sound("enemy_pulse", min_interval=0.16)
-                    self.shoot_cd = random.uniform(70, 98)
+                    self.shoot_cd = random.uniform(68, 94)
 
         elif self.enemy_type == "boil":
             if not is_cloaked:
                 self.shoot_cd -= dt_move
+                if 0 < self.shoot_cd < 20.0:
+                    self.scale_x = 1.0 + (20.0 - self.shoot_cd) * 0.016
                 if self.shoot_cd <= 0:
-                    self.slam_ring = 18.0
+                    self.slam_ring = 20.0
+                    self.scale_x = 0.74
                     cnt = 8 if floor_lvl >= 3 else 6
                     for i in range(cnt):
                         a = i * (2.0 * math.pi / cnt) + self.age * 0.25
                         spd = 4.3 if (floor_lvl >= 3 and i % 2 == 0) else 3.6
                         self._fire_rim(enemy_projectiles, a, spd, radius=5.5)
+                    if floor_lvl >= 2 and dist < 340.0:
+                        enemy_projectiles.append(
+                            EnemyProjectile(
+                                self.x,
+                                self.y,
+                                0.0,
+                                0.0,
+                                radius=7.0,
+                                lobbed=True,
+                                target_x=player.x + random.uniform(-24.0, 24.0),
+                                target_y=player.y + random.uniform(-24.0, 24.0),
+                                blast_radius=46.0,
+                                total_frames=44.0,
+                            )
+                        )
                     if not silent:
                         play_sound("enemy_spit", min_interval=0.16)
-                    self.shoot_cd = random.uniform(78, 108)
+                    self.shoot_cd = random.uniform(76, 104)
 
         elif self.enemy_type == "abyss_leaper":
             if self.jump_timer > 0:

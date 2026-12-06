@@ -6,6 +6,7 @@ from bullet import EnemyProjectile
 from enemy import BlueFly, REGULAR_ENEMY_TYPES, create_enemy
 from items import ItemPedestal, Pickup, get_random_item, tr_item_name
 from npc_visuals import draw_humanoid_npc
+from sound import play_sound
 from settings import (
     DOOR_THICKNESS,
     DOOR_WIDTH,
@@ -48,6 +49,8 @@ BEGGAR_TYPES = [
     "blood_bank_keeper",
 ]
 
+MYSTICAL_NPC_TYPES = ["pale_wanderer", "silent_shadow", "ancient_oracle"]
+
 SHOPKEEPER_VARIANTS = ["keeper_classic", "keeper_greedy", "keeper_silent", "keeper_twin"]
 
 MACHINE_TYPES = [
@@ -60,6 +63,14 @@ MACHINE_TYPES = [
     "confessional",
     "computer_terminal",
 ]
+
+FLOOR_NPC_ROTATION = {
+    1: ["pale_wanderer", "coin_beggar", "key_master", "bomb_bum", "silent_shadow", "battery_bum"],
+    2: ["silent_shadow", "battery_bum", "rotten_beggar", "blood_bank_keeper", "coin_beggar", "ancient_oracle"],
+    3: ["ancient_oracle", "devil_beggar", "relic_beggar", "key_master", "blood_bank_keeper", "bomb_bum"],
+    4: ["relic_beggar", "devil_beggar", "rotten_beggar", "silent_shadow", "ancient_oracle", "battery_bum"],
+    5: ["ancient_oracle", "blood_bank_keeper", "relic_beggar", "pale_wanderer", "devil_beggar", "bomb_bum"],
+}
 
 LORE_INSCRIPTIONS = [
     (
@@ -2384,12 +2395,13 @@ class Door:
 
 
 class Room:
-    def __init__(self, coord, room_type="normal", floor_level=1, layout_key=None, game_mode="classic", floor_modifier=None, seed=None, build_contents=True):
+    def __init__(self, coord, room_type="normal", floor_level=1, layout_key=None, game_mode="classic", floor_modifier=None, seed=None, build_contents=True, used_npcs=None):
         self.coord = coord
         self.room_type = room_type
         self.floor_level = int(floor_level)
         self.game_mode = game_mode
         self.floor_modifier = floor_modifier
+        self._floor_used_npcs = used_npcs if isinstance(used_npcs, set) else set()
         self.doors = {}
         self.obstacles = []
         self.enemies = []
@@ -2684,17 +2696,19 @@ class Room:
             return
 
         if self.room_type == "normal":
-            theme_key, enemy_pool = pick_combat_theme_enemies(self.floor_level, self.rng, max_types=2)
+            max_e_types = 2 if self.floor_level <= 1 else 3
+            theme_key, enemy_pool = pick_combat_theme_enemies(self.floor_level, self.rng, max_types=max_e_types)
             self.combat_theme = theme_key
             theme_obs = COMBAT_ROOM_THEMES.get(theme_key, {}).get("obstacles", ("rock", "pillar", "urn", "brazier"))
             self._build_normal_obstacles(theme_obs)
+            fl_pool = FLOOR_NPC_ROTATION.get(((self.floor_level - 1) % 5) + 1, MYSTICAL_NPC_TYPES + BEGGAR_TYPES)
+            full_humanoid_pool = list(fl_pool) + [k for k in (MYSTICAL_NPC_TYPES + BEGGAR_TYPES) if k not in fl_pool]
             if self.game_mode == "free_roam" and self.rng.random() < 0.40:
                 self.cleared = True
                 if self.rng.random() < 0.72:
                     self.monoliths.append(LoreMonolith(cx, cy))
-                if self.rng.random() < 0.56:
-                    npc_kind = self.rng.choice(["pale_wanderer", "silent_shadow", "ancient_oracle"])
-                    self.mystical_npcs.append(MysticalNPC(cx - 120, cy + 40, npc_kind))
+                if self.rng.random() < 0.62:
+                    self._spawn_unique_humanoid_npc(cx - 120, cy + 40, full_humanoid_pool)
             else:
                 base_cnt = 3 + min(3, (self.floor_level + 1) // 2)
                 count = self.rng.randint(base_cnt, base_cnt + 2)
@@ -2709,9 +2723,10 @@ class Room:
                         et = self.rng.choice(enemy_pool)
                         self.enemies.append(create_enemy(et, ex, ey, self.floor_level, self.floor_modifier))
                         break
-                if self.rng.random() < 0.16:
-                    npc_kind = self.rng.choice(["pale_wanderer", "silent_shadow", "ancient_oracle"])
-                    self.mystical_npcs.append(MysticalNPC(cx - 140, cy, npc_kind))
+                if self.rng.random() < 0.24:
+                    nx = self.rng.choice([cx - 148, cx + 148])
+                    ny = self.rng.choice([cy - 44, cy + 44])
+                    self._spawn_unique_humanoid_npc(nx, ny, full_humanoid_pool)
             # Atmospheric & interactive remains, chests, and occasional stone rest benches
             if self.rng.random() < 0.55:
                 rx = self.rng.choice([PLAYABLE_LEFT + 115, PLAYABLE_RIGHT - 115, cx + self.rng.randint(-150, 150)])
@@ -2722,7 +2737,7 @@ class Room:
                 ch_x = self.rng.choice([PLAYABLE_LEFT + 128, PLAYABLE_RIGHT - 128])
                 ch_y = self.rng.choice([PLAYABLE_TOP + 104, PLAYABLE_BOTTOM - 104])
                 self.chests.append(Chest(ch_x, ch_y, ckind))
-            if self.rng.random() < 0.18:
+            if self.rng.random() < 0.22:
                 bx_s = cx + self.rng.choice([-240, 240])
                 by_s = PLAYABLE_TOP + 82
                 self.benches.append(RestBench(bx_s, by_s))
@@ -2757,12 +2772,20 @@ class Room:
             self.obstacles.append(Obstacle(cx + 255, cy, "brazier"))
             if self.rng.random() < 0.55:
                 self.chests.append(Chest(cx + self.rng.choice([-118, 118]), cy + 72, self.rng.choice(["normal", "locked"])))
+            if self.rng.random() < 0.38:
+                if self.rng.random() < 0.5:
+                    self._spawn_unique_humanoid_npc(cx + self.rng.choice([-132, 132]), cy - 82, ["key_master", "relic_beggar", "pale_wanderer"])
+                else:
+                    mk = self._pick_unique_npc(["donation_box", "crane_game", "fortune_teller"])
+                    self.machines.append(Machine(cx + self.rng.choice([-132, 132]), cy - 82, mk))
             if self.game_mode in ("free_roam", "fading_light"):
                 self.monoliths.append(LoreMonolith(cx, cy - 140))
 
         elif self.room_type == "shop":
-            self.shopkeepers.append(Shopkeeper(cx, cy - 125, self.rng.choice(SHOPKEEPER_VARIANTS)))
-            mac_kind = self.rng.choice(["restock_machine", "donation_box", "crane_game"])
+            rotated_keepers = SHOPKEEPER_VARIANTS[(self.floor_level - 1) % len(SHOPKEEPER_VARIANTS):] + SHOPKEEPER_VARIANTS[:(self.floor_level - 1) % len(SHOPKEEPER_VARIANTS)]
+            sk_kind = self._pick_unique_npc(rotated_keepers)
+            self.shopkeepers.append(Shopkeeper(cx, cy - 125, sk_kind))
+            mac_kind = self._pick_unique_npc(["restock_machine", "donation_box", "crane_game", "slot_machine"])
             mac_side = self.rng.choice([-210, 210])
             self.machines.append(Machine(cx + mac_side, cy - 120, mac_kind))
             self.pedestals.append(ItemPedestal(cx - 120, cy + 15, get_random_item(), price=15))
@@ -2778,18 +2801,27 @@ class Room:
             self.pedestals.append(ItemPedestal(cx, cy - 25, get_random_item(item_type="passive"), devil_cost=1))
             self.pickups.append(Pickup(cx - 110, cy + 40, "black_heart"))
             self.pickups.append(Pickup(cx + 110, cy + 40, self.rng.choice(["black_heart", "soul_heart"])))
+            self._spawn_unique_humanoid_npc(cx + self.rng.choice([-165, 165]), cy - 86, ["devil_beggar", "blood_bank_keeper", "silent_shadow", "rotten_beggar"])
             for bx, by in ((-220, -110), (220, 110)):
                 self.obstacles.append(Obstacle(cx + bx, cy + by, "brazier"))
 
         elif self.room_type == "arcade":
-            m1, m2 = self.rng.sample(["slot_machine", "blood_donation", "fortune_teller", "crane_game", "confessional", "donation_box"], 2)
+            arc_pool = ["slot_machine", "blood_donation", "fortune_teller", "crane_game", "confessional", "donation_box"]
+            m1 = self._pick_unique_npc(arc_pool)
+            m2 = self._pick_unique_npc([k for k in arc_pool if k != m1])
             self.machines.append(Machine(cx - 140, cy - 40, m1))
             self.machines.append(Machine(cx + 140, cy - 40, m2))
             self.machines.append(Machine(PLAYABLE_LEFT + 92, PLAYABLE_TOP + 68, "computer_terminal", track_idx=self.rng.randint(0, 7), playing=True))
-            self.beggars.append(Beggar(cx, cy + 75, self.rng.choice(BEGGAR_TYPES)))
+            beg_kind = self._pick_unique_npc(BEGGAR_TYPES)
+            self.beggars.append(Beggar(cx, cy + 75, beg_kind))
 
         elif self.room_type == "sacrifice":
             self.sacrifice_spike = SacrificeSpike(cx, cy)
+            if self.rng.random() < 0.60:
+                self._spawn_unique_humanoid_npc(cx - 165, cy, ["blood_bank_keeper", "devil_beggar", "ancient_oracle"])
+            else:
+                mk = self._pick_unique_npc(["confessional", "blood_donation"])
+                self.machines.append(Machine(cx - 165, cy, mk))
             for sx, sy in ((-200, -120), (200, -120), (-200, 120), (200, 120)):
                 self.obstacles.append(Obstacle(cx + sx, cy + sy, "brazier"))
 
@@ -2797,12 +2829,18 @@ class Room:
             self.pedestals.append(ItemPedestal(cx - 110, cy, get_random_item(item_type="active")))
             self.pedestals.append(ItemPedestal(cx + 110, cy, get_random_item(item_type="active")))
             self.monoliths.append(LoreMonolith(cx, cy - 135))
+            self._spawn_unique_humanoid_npc(cx + 175, cy - 90, ["ancient_oracle", "relic_beggar", "pale_wanderer", "battery_bum"])
             self.machines.append(Machine(PLAYABLE_LEFT + 92, PLAYABLE_BOTTOM - 68, "computer_terminal", track_idx=self.rng.randint(0, 7), playing=True))
             self.obstacles.append(Obstacle(cx - 240, cy - 115, "pillar"))
             self.obstacles.append(Obstacle(cx + 240, cy - 115, "pillar"))
 
         elif self.room_type == "dice":
             self.dice_floor = DiceFloor(cx, cy, self.rng.randint(1, 6))
+            if self.rng.random() < 0.55:
+                mk = self._pick_unique_npc(["fortune_teller", "slot_machine", "crane_game"])
+                self.machines.append(Machine(cx + 190, cy - 90, mk))
+            else:
+                self._spawn_unique_humanoid_npc(cx + 190, cy - 90, ["coin_beggar", "bomb_bum", "key_master"])
 
         elif self.room_type == "secret":
             for i in range(4):
@@ -2813,9 +2851,25 @@ class Room:
             self.obstacles.append(Obstacle(cx + side, cy + 110, "urn"))
             self.chests.append(Chest(cx - side * 0.65, cy, self.rng.choice(["locked", "cursed"])))
             self.remains.append(Remains(cx + side * 0.5, cy + 76, "scholar_bones"))
+            self._spawn_unique_humanoid_npc(cx + side * 0.45, cy - 92, ["relic_beggar", "key_master", "bomb_bum", "battery_bum", "rotten_beggar", "silent_shadow"])
 
         if self.obstacles and not self._doors_connected(self.obstacles):
             self.obstacles = [o for o in self.obstacles if not o.blocks_movement]
+
+    def _pick_unique_npc(self, pool):
+        opts = [k for k in pool if k not in self._floor_used_npcs]
+        if not opts:
+            opts = list(pool)
+        choice = self.rng.choice(opts)
+        self._floor_used_npcs.add(choice)
+        return choice
+
+    def _spawn_unique_humanoid_npc(self, x, y, pool):
+        kind = self._pick_unique_npc(pool)
+        if kind in MYSTICAL_NPC_TYPES:
+            self.mystical_npcs.append(MysticalNPC(x, y, kind))
+        else:
+            self.beggars.append(Beggar(x, y, kind))
 
     def _draw_wall_masonry(self, surf, outer_rect, arena, wall, wall_top, trim):
         pygame.draw.rect(surf, wall, outer_rect, border_radius=12)

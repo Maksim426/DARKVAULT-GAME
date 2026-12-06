@@ -1141,18 +1141,18 @@ class BossBase:
                 self._execute_signature_attack(sig_id, player, room, enemy_projectiles, enemies_list)
                 if not self._preview_silent and self.speech_timer <= 0 and random.random() < 0.48:
                     self.say(self.profile.get("sig_call"), duration=75.0)
-                base_sig = 112.0 if self.phase == 1 else (88.0 if self.phase == 2 else 70.0)
-                self.sig_cd = max(52.0, base_sig - min(18.0, self.floor_level * 2.5))
+                base_sig = 104.0 if self.phase == 1 else (80.0 if self.phase == 2 else 62.0)
+                self.sig_cd = max(46.0, base_sig - min(18.0, self.floor_level * 2.5))
 
             beam_pat = self.profile.get("beam_pattern", "none")
             beam_min = int(self.profile.get("beam_min_phase", 2))
             beams_enabled = (beam_pat != "none" and (self.phase >= beam_min or self.floor_level >= 3)) or (self.floor_level >= 3 and self.phase >= 2)
             if beams_enabled:
-                self.beam_cd -= dt * (1.0 + (self.phase - 1) * 0.12)
+                self.beam_cd -= dt * (1.0 + (self.phase - 1) * 0.14)
                 if self.beam_cd <= 0 and not self.beams:
                     eff_pat = beam_pat if beam_pat != "none" else ("quad_spin" if self.floor_level >= 5 else ("cross" if self.phase >= 3 else "sweep"))
                     self.spawn_beam_pattern(player, eff_pat, room=room)
-                    self.beam_cd = max(95.0, 175.0 - self.phase * 18.0 - self.floor_level * 6.0)
+                    self.beam_cd = max(88.0, 168.0 - self.phase * 18.0 - self.floor_level * 6.0)
 
             wall_pat = self.profile.get("wall_pattern", "none")
             wall_min = int(self.profile.get("wall_min_phase", 2))
@@ -1162,9 +1162,13 @@ class BossBase:
                 if self.wall_cd <= 0 and len(self.spawned_walls) < 6:
                     self.spawn_arena_walls(room, player, wall_pat if wall_pat != "none" else "pillars")
                     self._fire_ring(enemy_projectiles, 6 + self.phase * 2, 4.4, offset=self.age)
-                    self.wall_cd = max(135.0, 215.0 - self.phase * 20.0) if self.combat_role == "builder" else max(165.0, 260.0 - self.phase * 20.0)
+                    self.wall_cd = max(130.0, 210.0 - self.phase * 20.0) if self.combat_role == "builder" else max(160.0, 250.0 - self.phase * 20.0)
 
-        can_blink = (self.combat_role == "teleporter") or (self.phase >= 3 and self.boss_key in _TELEPORT_BOSS_KEYS)
+        can_blink = (
+            (self.combat_role == "teleporter")
+            or (self.phase >= 3 and (self.boss_key in _TELEPORT_BOSS_KEYS or self.floor_level >= 2))
+            or (self.phase >= 2 and dist < 112.0)
+        )
         if can_blink and self.blink_cd <= 0 and not self.airborne and self.windup_timer <= 0:
             self._safe_blink(player)
             self.blink_telegraph_timer = 14.0

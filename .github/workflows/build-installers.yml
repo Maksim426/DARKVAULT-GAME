@@ -28,6 +28,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r GAME/requirements.txt pyinstaller
 
+      - name: Preflight import & content check
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          python scripts/validate_no_tears_no_bell.py
+          python -c "import glob, py_compile; [py_compile.compile(p, doraise=True) for p in glob.glob('GAME/*.py')]"
+          python -c "import sys; sys.path.insert(0, 'GAME'); import main, social_systems, room, enemy, bosses; print('PREFLIGHT OK')"
+
       - name: Build Windows DarkVault.exe
         run: |
           python "Windows installer/build_windows.py" --exe-only --clean
@@ -75,6 +84,15 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/appimagetool \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x /tmp/appimagetool
+
+      - name: Preflight import & content check
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          python scripts/validate_no_tears_no_bell.py
+          python -m py_compile GAME/*.py
+          python -c "import sys; sys.path.insert(0, 'GAME'); import main, social_systems, room, enemy, bosses; print('PREFLIGHT OK')"
 
       - name: Build Linux DarkVault binary, AppImage, .deb, .tar.gz & Setup.sh
         env:

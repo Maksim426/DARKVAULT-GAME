@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import subprocess
 import sys
@@ -15,6 +17,7 @@ GAME_MODULES = [
     "achievements",
     "ai_mod_agent",
     "boss_profiles",
+    "boss_visuals",
     "bosses",
     "bullet",
     "codex",
@@ -22,17 +25,23 @@ GAME_MODULES = [
     "cutscene",
     "dungeon",
     "enemy",
+    "enemy_visuals",
+    "hero_showcase",
+    "hero_visuals",
     "heroes",
     "i18n",
     "items",
     "lan_coop",
     "lighting",
     "mods",
+    "npc_visuals",
     "player",
     "quests",
+    "relic_overhaul",
     "room",
     "saves",
     "settings",
+    "social_systems",
     "sound",
     "touch_controls",
     "ui",
@@ -146,6 +155,16 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
         "pygame",
         "--collect-data",
         "pygame",
+        "--exclude-module",
+        "tkinter",
+        "--exclude-module",
+        "unittest",
+        "--exclude-module",
+        "pydoc",
+        "--exclude-module",
+        "doctest",
+        "--exclude-module",
+        "xmlrpc",
     ]
     if windowed:
         args.append("--windowed")
@@ -168,6 +187,9 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
     fonts_dir = os.path.join(GAME_DIR, "fonts")
     if os.path.isdir(fonts_dir):
         args.extend(["--add-data", f"{fonts_dir}{sep}fonts"])
+    audio_dir = os.path.join(GAME_DIR, "audio")
+    if os.path.isdir(audio_dir):
+        args.extend(["--add-data", f"{audio_dir}{sep}audio"])
     # Include readable .py source files for the in-game Mod & Source Browser
     for fname in sorted(os.listdir(GAME_DIR)):
         if fname.endswith(".py") and not fname.startswith("build_"):

@@ -762,11 +762,23 @@ class Game:
         self.chronicle = ChronicleScreen()
         self.mod_browser = ModBrowserScreen()
         self._render_loading(0.78, "loading_world")
-        self.preview = TitlePreviewSimulator()
+        try:
+            self.preview = TitlePreviewSimulator()
+        except Exception as _prev_exc:
+            append_crash_log("TitlePreviewSimulator fallback", traceback.format_exc())
+            self.preview = TitlePreviewSimulator.__new__(TitlePreviewSimulator)
+            self.preview.room = None
+            self.preview.scene_idx = 0
+            self.preview.update = lambda dt=1.0: None
+            self.preview.draw = lambda *a, **kw: None
+            self.preview.load_scene = lambda idx=0: None
         self.console = DevConsole()
         self.editor = RoomEditor()
         self.quest_manager = QuestManager()
-        self.shared_seeds = _load_shared_seeds()
+        try:
+            self.shared_seeds = _load_shared_seeds()
+        except Exception:
+            self.shared_seeds = []
         self._world_surf = pygame.Surface((BASE_WIDTH, SCREEN_HEIGHT))
         self._convert_world_surf()
         try:
@@ -876,6 +888,7 @@ class Game:
         self._error_streak = 0
         self._last_error_ts = 0.0
         self._safe_boot_active = False
+        self._error_overlay = None
 
         self.draft_options = []
         self.draft_idx = 0
@@ -4767,7 +4780,7 @@ class Game:
     def _save_lan_nick(self):
         GAME_SETTINGS["lan_nickname"] = str(self.lan_nick_input or "").strip()[:16]
         try:
-            save_settings()
+            save_user_settings()
         except Exception:
             pass
 
@@ -6722,6 +6735,22 @@ class Game:
             self.touch._sync_layout()
             if hasattr(self, "ui") and self.ui is not None:
                 self.ui.sync_font_scale(is_phone_layout(self.touch.is_active()))
+        if self._error_overlay is not None:
+            for ev in events:
+                if ev.type == pygame.QUIT:
+                    return False
+                if ev.type == pygame.KEYDOWN:
+                    if ev.key == pygame.K_m:
+                        self._error_overlay = None
+                        self._return_to_menu()
+                        return True
+                    if ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        self._error_overlay = None
+                        return True
+                elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+                    self._error_overlay = None
+                    return True
+            return True
 
         for event in events:
             if event.type == pygame.QUIT:
@@ -8285,6 +8314,48 @@ class Game:
             self.ui.draw_fade(self.screen, ease_in_out(clamp(self.fade_alpha / 255.0, 0.0, 1.0)) * 255.0)
 
         self.achievement_manager.draw_toast(self.screen, self.ui.font_tiny, self.ui.font_med, ui=self.ui)
+        if self._error_overlay is not None:
+            self._draw_error_overlay()
+
+    def _draw_error_overlay(self):
+        info = self._error_overlay
+        if not info or self.screen is None:
+            return
+        try:
+            sw, sh = self.screen.get_size()
+            dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
+            dim.fill((6, 6, 8, 212))
+            self.screen.blit(dim, (0, 0))
+            bw, bh = min(760, sw - 48), min(360, sh - 64)
+            bx, by = (sw - bw) // 2, (sh - bh) // 2
+            box = pygame.Rect(bx, by, bw, bh)
+            pygame.draw.rect(self.screen, (18, 18, 22), box, border_radius=10)
+            pygame.draw.rect(self.screen, (226, 92, 92), box, 2, border_radius=10)
+            ru = (GAME_SETTINGS.get("language", "ru") == "ru")
+            title = ("ВОССТАНОВЛЕНИЕ ПОСЛЕ ОШИБКИ" if ru else "RECOVERED FROM ERROR")
+            f_title = getattr(self.ui, "font_med", None) or pygame.font.Font(None, 26)
+            f_body = getattr(self.ui, "font_tiny", None) or pygame.font.Font(None, 18)
+            self.screen.blit(fit_text_surf(f_title, title, (248, 128, 128), bw - 40), (bx + 20, by + 18))
+            meta = f"[{info.get('phase', 'frame')}] {info.get('summary', 'Error')}"
+            self.screen.blit(fit_text_surf(f_body, meta, (244, 244, 244), bw - 40), (bx + 20, by + 56))
+            y_cur = by + 88
+            for ln in info.get("trace", ())[:6]:
+                if y_cur > by + bh - 82:
+                    break
+                self.screen.blit(fit_text_surf(f_body, ln, (186, 186, 194), bw - 40), (bx + 20, y_cur))
+                y_cur += 22
+            lp = info.get("log_path", "")
+            if lp:
+                ltxt = (f"Лог: {lp}" if ru else f"Log: {lp}")
+                self.screen.blit(fit_text_surf(f_body, ltxt, (148, 148, 156), bw - 40), (bx + 20, by + bh - 62))
+            hint = (
+                "[ENTER / SPACE / КЛИК] Продолжить   ·   [M] В меню   ·   [ESC] Скрыть"
+                if ru else
+                "[ENTER / SPACE / CLICK] Continue   ·   [M] Main Menu   ·   [ESC] Dismiss"
+            )
+            self.screen.blit(fit_text_surf(f_body, hint, (242, 242, 242), bw - 40), (bx + 20, by + bh - 34))
+        except Exception:
+            pass
 
     def _recover_from_error(self, exc: Exception, phase: str = "frame"):
         tb_txt = traceback.format_exc()
@@ -8299,6 +8370,23 @@ class Game:
         self.fade_alpha = 0.0
         self.shake_timer = 0.0
         self.shake_power = 0.0
+        for _ov in ("dialogue_scene", "shop_chat"):
+            _obj = getattr(self, _ov, None)
+            if _obj is not None and getattr(_obj, "active", False):
+                try:
+                    _obj.close()
+                except Exception:
+                    _obj.active = False
+        _lc = getattr(self, "lan_chat", None)
+        if _lc is not None and getattr(_lc, "open", False):
+            _lc.open = False
+        tb_lines = [ln.strip() for ln in tb_txt.strip().splitlines() if ln.strip()][-6:]
+        self._error_overlay = {
+            "phase": str(phase),
+            "summary": f"{type(exc).__name__}: {str(exc)[:140]}",
+            "trace": tb_lines,
+            "log_path": str(log_path or ""),
+        }
         try:
             pygame.key.stop_text_input()
         except Exception:
@@ -8362,10 +8450,13 @@ class Game:
                     pygame.time.wait(50)
                     continue
                 try:
-                    self.step_frame(dt)
+                    if self._error_overlay is not None:
+                        self._draw_error_overlay()
+                    else:
+                        self.step_frame(dt)
                 except Exception as exc:
                     self._recover_from_error(exc, phase="step")
-                    continue
+                    self._draw_error_overlay()
                 try:
                     self._present_frame()
                     pygame.display.flip()

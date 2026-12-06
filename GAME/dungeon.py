@@ -273,6 +273,7 @@ class DungeonGenerator:
         _emit(0.22, "loading_rooms")
         layout_keys = list(LAYOUT_TEMPLATES.keys()) + ["procedural"] * 6
         rooms = {}
+        floor_used_npcs = set()
         coord_list = list(coords)
         total_rooms = max(1, len(coord_list))
         for idx, c in enumerate(coord_list):
@@ -286,6 +287,7 @@ class DungeonGenerator:
                 game_mode=self.game_mode,
                 floor_modifier=self.floor_modifier,
                 seed=self.rng.randrange(1, 2**31 - 1),
+                used_npcs=floor_used_npcs,
             )
             if (idx + 1) % 4 == 0 or idx + 1 == total_rooms:
                 _emit(0.22 + 0.56 * ((idx + 1) / float(total_rooms)), "loading_rooms")

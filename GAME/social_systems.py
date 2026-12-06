@@ -5,20 +5,41 @@ DARKVAULT («Подземелье Тьмы») — интерактивные с�
 - LanChatOverlay: сетевой чат для LAN-кооператива (клавиша T) с оффлайн-фоллбэком.
 """
 
+from __future__ import annotations
+
 import random
 import time
 import pygame
 
-from i18n import get_language
+from i18n import get_lang
 from items import get_random_item
-from npc_visuals import draw_npc_visual
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH, clamp, get_font
+from npc_visuals import draw_humanoid_npc as draw_npc_visual
+from settings import SCREEN_HEIGHT, SCREEN_WIDTH, clamp
 from sound import play_sound
+
+_FONT_CACHE = {}
+
+
+def get_font(size: int, bold: bool = False):
+    key = (max(10, int(size)), bool(bold))
+    cached = _FONT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        from ui import _load_ui_font
+        f = _load_ui_font(key[0], bold=key[1])
+    except Exception:
+        try:
+            f = pygame.font.SysFont("dejavusans,liberationsans,arial,helvetica,sans-serif", key[0], bold=key[1])
+        except Exception:
+            f = pygame.font.Font(None, key[0])
+    _FONT_CACHE[key] = f
+    return f
 
 
 def _is_ru() -> bool:
     try:
-        return str(get_language() or "ru").lower().startswith("ru")
+        return str(get_lang() or "ru").lower().startswith("ru")
     except Exception:
         return True
 
@@ -147,6 +168,16 @@ NPC_DIALOGUE_DB = {
         "gift_cost": ("coins", 7),
         "gift_reward": ("relic_gamble", 1),
         "gift_reply": ("Посмотрим, что сегодня отдаст Хранилище.", "Let us see what the Vault yields today."),
+    },
+    "blood_bank_keeper": {
+        "name": ("Хранитель Крови", "Blood Bank Keeper"),
+        "role": ("Лекарь Сделок", "Crimson Broker"),
+        "greeting": ("Капля живой крови здесь дороже горсти меди.", "A drop of living blood is worth more than copper here."),
+        "lore": ("Жертвенные залы и проклятые сундуки платят тем, кто умеет считать пульс.", "Sacrifice halls and cursed chests reward those who count their pulse."),
+        "gift_hint": ("Сдать кровь (-0.5 HP -> +7 монет)", "Donate blood (-0.5 HP -> +7 coins)"),
+        "gift_cost": ("hp", 1),
+        "gift_reward": ("coins", 7),
+        "gift_reply": ("Чистая сделка. Трать монеты с умом, пока сердце бьётся.", "Clean trade. Spend the coin wisely while your heart beats."),
     },
 }
 
