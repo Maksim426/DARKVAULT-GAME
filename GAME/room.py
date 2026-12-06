@@ -102,7 +102,7 @@ COMBAT_ROOM_THEMES = {
     "leech_run": {"min_floor": 2, "enemies": ("leech", "hopper"), "obstacles": ("pit", "spike", "rock")},
     "wraith_nave": {"min_floor": 2, "enemies": ("whispering_phantom", "ash_stalker"), "obstacles": ("pillar", "brazier")},
     "vis_shrine": {"min_floor": 3, "enemies": ("vis", "bony"), "obstacles": ("pillar", "brazier", "spike")},
-    "oculus_vault": {"min_floor": 3, "enemies": ("many_eyed_watcher", "hollow_bell"), "obstacles": ("pillar", "pit", "brazier")},
+    "oculus_vault": {"min_floor": 3, "enemies": ("many_eyed_watcher", "obsidian_automaton"), "obstacles": ("pillar", "pit", "brazier")},
     "serpent_mimic": {"min_floor": 2, "enemies": ("thread_serpent", "mimic_double"), "obstacles": ("rock", "urn", "brazier")},
 }
 
@@ -1253,7 +1253,7 @@ class Obstacle:
         self.aim_angle = 0.0
         self.fire_flash = 0.0
         self.blocks_movement = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "pit", "barrier", "turret")
-        self.blocks_tears = kind in ("rock", "tinted_rock", "pillar", "urn", "poop", "barrier", "turret")
+        self.blocks_shots = kind in ("rock", "tinted_rock", "pillar", "urn", "poop", "barrier", "turret")
         self.destructible = kind in ("rock", "tinted_rock", "urn", "poop", "barrier", "turret")
         self.casts_shadow = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "barrier", "turret")
         self.age = (int(x) * 0.13 + int(y) * 0.07) % 6.28
@@ -2229,7 +2229,7 @@ class Room:
         cell = 16
         cols = max(5, (PLAYABLE_RIGHT - PLAYABLE_LEFT) // cell)
         rows = max(5, (PLAYABLE_BOTTOM - PLAYABLE_TOP) // cell)
-        grid = bytearray(cols * rows)
+        grid = byshotray(cols * rows)
         for obs in obs_list:
             if not getattr(obs, "alive", True) or not obs.blocks_movement:
                 continue
@@ -2268,7 +2268,7 @@ class Room:
             if grid[ty * cols + tx]:
                 return False
 
-        visited = bytearray(cols * rows)
+        visited = byshotray(cols * rows)
         visited[center[1] * cols + center[0]] = 1
         q = deque([center])
         while q:

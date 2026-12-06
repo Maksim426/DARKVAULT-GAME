@@ -8,8 +8,8 @@ MOD_META = {
     "version": "1.0",
     "author": "NoirReaper",
     "scope": "global",
-    "description": "Добавляет реликвию «Алая Чаша», пробивающие слёзы, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
-    "description_en": "Adds the 'Crimson Chalice' relic, piercing tears, +1.2 DMG, and a heart drop chance on room clears.",
+    "description": "Добавляет реликвию «Алая Чаша», пробивающие заряды, +1.2 к урону и шанс выпадения сердца за зачистку комнат.",
+    "description_en": "Adds the 'Crimson Chalice' relic, piercing shots, +1.2 DMG, and a heart drop chance on room clears.",
 }
 
 
@@ -18,8 +18,8 @@ def on_register(api):
         "id": "crimson_chalice",
         "name": "Алая Чаша",
         "name_en": "Crimson Chalice",
-        "desc": "+1.6 Урон, пробивающие слёзы, +1 Контейнер сердца",
-        "desc_en": "+1.6 DMG, piercing tears, +1 Heart Container",
+        "desc": "+1.6 Урон, пробивающие заряды, +1 Контейнер сердца",
+        "desc_en": "+1.6 DMG, piercing shots, +1 Heart Container",
         "type": "passive",
         "dmg_add": 1.6,
         "hp_add": 2,

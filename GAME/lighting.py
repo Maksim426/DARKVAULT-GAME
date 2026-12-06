@@ -53,7 +53,7 @@ def _radial_light_surf(radius, peak_lum=235):
     if cached is not None:
         return cached
     gs = 96
-    buf = bytearray(gs * gs * 4)
+    buf = byshotray(gs * gs * 4)
     half = gs * 0.5
     inv_r = 1.0 / half
     for y in range(gs):
@@ -96,7 +96,7 @@ def _bloom_light_surf(radius, peak_lum=26):
     if cached is not None:
         return cached
     gs = 96
-    buf = bytearray(gs * gs * 4)
+    buf = byshotray(gs * gs * 4)
     half = gs * 0.5
     inv_r = 1.0 / half
     exp = math.exp
@@ -138,7 +138,7 @@ def _vignette_surf(w, h, strength):
     if cached is not None:
         return cached
     bw, bh = 160, 90
-    buf = bytearray(bw * bh * 4)
+    buf = byshotray(bw * bh * 4)
     inv_hx = 1.0 / (bw * 0.56)
     inv_hy = 1.0 / (bh * 0.58)
     for y in range(bh):
@@ -564,7 +564,7 @@ class LightingSystem:
             r = max(8.0, float(getattr(en, "radius", 14.0)))
             az = max(0.0, float(getattr(en, "air_z", 0.0)))
             etype = getattr(en, "enemy_type", "")
-            flying = etype in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "hollow_bell", "pulse_sentinel")
+            flying = etype in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton", "pulse_sentinel")
             a_mul = (0.52 if flying else 0.78) * clamp(1.0 - az * 0.014, 0.30, 1.0)
             ocx = float(en.x)
             ocy = float(en.y) + r * 0.42

@@ -56,8 +56,8 @@ EFFECT_DEFINITIONS = {
     "rage": {
         "ru": "Ярость",
         "en": "Rage",
-        "desc_ru": "Урон слёз умножен на x1.65.",
-        "desc_en": "Multiplies tear damage by x1.65.",
+        "desc_ru": "Урон заряд умножен на x1.65.",
+        "desc_en": "Multiplies shot damage by x1.65.",
         "default_dur": 25.0,
     },
     "haste": {
@@ -75,30 +75,30 @@ EFFECT_DEFINITIONS = {
         "default_dur": 35.0,
     },
     "spectral": {
-        "ru": "Призрачные слёзы",
-        "en": "Spectral Tears",
-        "desc_ru": "Слёзы свободно проходят сквозь камни и колонны.",
-        "desc_en": "Tears phase cleanly through rocks and pillars.",
+        "ru": "Призрачные заряды",
+        "en": "Spectral shots",
+        "desc_ru": "заряды свободно проходят сквозь камни и колонны.",
+        "desc_en": "shots phase cleanly through rocks and pillars.",
         "default_dur": 30.0,
     },
     "homing": {
         "ru": "Наведение",
         "en": "Homing",
-        "desc_ru": "Слёзы загибаются и преследуют ближайших врагов.",
-        "desc_en": "Tears curve automatically toward nearby enemies.",
+        "desc_ru": "заряды загибаются и преследуют ближайших врагов.",
+        "desc_en": "shots curve automatically toward nearby enemies.",
         "default_dur": 30.0,
     },
     "poison_touch": {
         "ru": "Ядовитый шлейф",
         "en": "Venom Shots",
-        "desc_ru": "Каждая слеза отравляет врагов на 2.5 секунды.",
-        "desc_en": "Every tear inflicts lingering poison damage.",
+        "desc_ru": "Каждая заряда отравляет врагов на 2.5 секунды.",
+        "desc_en": "Every shot inflicts lingering poison damage.",
         "default_dur": 30.0,
     },
     "brimstone": {
         "ru": "Кровь серы",
         "en": "Brimstone Gaze",
-        "desc_ru": "Слёзы пробивают врагов и наносят повышенный урон.",
+        "desc_ru": "заряды пробивают врагов и наносят повышенный урон.",
         "desc_en": "High-power piercing brimstone projectiles.",
         "default_dur": 25.0,
     },
@@ -127,7 +127,7 @@ EFFECT_DEFINITIONS = {
         "ru": "Гигантизм",
         "en": "Giantism",
         "desc_ru": "Размер, отдача и урон увеличены (x1.35 DMG).",
-        "desc_en": "Increases body size, tear radius, and DMG (x1.35).",
+        "desc_en": "Increases body size, shot radius, and DMG (x1.35).",
         "default_dur": 25.0,
     },
 }
@@ -477,7 +477,7 @@ class DevConsole:
                 "keys": "/keys <число|+число> — Установить или добавить ключи.",
                 "hearts": "/hearts <число> — Установить полные красные сердца (1..12).",
                 "soul": "/soul <число> — Добавить/задать сердца души.",
-                "damage": "/damage <число> — Задать урон слёз (например /damage 12).",
+                "damage": "/damage <число> — Задать урон заряд (например /damage 12).",
                 "speed": "/speed <число> — Задать скорость передвижения (например /speed 6.5).",
                 "luck": "/luck <число> — Задать удачу игрока.",
                 "charge": "/charge — Полностью зарядить активную реликвию.",
@@ -521,7 +521,7 @@ class DevConsole:
                 "keys": "/keys <n|+n> — Set or add keys.",
                 "hearts": "/hearts <n> — Set full red heart containers (1..12).",
                 "soul": "/soul <n> — Set soul heart halves.",
-                "damage": "/damage <val> — Set tear damage (e.g. /damage 12).",
+                "damage": "/damage <val> — Set shot damage (e.g. /damage 12).",
                 "speed": "/speed <val> — Set movement speed (e.g. /speed 6.5).",
                 "luck": "/luck <val> — Set player luck.",
                 "charge": "/charge — Fully charge active relic.",
@@ -1063,8 +1063,8 @@ class DevConsole:
             player.damage = float(h["damage"])
             player.speed = float(h["speed"])
             player.fire_delay = float(h["fire_delay"])
-            player.tear_speed = float(h["tear_speed"])
-            player.tear_range = float(h["tear_range"])
+            player.shot_speed = float(h["shot_speed"])
+            player.shot_range = float(h["shot_range"])
             player.has_flight = bool(h["has_flight"])
             player.has_piercing = bool(h["has_piercing"])
             self.log(f"Hero switched to {h.get('name_en', h['name'])}.", 240)

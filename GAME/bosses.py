@@ -1367,7 +1367,7 @@ class BossBase:
                     if len(enemies_list) < 4:
                         sx = clamp(self.x + random.uniform(-34, 34), PLAYABLE_LEFT + 22, PLAYABLE_RIGHT - 22)
                         sy = clamp(self.y + random.uniform(-34, 34), PLAYABLE_TOP + 22, PLAYABLE_BOTTOM - 22)
-                        enemies_list.append(create_enemy(random.choice(["shadow_weaver", "ash_stalker", "hollow_bell"]), sx, sy, self.floor_level, self.floor_modifier))
+                        enemies_list.append(create_enemy(random.choice(["shadow_weaver", "ash_stalker", "obsidian_automaton"]), sx, sy, self.floor_level, self.floor_modifier))
                     self._fire_homing_orbs(enemy_projectiles, 3 if self.phase >= 2 else 2, 3.6)
                     self.attack_expr_timer = 16.0
                     self.state_timer = 52 if self.phase >= 2 else 66

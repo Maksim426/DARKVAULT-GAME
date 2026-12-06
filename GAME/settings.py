@@ -235,7 +235,7 @@ ENEMY_BASE_STATS = {
     "mimic_double": {"hp": 38, "speed": 2.9, "radius": 18},
     "many_eyed_watcher": {"hp": 40, "speed": 1.35, "radius": 19},
     "ash_stalker": {"hp": 26, "speed": 3.2, "radius": 15},
-    "hollow_bell": {"hp": 36, "speed": 0.85, "radius": 18},
+    "obsidian_automaton": {"hp": 38, "speed": 0.95, "radius": 19},
     "thread_serpent": {"hp": 30, "speed": 2.7, "radius": 14},
     "abyss_leaper": {"hp": 28, "speed": 2.9, "radius": 17},
     "mortar_cultist": {"hp": 26, "speed": 1.25, "radius": 16},

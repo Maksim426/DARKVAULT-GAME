@@ -91,7 +91,7 @@ REGULAR_ENEMY_TYPES = [
     "mimic_double",
     "many_eyed_watcher",
     "ash_stalker",
-    "hollow_bell",
+    "obsidian_automaton",
     "thread_serpent",
     "abyss_leaper",
     "mortar_cultist",
@@ -101,7 +101,7 @@ REGULAR_ENEMY_TYPES = [
 
 def draw_enemy_visual(screen, enemy_type, x, y, r, age=0.0, flash=False, facing_angle=0.0, disguised=False, trail=None, slam_ring=0.0, air_z=0.0, light_sources=None):
     ir = max(10, int(round(r)))
-    flying = enemy_type in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "hollow_bell", "pulse_sentinel")
+    flying = enemy_type in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton", "pulse_sentinel")
     hover_y = (-6.0 + math.sin(age * 2.0) * 3.0) if flying else math.sin(age * 1.8) * 1.1
     draw_dynamic_shadow(
         screen,
@@ -178,7 +178,7 @@ def draw_enemy_visual(screen, enemy_type, x, y, r, age=0.0, flash=False, facing_
         draw_aa_circle(screen, (248, 248, 248), x - ir * 0.22, dy - ir * 0.10, 3.2)
         draw_aa_circle(screen, (248, 248, 248), x + ir * 0.22, dy - ir * 0.10, 3.2)
 
-    elif enemy_type == "hollow_bell":
+    elif enemy_type == "obsidian_automaton":
         draw_aa_poly(
             screen,
             (14, 14, 14),
@@ -426,7 +426,7 @@ class Enemy:
     def get_light_source(self):
         if not self.alive:
             return None
-        if self.enemy_type in ("many_eyed_watcher", "whispering_phantom", "hollow_bell"):
+        if self.enemy_type in ("many_eyed_watcher", "whispering_phantom", "obsidian_automaton"):
             rad = 115 if self.enemy_type == "many_eyed_watcher" else 92
             return (self.x, self.y, rad, 134)
         return None
@@ -637,7 +637,7 @@ class Enemy:
             self.vx *= 0.91 ** dt
             self.vy *= 0.91 ** dt
 
-        elif self.enemy_type == "hollow_bell":
+        elif self.enemy_type == "obsidian_automaton":
             self._move_with_room(room, math.cos(self.age * 0.2) * 0.6 * dt, math.sin(self.age * 0.3) * 0.6 * dt)
             if not is_cloaked:
                 self.shoot_cd -= dt
@@ -1131,7 +1131,7 @@ def create_enemy(enemy_type, x, y, floor_level=1, floor_modifier=None):
     if floor_modifier is not None:
         scale *= floor_modifier.get("hp_mult", 1.0)
         spd_mult = floor_modifier.get("spd_mult", 1.0)
-    flying = enemy_type in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "hollow_bell", "pulse_sentinel")
+    flying = enemy_type in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton", "pulse_sentinel")
     return Enemy(
         x,
         y,

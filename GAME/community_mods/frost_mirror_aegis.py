@@ -9,7 +9,7 @@ MOD_META = {
     "author": "VaultGlass",
     "scope": "global",
     "description": "Добавляет реликвию «Осколок Зеркала», щит душ, увеличенную дальность выстрела и шанс выпадения сердца души.",
-    "description_en": "Adds the 'Mirror Shard' relic, extra soul shield, extended tear range, and a soul heart drop chance.",
+    "description_en": "Adds the 'Mirror Shard' relic, extra soul shield, extended shot range, and a soul heart drop chance.",
 }
 
 
@@ -18,8 +18,8 @@ def on_register(api):
         "id": "mirror_shard",
         "name": "Осколок Зеркала",
         "name_en": "Mirror Shard",
-        "desc": "+2 Сердца души, +70 Дальность, отскок слёз",
-        "desc_en": "+2 Soul Hearts, +70 Range, bouncing tears",
+        "desc": "+2 Сердца души, +70 Дальность, отскок заряд",
+        "desc_en": "+2 Soul Hearts, +70 Range, bouncing shots",
         "type": "passive",
         "soul_add": 4,
         "range_add": 70,
@@ -30,7 +30,7 @@ def on_register(api):
 
 def on_player_init(player, api):
     player.soul_hp += 2
-    player.tear_range = float(getattr(player, "tear_range", 320.0)) + 55.0
+    player.shot_range = float(getattr(player, "shot_range", 320.0)) + 55.0
 
 
 def on_room_clear(player, room, api):

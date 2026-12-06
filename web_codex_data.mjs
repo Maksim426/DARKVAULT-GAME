@@ -162,8 +162,8 @@ export const HEROES_DATA = [
     "delay": 16,
     "luck": 1,
     "gear": "Теневой Плащ · 1 бомба",
-    "trait": "Рикошетные призрачные слёзы и быстрый рывок, порождающий теневой взрыв из 4 игл.",
-    "desc": "Рикошетные призрачные слёзы и быстрый рывок, порождающий теневой взрыв из 4 игл."
+    "trait": "Рикошетные призрачные заряды и быстрый рывок, порождающий теневой взрыв из 4 игл.",
+    "desc": "Рикошетные призрачные заряды и быстрый рывок, порождающий теневой взрыв из 4 игл."
   },
   {
     "id": "alchemist",
@@ -177,8 +177,8 @@ export const HEROES_DATA = [
     "delay": 18,
     "luck": 1,
     "gear": "Философский Сосуд · 4 бомбы",
-    "trait": "Расщепляющиеся ядовитые слёзы и лечение от детонации бомб.",
-    "desc": "Расщепляющиеся ядовитые слёзы, лечение от взрывов, 4 бомбы и Философский сосуд."
+    "trait": "Расщепляющиеся ядовитые заряды и лечение от детонации бомб.",
+    "desc": "Расщепляющиеся ядовитые заряды, лечение от взрывов, 4 бомбы и Философский сосуд."
   },
   {
     "id": "lilith",
@@ -297,8 +297,8 @@ export const HEROES_DATA = [
     "delay": 17,
     "luck": 1,
     "gear": "Священное Сердце · Крылья Рассвета",
-    "trait": "Полёт, святые самонаводящиеся слёзы и регенерация брони каждые две комнаты.",
-    "desc": "Полёт, святые самонаводящиеся слёзы, яркий фонарь и регенерация души каждые 2 комнаты."
+    "trait": "Полёт, святые самонаводящиеся заряды и регенерация брони каждые две комнаты.",
+    "desc": "Полёт, святые самонаводящиеся заряды, яркий фонарь и регенерация души каждые 2 комнаты."
   },
   {
     "id": "maelstrom",
@@ -326,7 +326,7 @@ export const HEROES_DATA = [
     "damage": 4.2,
     "delay": 15,
     "luck": 2,
-    "gear": "Щитовая Мантия · Призрачные слёзы",
+    "gear": "Щитовая Мантия · Призрачные заряды",
     "trait": "Полёт, пробивание стен и Святая Мантия в каждой комнате (спасёт от одного удара).",
     "desc": "Полёт, призрачно-пробивные двойные залпы и Щитовая мантия в каждой комнате, но без щита смертелен 1 удар."
   }
@@ -369,8 +369,8 @@ export const RELICS_DATA = [
     "cat": "passive"
   },
   {
-    "id": "monolith_tear",
-    "name": "Слеза монолита",
+    "id": "monolith_shot",
+    "name": "заряда монолита",
     "desc": "Пронзание, сквозь камни и +90 Дальность",
     "type": "passive",
     "cat": "passive"
@@ -392,7 +392,7 @@ export const RELICS_DATA = [
   {
     "id": "spoon_bender",
     "name": "Ложка-маг",
-    "desc": "+Самонаведение слёз",
+    "desc": "+Самонаведение заряд",
     "type": "passive",
     "cat": "passive"
   },
@@ -413,7 +413,7 @@ export const RELICS_DATA = [
   {
     "id": "cricket_body",
     "name": "Тело Крикета",
-    "desc": "Слёзы расщепляются",
+    "desc": "заряды расщепляются",
     "type": "passive",
     "cat": "passive"
   },
@@ -427,7 +427,7 @@ export const RELICS_DATA = [
   {
     "id": "mutant_spider",
     "name": "Паук-мутант",
-    "desc": "4 слезы за выстрел",
+    "desc": "4 заряды за выстрел",
     "type": "passive",
     "cat": "passive"
   },
@@ -448,7 +448,7 @@ export const RELICS_DATA = [
   {
     "id": "my_reflection",
     "name": "Отражение",
-    "desc": "Слёзы возвращаются",
+    "desc": "заряды возвращаются",
     "type": "passive",
     "cat": "passive"
   },
@@ -504,7 +504,7 @@ export const RELICS_DATA = [
   {
     "id": "rubber_cement",
     "name": "Резиновый клей",
-    "desc": "Слёзы отскакивают от стен",
+    "desc": "заряды отскакивают от стен",
     "type": "passive",
     "cat": "passive"
   },
@@ -539,7 +539,7 @@ export const RELICS_DATA = [
   {
     "id": "polyphemus",
     "name": "Полифем",
-    "desc": "Огромный урон и крупные слёзы",
+    "desc": "Огромный урон и крупные заряды",
     "type": "passive",
     "cat": "passive"
   },
@@ -609,7 +609,7 @@ export const RELICS_DATA = [
   {
     "id": "tooth_picks",
     "name": "Зубочистки",
-    "desc": "+Скорострельность и скорость слёз",
+    "desc": "+Скорострельность и скорость заряд",
     "type": "passive",
     "cat": "passive"
   },
@@ -651,7 +651,7 @@ export const RELICS_DATA = [
   {
     "id": "cat_o_nine_tails",
     "name": "Хлыст",
-    "desc": "+Скорость слёз и +0.9 Урон",
+    "desc": "+Скорость заряд и +0.9 Урон",
     "type": "passive",
     "cat": "passive"
   },
@@ -686,7 +686,7 @@ export const RELICS_DATA = [
   {
     "id": "wire_coat_hanger",
     "name": "Вешалка",
-    "desc": "+Быстрая перезарядка слёз",
+    "desc": "+Быстрая перезарядка заряд",
     "type": "passive",
     "cat": "passive"
   },
@@ -749,7 +749,7 @@ export const RELICS_DATA = [
   {
     "id": "magic_8_ball",
     "name": "Шар 8",
-    "desc": "+Скорость слёз и +1 Удача",
+    "desc": "+Скорость заряд и +1 Удача",
     "type": "passive",
     "cat": "passive"
   },
@@ -770,7 +770,7 @@ export const RELICS_DATA = [
   {
     "id": "growth_hormones",
     "name": "Гормон роста",
-    "desc": "+0.9 Урон и +Скорость слёз",
+    "desc": "+0.9 Урон и +Скорость заряд",
     "type": "passive",
     "cat": "passive"
   },
@@ -784,7 +784,7 @@ export const RELICS_DATA = [
   {
     "id": "scorpio",
     "name": "Скорпион",
-    "desc": "Ядовитые слёзы разъедают врагов",
+    "desc": "Ядовитые заряды разъедают врагов",
     "type": "passive",
     "cat": "passive"
   },
@@ -868,7 +868,7 @@ export const RELICS_DATA = [
   {
     "id": "stem_cells",
     "name": "Стволовые клетки",
-    "desc": "+1 Сердце и +Скорость слёз",
+    "desc": "+1 Сердце и +Скорость заряд",
     "type": "passive",
     "cat": "passive"
   },
@@ -896,7 +896,7 @@ export const RELICS_DATA = [
   {
     "id": "cat_head",
     "name": "Голова кота",
-    "desc": "+1.4 Урон и когтистые слёзы",
+    "desc": "+1.4 Урон и когтистые заряды",
     "type": "passive",
     "cat": "passive"
   },
@@ -938,7 +938,7 @@ export const RELICS_DATA = [
   {
     "id": "spirit_night",
     "name": "Дух ночи",
-    "desc": "Полёт и призрачные слёзы",
+    "desc": "Полёт и призрачные заряды",
     "type": "passive",
     "cat": "passive"
   },
@@ -973,7 +973,7 @@ export const RELICS_DATA = [
   {
     "id": "sad_bombs",
     "name": "Грустные бомбы",
-    "desc": "Взрыв бомбы разбрасывает слёзы",
+    "desc": "Взрыв бомбы разбрасывает заряды",
     "type": "passive",
     "cat": "passive"
   },
@@ -1001,14 +1001,14 @@ export const RELICS_DATA = [
   {
     "id": "bone_club",
     "name": "Костяная дубина",
-    "desc": "+1.4 Урон и костяные слёзы",
+    "desc": "+1.4 Урон и костяные заряды",
     "type": "passive",
     "cat": "passive"
   },
   {
     "id": "lump_of_coal",
     "name": "Кусок угля",
-    "desc": "Слёзы растут в уроне по мере полёта",
+    "desc": "заряды растут в уроне по мере полёта",
     "type": "passive",
     "cat": "passive"
   },
@@ -1099,14 +1099,14 @@ export const RELICS_DATA = [
   {
     "id": "chrono_pocket",
     "name": "Карманные часы",
-    "desc": "Замораживает врагов и ускоряет темп слёз",
+    "desc": "Замораживает врагов и ускоряет темп заряд",
     "type": "active",
     "cat": "active"
   },
   {
     "id": "philosopher_vial",
     "name": "Философский сосуд",
-    "desc": "Залп из 8 ядовитых слёз и припас",
+    "desc": "Залп из 8 ядовитых заряд и припас",
     "type": "active",
     "cat": "active"
   },
@@ -1125,16 +1125,16 @@ export const RELICS_DATA = [
     "cat": "active"
   },
   {
-    "id": "blast_tear",
-    "name": "Взрывная слеза",
-    "desc": "Слёзы взрываются по площади и рушат камни",
+    "id": "blast_shot",
+    "name": "Взрывная заряда",
+    "desc": "заряды взрываются по площади и рушат камни",
     "type": "passive",
     "cat": "passive"
   },
   {
     "id": "mortar_eye",
     "name": "Глаз-мортира",
-    "desc": "Навесные слёзы летят дугой над преградами и взрываются",
+    "desc": "Навесные заряды летят дугой над преградами и взрываются",
     "type": "passive",
     "cat": "passive"
   },
@@ -1176,7 +1176,7 @@ export const RELICS_DATA = [
   {
     "id": "singularity_orb",
     "name": "Сфера Сингулярности",
-    "desc": "Гравитационные слёзы стягивают врагов и снаряды в вихрь",
+    "desc": "Гравитационные заряды стягивают врагов и снаряды в вихрь",
     "type": "passive",
     "cat": "passive"
   },
@@ -1830,21 +1830,21 @@ export const CHRONICLE_CHAPTERS = [
     "title": "Глава III. Шаг сквозь пустоту",
     "title_en": "Chapter III. Step Through the Gap",
     "body": "Старые разведчики говорили: «Не пытайся перебежать рой — стань тенью на долю удара сердца». Мгновенный рывок разрывает воздух, оставляя за спиной призрачный силуэт из сажи, а невидимость прячет след даже от многоглазых часовых. Но пустота берёт плату за каждый прыжок: слишком частый шаг сквозь тень истончает дыхание, и сам камень начинает тянуть путника вниз.",
-    "body_en": "Veteran delvers left a brief rule etched into pillar bases: 'Never outrun the swarm—slip between heartbeats.' A crisp shadow-dash tears cleanly through incoming volleys, leaving only grey soot in your silhouette, while stealth blinds even many-eyed sentries. Still, the void keeps quiet tallies: abuse the leap too recklessly and stone itself begins to pull at your heels."
+    "body_en": "Veteran delvers left a brief rule etched into pillar bases: 'Never outrun the swarm—slip between heartbeats.' A crisp shadow-dash shots cleanly through incoming volleys, leaving only grey soot in your silhouette, while stealth blinds even many-eyed sentries. Still, the void keeps quiet tallies: abuse the leap too recklessly and stone itself begins to pull at your heels."
   },
   {
     "id": "ch4",
     "title": "Глава IV. Клеймо реликвий",
     "title_en": "Chapter IV. Forged in Relics",
-    "body": "У каждого артефакта Подземелья есть бывший владелец, не дошедший до порога. Одни слёзы превращаются в серные лучи, другие вязнут вихрем или раскалываются костяными осколками. Замёрзшие часы останавливают падение стрел прямо в воздухе, а обломки затмения жгут темноту вокруг ладони. Не собирай бездумно — реликвии шепчутся между собой и переписывают саму плоть.",
-    "body_en": "Every relic resting on a velvet pedestal once belonged to someone who failed to return. Some bend tears into sulfur beams, others shatter into bone splinters or pull nearby light into gravity wells. A cracked hourglass halts bullets mid-flight; eclipse shards scorch shadows at a finger's snap. Choose carefully—artifacts converse behind your ribs and rewrite what you are."
+    "body": "У каждого артефакта Подземелья есть бывший владелец, не дошедший до порога. Одни заряды превращаются в серные лучи, другие вязнут вихрем или раскалываются костяными осколками. Замёрзшие часы останавливают падение стрел прямо в воздухе, а обломки затмения жгут темноту вокруг ладони. Не собирай бездумно — реликвии шепчутся между собой и переписывают саму плоть.",
+    "body_en": "Every relic resting on a velvet pedestal once belonged to someone who failed to return. Some bend shots into sulfur beams, others shatter into bone splinters or pull nearby light into gravity wells. A cracked hourglass halts bullets mid-flight; eclipse shards scorch shadows at a finger's snap. Choose carefully—artifacts converse behind your ribs and rewrite what you are."
   },
   {
     "id": "ch5",
     "title": "Глава V. Голоса за стеной",
     "title_en": "Chapter V. Voices in the Caves",
     "body": "На втором ярусе стены больше не кажутся мёртвыми. Пещеры Тишины пронизаны нитями Ткачей, а из-под плит доносится глухой звон Полых Колоколов. Путники находили здесь старые аудиотерминалы с позывным «ПЕПЕЛ FM» — из треснувших динамиков лилась приглушённая музыка, будто кто-то вёл передачу с глубины, куда ещё не ступала ни одна живая нога.",
-    "body_en": "By the second floor the walls no longer feel dead. Silk lines of Shadow Weavers cross the Caves of Silence, and Hollow Bells toll softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled synth melodies drifting through static as if someone were broadcasting from depths no living boot had yet reached."
+    "body_en": "By the second floor the walls no longer feel dead. Silk lines of Shadow Weavers cross the Caves of Silence, and obsidian automatons toll softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled synth melodies drifting through static as if someone were broadcasting from depths no living boot had yet reached."
   },
   {
     "id": "ch6",
@@ -1886,7 +1886,7 @@ export const CHRONICLE_CHAPTERS = [
     "title": "Глава XI. Сердце Шеола",
     "title_en": "Chapter XI. Core of Sheol",
     "body": "На пятом ярусе темнота становится плотной, как чернила, и фонарь дрожит в руке. Зодчий Бездны возводит преграды прямо посреди боя, Страж Затмения гасит свет, Хроно-Жнец рвёт время в клочья, а Бесформенное Безумие меняет личины с каждым ударом. Здесь не спасает удача — только связка реликвий, выверенная дистанция и двое спина к спине.",
-    "body_en": "On Floor Five the darkness thickens like India ink until lantern glass trembles. The Void Architect raises pillars mid-duel, the Eclipse Warden swallows sight, Chrono Reaper tears timing apart, and Delirium shifts faces between hits. Luck fails here—only honed builds, clean spacing, or two allies fighting back-to-back can break the seal."
+    "body_en": "On Floor Five the darkness thickens like India ink until lantern glass trembles. The Void Architect raises pillars mid-duel, the Eclipse Warden swallows sight, Chrono Reaper shots timing apart, and Delirium shifts faces between hits. Luck fails here—only honed builds, clean spacing, or two allies fighting back-to-back can break the seal."
   },
   {
     "id": "ch12",

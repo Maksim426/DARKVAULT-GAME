@@ -86,7 +86,7 @@ CHRONICLE_CHAPTERS = [
         ),
         "body_en": (
             "Veteran delvers left a brief rule etched into pillar bases: 'Never outrun the swarm—slip between heartbeats.' A crisp "
-            "shadow-dash tears cleanly through incoming volleys, leaving only grey soot in your silhouette, while stealth blinds "
+            "shadow-dash shots cleanly through incoming volleys, leaving only grey soot in your silhouette, while stealth blinds "
             "even many-eyed sentries. Still, the void keeps quiet tallies: abuse the leap too recklessly and stone itself begins "
             "to pull at your heels."
         ),
@@ -96,13 +96,13 @@ CHRONICLE_CHAPTERS = [
         "title": "Глава IV. Клеймо реликвий",
         "title_en": "Chapter IV. Forged in Relics",
         "body": (
-            "У каждого артефакта Подземелья есть бывший владелец, не дошедший до порога. Одни слёзы превращаются в серные "
+            "У каждого артефакта Подземелья есть бывший владелец, не дошедший до порога. Одни заряды превращаются в серные "
             "лучи, другие вязнут вихрем или раскалываются костяными осколками. Замёрзшие часы останавливают падение стрел "
             "прямо в воздухе, а обломки затмения жгут темноту вокруг ладони. Не собирай бездумно — реликвии шепчутся между "
             "собой и переписывают саму плоть."
         ),
         "body_en": (
-            "Every relic resting on a velvet pedestal once belonged to someone who failed to return. Some bend tears into sulfur "
+            "Every relic resting on a velvet pedestal once belonged to someone who failed to return. Some bend shots into sulfur "
             "beams, others shatter into bone splinters or pull nearby light into gravity wells. A cracked hourglass halts bullets "
             "mid-flight; eclipse shards scorch shadows at a finger's snap. Choose carefully—artifacts converse behind your ribs "
             "and rewrite what you are."
@@ -120,7 +120,7 @@ CHRONICLE_CHAPTERS = [
         ),
         "body_en": (
             "By the second floor the walls no longer feel dead. Silk lines of Shadow Weavers cross the Caves of Silence, and "
-            "Hollow Bells toll softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled "
+            "obsidian automatons toll softly beneath cracked slabs. Here travelers discovered dusty terminals tuned to 'ASH FM'—muffled "
             "synth melodies drifting through static as if someone were broadcasting from depths no living boot had yet reached."
         ),
     },
@@ -215,7 +215,7 @@ CHRONICLE_CHAPTERS = [
         ),
         "body_en": (
             "On Floor Five the darkness thickens like India ink until lantern glass trembles. The Void Architect raises pillars "
-            "mid-duel, the Eclipse Warden swallows sight, Chrono Reaper tears timing apart, and Delirium shifts faces between hits. "
+            "mid-duel, the Eclipse Warden swallows sight, Chrono Reaper shots timing apart, and Delirium shifts faces between hits. "
             "Luck fails here—only honed builds, clean spacing, or two allies fighting back-to-back can break the seal."
         ),
     },
@@ -318,7 +318,7 @@ ENEMY_LORE_CUSTOM = {
     },
     "pooter": {
         "ru": "Раздутая летающая муха с пухлым брюшком, жалобной пастью и усиками. Парит на средней дистанции, выцеливая героя.",
-        "en": "Swollen airborne fly with bloated abdomen, antennae, and drooping maw. Hovers at mid-range to spit dark tears.",
+        "en": "Swollen airborne fly with bloated abdomen, antennae, and drooping maw. Hovers at mid-range to spit dark shots.",
         "ability_ru": "СПОСОБНОСТЬ: Полёт + прицельные выстрелы с отскоком от преград.",
         "ability_en": "ABILITY: Flight + aimed projectile volleys while keeping distance.",
     },
@@ -365,10 +365,10 @@ ENEMY_LORE_CUSTOM = {
         "ability_en": "ABILITY: Fires heavy high-speed Brimstone shots along cardinal lines.",
     },
     "boil": {
-        "ru": "Живой пульсирующий нарыв с кратерами-язвами и ореолом испарений. Надувается волнами, выстреливая кольцом слёз.",
-        "en": "Swollen bubbling pustule covered in weeping craters. Expands rhythmically before erupting radial tear bursts.",
-        "ability_ru": "СПОСОБНОСТЬ: Пульсация — раздувается и выпускает круговой залп из 6 слёз.",
-        "ability_en": "ABILITY: Swells under pressure and bursts radial 6-tear rings.",
+        "ru": "Живой пульсирующий нарыв с кратерами-язвами и ореолом испарений. Надувается волнами, выстреливая кольцом заряд.",
+        "en": "Swollen bubbling pustule covered in weeping craters. Expands rhythmically before erupting radial shot bursts.",
+        "ability_ru": "СПОСОБНОСТЬ: Пульсация — раздувается и выпускает круговой залп из 6 заряд.",
+        "ability_en": "ABILITY: Swells under pressure and bursts radial 6-shot rings.",
     },
     "leech": {
         "ru": "Узкий зубчатый кровосос с раскрытой круглой пастью и шипами вдоль спины. Бросается на добычу, едва та окажется на линии.",
@@ -397,8 +397,8 @@ ENEMY_LORE_CUSTOM = {
     "many_eyed_watcher": {
         "ru": "Парящая сфера с гигантским зрячим оком в центре и восемью живыми глазами-спутниками, вращающимися по орбите.",
         "en": "Floating ocular sphere with a central glaring pupil surrounded by 8 orbiting satellite eyes.",
-        "ability_ru": "СПОСОБНОСТЬ: Спиральные 8-лучевые залпы слёз при полном обзоре арены.",
-        "ability_en": "ABILITY: Full flight + rotating 8-way spiral tear barrages.",
+        "ability_ru": "СПОСОБНОСТЬ: Спиральные 8-лучевые залпы заряд при полном обзоре арены.",
+        "ability_en": "ABILITY: Full flight + rotating 8-way spiral shot barrages.",
     },
     "ash_stalker": {
         "ru": "Остроухий пепельный силуэт с загнутыми когтями и светящимся разрезом глаз. Скользит зигзагами с дымчатым следом.",
@@ -406,7 +406,7 @@ ENEMY_LORE_CUSTOM = {
         "ability_ru": "СПОСОБНОСТЬ: Стремительные фланговые рывки зигзагом со следом.",
         "ability_en": "ABILITY: High-speed zig-zag ambushes from flank angles.",
     },
-    "hollow_bell": {
+    "obsidian_automaton": {
         "ru": "Подвешенный кованый колокол с треснувшим ободом, железным языком и светящейся руной звука.",
         "en": "Suspended iron funeral bell etched with a glowing chime rune and heavy swinging clapper.",
         "ability_ru": "СПОСОБНОСТЬ: Резонансный набат — звонит с ударным кольцом и выпускает 10-лучевой залп.",
@@ -690,12 +690,12 @@ ROOM_CUSTOM = {
 
 BOSS_CUSTOM_LORE = {
     "monstro": {
-        "ru": "Гигантская уродливая голова с заячьей губой и беззубой пастью. Прыгает по дугам, плюёт веером слёз и падает сверху с ударным кольцом.",
-        "en": "Giant cleft-lipped monstrosity. Hops toward prey, spits chaotic tear bursts, and leaps high to slam down in shockwaves.",
+        "ru": "Гигантская уродливая голова с заячьей губой и беззубой пастью. Прыгает по дугам, плюёт веером заряд и падает сверху с ударным кольцом.",
+        "en": "Giant cleft-lipped monstrosity. Hops toward prey, spits chaotic shot bursts, and leaps high to slam down in shockwaves.",
     },
     "duke": {
         "ru": "Раздутый труп с налитыми глазами, выплёвывающий живых мух. Окружён щитом роя и бьёт 6-лучевыми волнами при смене фаз.",
-        "en": "Bloated floating husk brimming with flies. Continuously spawns swarms while firing 6-way tear rings.",
+        "en": "Bloated floating husk brimming with flies. Continuously spawns swarms while firing 6-way shot rings.",
     },
     "larry": {
         "ru": "Многосегментный белый земляной червь с крупной жвалой-головой и четырьмя суставчатыми кольцами. Скользит по ломаным траекториям.",
@@ -707,26 +707,26 @@ BOSS_CUSTOM_LORE = {
     },
     "famine": {
         "ru": "Первый Всадник Апокалипсиса на тощем костяном коне. Несётся горизонтальным тараном с косой и выпускает тройные залпы.",
-        "en": "First Horseman of Apocalypse riding an emaciated steed. Charges cleanly across the hall between triple-tear volleys.",
+        "en": "First Horseman of Apocalypse riding an emaciated steed. Charges cleanly across the hall between triple-shot volleys.",
     },
     "steven": {
         "ru": "Угрюмый теневой двойник из тьмы с мертвенным белым взглядом. Осыпает арену быстрыми выстрелами и преследует вблизи.",
         "en": "Grim shadow doppelganger glowing with stark white eyes. Pursues aggressively while weaving crossfire bursts.",
     },
     "dingle": {
-        "ru": "Резвый свистящий комок грязи с перекошенным смехом. Готовит рывок с красным телеграфом и стреляет веером слёз.",
+        "ru": "Резвый свистящий комок грязи с перекошенным смехом. Готовит рывок с красным телеграфом и стреляет веером заряд.",
         "en": "Whistling mire beast wearing a crooked grin. Telegraphs high-speed triple dashes and spits spread shots.",
     },
     "dangle": {
         "ru": "Тёмный ядовитый собрат Дингла с вытянутым языком. Оставляет токсичные кольца снарядов и разгоняется для тарана.",
-        "en": "Venomous dark kin of Dingle with lolling tongue. Unleashes toxic tear rings before bursting into heavy dashes.",
+        "en": "Venomous dark kin of Dingle with lolling tongue. Unleashes toxic shot rings before bursting into heavy dashes.",
     },
     "little_horn": {
         "ru": "Озорной рогатый бес с огромной улыбкой. Скрывается в разломах пола, телепортируясь на 3-й фазе к углам зала.",
         "en": "Mischievous horned fiend wearing a crescent grin. Blinks across corners in Phase 3 while tossing dark rings.",
     },
     "haunt": {
-        "ru": "Плачущий белый фантом со снятой кожей нижней челюсти. Скользит вдоль стен и испускает плотные потоки слёз.",
+        "ru": "Плачущий белый фантом со снятой кожей нижней челюсти. Скользит вдоль стен и испускает плотные потоки заряд.",
         "en": "Weeping pale apparition with a flayed jaw trailing ghostly tendrils. Glides unpredictably and fires dense bursts.",
     },
     "gurglings": {
@@ -747,10 +747,10 @@ BOSS_CUSTOM_LORE = {
     },
     "blight_ovum": {
         "ru": "Испорченное проклятое семя с мертвенным ореолом и трещиной черепа. Порождает круговые залпы и яростно гонится вблизи.",
-        "en": "Blighted twin embryo wreathed in dark aura. Relentlessly closes distance while radiating dense tear waves.",
+        "en": "Blighted twin embryo wreathed in dark aura. Relentlessly closes distance while radiating dense shot waves.",
     },
     "rag_man": {
-        "ru": "Окутанный погребальными бинтами жрец с пылающим глазом. Выпускает самонаводящиеся слёзы и телепортируется в критической фазе.",
+        "ru": "Окутанный погребальными бинтами жрец с пылающим глазом. Выпускает самонаводящиеся заряды и телепортируется в критической фазе.",
         "en": "Shroud-wrapped necromancer with a glowing cyclops eye. Fires homing bandages and teleports in Phase 3.",
     },
     "chub": {
@@ -759,15 +759,15 @@ BOSS_CUSTOM_LORE = {
     },
     "gurdy": {
         "ru": "Колоссальный неподвижный живой алтарь плоти с выпученными очами и широкой ухмылкой. Выбрасывает сдвоенные 8-лучевые веера.",
-        "en": "Colossal flesh-altar with wide eyes and jagged grin. Anchors the chamber beneath double 8-way tear storms.",
+        "en": "Colossal flesh-altar with wide eyes and jagged grin. Anchors the chamber beneath double 8-way shot storms.",
     },
     "gurdy_jr": {
         "ru": "Стремительный отпрыск Гёрди в костяном панцире. Отскакивает по комнате словно снаряд, предупреждая о таране ореолом.",
         "en": "Furious armored offspring of Gurdy. Ricochets like a battering ram after telegraphing its charge ring.",
     },
     "mega_maw": {
-        "ru": "Зубастый каменный истукан с костяной короной. Извергает веера чёрно-белых слёз из бездонной пасти-портала.",
-        "en": "Crowned stone head gaping with razor fangs. Breathes alternating rings and aimed fans of dark tears.",
+        "ru": "Зубастый каменный истукан с костяной короной. Извергает веера чёрно-белых заряд из бездонной пасти-портала.",
+        "en": "Crowned stone head gaping with razor fangs. Breathes alternating rings and aimed fans of dark shots.",
     },
     "mega_fatty": {
         "ru": "Массивный громила с дряблым животом и маленькой головой. Прыгает в воздух, вызывая тяжёлые ударные кольца по приземлении.",
@@ -782,7 +782,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Second Horseman riding a decaying steed. Spreads toxic volleys while charging across toxic mist.",
     },
     "peep": {
-        "ru": "Бледный слепой великан с двумя опухшими глазами-орбитами, вылетевшими из глазниц. Прыгает по центру с дождём слёз.",
+        "ru": "Бледный слепой великан с двумя опухшими глазами-орбитами, вылетевшими из глазниц. Прыгает по центру с дождём заряд.",
         "en": "Bloated eyeless giant shadowed by detached orbiting eyeballs. Leaps dramatically between dense spreads.",
     },
     "carrion_queen": {
@@ -794,11 +794,11 @@ BOSS_CUSTOM_LORE = {
         "en": "Malformed cave spider trailing pale silk strands. Combines terrifying high leaps with sudden close slams.",
     },
     "husk": {
-        "ru": "Почерневшая мумия Герцога Мух с расколотым черепом и рёбрами наружу. Непрерывно плодит мух и накрывает сферами слёз.",
-        "en": "Split-skull undead vessel of the Duke. Continuously births swarming flies behind rotating tear rings.",
+        "ru": "Почерневшая мумия Герцога Мух с расколотым черепом и рёбрами наружу. Непрерывно плодит мух и накрывает сферами заряд.",
+        "en": "Split-skull undead vessel of the Duke. Continuously births swarming flies behind rotating shot rings.",
     },
     "polycephalus": {
-        "ru": "Трёхглавый кошмар подземелий: центральная плачущая голова и два кричащих боковых лика. Выпускает густые спирали слёз.",
+        "ru": "Трёхглавый кошмар подземелий: центральная плачущая голова и два кричащих боковых лика. Выпускает густые спирали заряд.",
         "en": "Three-headed subterranean horror featuring twin screaming side visages. Floods rooms with curling spirals.",
     },
     "big_horn": {
@@ -826,7 +826,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Translucent skeletal spine-worm revealing hollowed vertebrae and fang jaws. Strikes in fluid serpentine arcs.",
     },
     "brownie": {
-        "ru": "Коронованный толстый бес с кривой короной. Прыгает по комнате, оставляя плотные брызги слёз во все стороны.",
+        "ru": "Коронованный толстый бес с кривой короной. Прыгает по комнате, оставляя плотные брызги заряд во все стороны.",
         "en": "Crowned mire imp with crooked regal mask. Bounces across stones trailing dense shockwave splashes.",
     },
     "stain": {
@@ -850,7 +850,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Iron-armored Third Horseman wreathed in cinder flames. Charges furiously amid heavy radial barrages.",
     },
     "death": {
-        "ru": "Четвёртый Всадник в бледном капюшоне с костяной косой и черепом коня. Сочетает неумолимые рывки со жнецом слёз.",
+        "ru": "Четвёртый Всадник в бледном капюшоне с костяной косой и черепом коня. Сочетает неумолимые рывки со жнецом заряд.",
         "en": "Fourth Horseman draped in deathly shroud wielding a curved scythe. Alternates lethal charges with sweeping arcs.",
     },
     "mom": {
@@ -870,7 +870,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Lord of Sheol bearing sweeping horns, wings, and trident aura. Casts brimstone crosses alongside dense spreads.",
     },
     "isaac_boss": {
-        "ru": "Плачущий светлый страж Собора с сияющим нимбом и ангельскими крыльями. Чередует дуги святых слёз с волнами света.",
+        "ru": "Плачущий светлый страж Собора с сияющим нимбом и ангельскими крыльями. Чередует дуги святых заряд с волнами света.",
         "en": "Radiant weeping guardian of the Cathedral crowned with a pale halo. Fires angelic bursts and bright wave rings.",
     },
     "blue_baby": {
@@ -926,7 +926,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Bloated Sin of Gluttony split vertically by a torso maw. Anchors the fight with wide omnidirectional sprays.",
     },
     "greed": {
-        "ru": "Скрюченный алчный грех с прорезями-копилками вместо глаз. Стреляет тройными очередями монетных слёз.",
+        "ru": "Скрюченный алчный грех с прорезями-копилками вместо глаз. Стреляет тройными очередями монетных заряд.",
         "en": "Coin-slit Sin of Greed clutching dark bullion. Fires precise triple spreads while circling at mid-range.",
     },
     "sloth": {
@@ -938,7 +938,7 @@ BOSS_CUSTOM_LORE = {
         "en": "Cracked skull of Envy seething with spite. Splits into smaller screeching skulls upon destruction!",
     },
     "pride": {
-        "ru": "Высокомерный грех в острой короне Гордыни с нахмуренным челом. Порождает перекрёстные штормы слёз по всей комнате.",
+        "ru": "Высокомерный грех в острой короне Гордыни с нахмуренным челом. Порождает перекрёстные штормы заряд по всей комнате.",
         "en": "Spiked-crown Sin of Pride towering in arrogance. Unleashes sweeping bullet-hell rings from afar.",
     },
     "eclipse_warden": {
@@ -971,13 +971,13 @@ HERO_EXTRA_EN = {
     "bethany": ("Spark Weaver", "Grimoire of Sparks spawns orbital wisps that intercept bullets, plus spectral shots."),
     "forgotten": ("Bone Sentinel", "Heavy bone scythe cleave shredding foes and bullets alike; high base DMG and poise."),
     "keeper": ("Gilded Specter", "Triple salvo + Gilded Token. Damage scales with coins held; every 5 coins heals Soul HP."),
-    "nocturne": ("Shadow Blinker", "Spectral bouncing tears & rapid dash unleashing 4 spectral needles + blast."),
+    "nocturne": ("Shadow Blinker", "Spectral bouncing shots & rapid dash unleashing 4 spectral needles + blast."),
     "chrono": ("Time Warden", "Slows enemy bullets & Pocket Watch freezes all foes in the room for 4 seconds."),
-    "alchemist": ("Plague Brewer", "Splitting poison tears, explosion healing, 4 bombs & Philosopher Vial."),
+    "alchemist": ("Plague Brewer", "Splitting poison shots, explosion healing, 4 bombs & Philosopher Vial."),
     "warden": ("Iron Bastion", "4 Red Hearts, Holy Mantle, 2 orbitals & Iron Vow knockback shockwave."),
     "veil": ("Phantom Stalker", "Extended stealth [V], x2.5 ambush strikes, and piercing dash-strike."),
     "maelstrom": ("Storm Herald", "Launches gravity-vortex orbs and chain lightning arcs that pull foes together."),
-    "seraph": ("Fallen Seraph", "Flight, homing radiant tears, bright lantern & Soul HP regen every 2 rooms."),
+    "seraph": ("Fallen Seraph", "Flight, homing radiant shots, bright lantern & Soul HP regen every 2 rooms."),
 }
 
 
@@ -1602,7 +1602,7 @@ class CodexScreen:
                 age=self.anim_age,
                 flash=False,
                 trail=trail,
-                slam_ring=(10.0 if cur == "hollow_bell" and math.sin(self.anim_age * 1.1) > 0.6 else 0.0),
+                slam_ring=(10.0 if cur == "obsidian_automaton" and math.sin(self.anim_age * 1.1) > 0.6 else 0.0),
                 air_z=(max(0.0, math.sin(self.anim_age * 1.4)) * 12.0 if cur == "hopper" else 0.0),
             )
         elif self.tab == 2:
@@ -1669,7 +1669,7 @@ class CodexScreen:
                 traits.append("Случайный старт" if lang == "ru" else "Randomized")
             if cur["id"] == "lost":
                 traits.append("Смерть от 1 удара" if lang == "ru" else "1-Hit Fragile")
-            trait_str = " · ".join(traits) if traits else ("Стандартные слёзы" if lang == "ru" else "Standard Tears")
+            trait_str = " · ".join(traits) if traits else ("Стандартные заряды" if lang == "ru" else "Standard shots")
 
             ability = (
                 f"АКТИВНАЯ РЕЛИКВИЯ: {act_str}  |  ПАССИВНАЯ: {pas_str}  |  ОСОБЕННОСТЬ: {trait_str}"
@@ -1679,17 +1679,17 @@ class CodexScreen:
             stats_rows = [
                 ("ОЗ / ЩИТЫ" if lang == "ru" else "HP / HEARTS", f"{cur['hp']} / {cur['soul_hp']}S / {cur['black_hp']}B"),
                 ("УРОН / ТЕМП" if lang == "ru" else "DMG / DELAY", f"{cur['damage']}  ·  {cur['fire_delay']}"),
-                ("СКОР. / ДАЛЬН." if lang == "ru" else "SPD / RANGE", f"{cur['speed']}  ·  {cur['tear_range']}"),
+                ("СКОР. / ДАЛЬН." if lang == "ru" else "SPD / RANGE", f"{cur['speed']}  ·  {cur['shot_range']}"),
                 ("ПРИПАСЫ" if lang == "ru" else "RESOURCES", f"{cur['coins']}C · {cur['bombs']}B · {cur['keys']}K · LCK {cur['luck']}"),
             ]
-            footer = f"ТЕГ: {cur['id'].upper()}  ·  TEAR SPD {cur['tear_speed']}"
+            footer = f"ТЕГ: {cur['id'].upper()}  ·  shot SPD {cur['shot_speed']}"
             return title, subtitle, lore, ability, stats_rows, footer
 
         if self.tab == 1:
             st = ENEMY_BASE_STATS.get(cur, {"hp": 20, "speed": 2.0, "radius": 16})
             info = ENEMY_LORE_CUSTOM.get(cur, {})
             title = cur.replace("_", " ").upper()
-            flying = cur in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "hollow_bell")
+            flying = cur in ("fly", "pooter", "boil", "whispering_phantom", "many_eyed_watcher", "obsidian_automaton")
             subtitle = (
                 ("ЛЕТАЮЩАЯ СУЩНОСТЬ" if flying else "НАЗЕМНАЯ СУЩНОСТЬ")
                 if lang == "ru"
@@ -1776,9 +1776,9 @@ class CodexScreen:
                     "Press SPACE to unleash (1–9 selects relics); recharges from room clears, batteries, and monoliths."
                     if is_act
                     else (
-                        "Синергирует с другими пассивными артефактами, спутниками и модификаторами слёз."
+                        "Синергирует с другими пассивными артефактами, спутниками и модификаторами заряд."
                         if lang == "ru"
-                        else "Stacks cumulatively with all passive relics, orbitals, and tear modifiers."
+                        else "Stacks cumulatively with all passive relics, orbitals, and shot modifiers."
                     )
                 )
             )

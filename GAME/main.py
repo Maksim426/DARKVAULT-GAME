@@ -277,7 +277,7 @@ EERIE_WAVE_POOL = [
     "mimic_double",
     "many_eyed_watcher",
     "ash_stalker",
-    "hollow_bell",
+    "obsidian_automaton",
     "thread_serpent",
 ]
 
