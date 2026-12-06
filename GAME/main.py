@@ -121,6 +121,7 @@ from settings import (
     to_opaque_surface,
     was_unclean_boot,
 )
+from social_systems import DialogueScene, LanChatOverlay, ShopChatScene
 from sound import COMPUTER_TRACKS, consume_recent_sfx, play_sound, stop_computer_audio, update_computer_audio, update_music
 from touch_controls import TouchControls
 from ui import UI
@@ -837,6 +838,9 @@ class Game:
 
         self.lan_host = LanHost()
         self.lan_client = LanClient()
+        self.dialogue_scene = DialogueScene()
+        self.shop_chat = ShopChatScene()
+        self.lan_chat = LanChatOverlay()
         self.lan_ip_input = get_local_ip()
         self.lan_nick_input = str(GAME_SETTINGS.get("lan_nickname", "") or "")[:16]
         self.lan_active_field = "ip"
@@ -1971,10 +1975,160 @@ class Game:
         elif obs.kind == "poop":
             if random.random() < 0.22:
                 self.current_room.pickups.append(Pickup(ox, oy, random.choice(["coin", "half_heart"])))
-        elif obs.kind in ("barrier", "turret", "rock"):
-            # 10% loot drop chance from shattered new/destructible blocks
-            if random.random() < 0.10:
+        elif obs.kind == "crate":
+            if random.random() < 0.48:
                 self.current_room.pickups.append(Pickup(ox, oy, random.choice(["coin", "coin", "half_heart", "key", "bomb"])))
+        elif obs.kind in ("broken_wall", "barrier", "turret", "rock"):
+            drop_chance = 0.20 if obs.kind == "broken_wall" else 0.10
+            if random.random() < drop_chance:
+                self.current_room.pickups.append(Pickup(ox, oy, random.choice(["coin", "coin", "half_heart", "key", "bomb"])))
+
+    def _chat_sender_name(self):
+        nick = str(getattr(self, "lan_nick_input", "") or "").strip()
+        if nick:
+            return nick[:16]
+        if self.state == "LAN_CLIENT":
+            return "P2"
+        if self.player is not None:
+            return str(getattr(self.player, "hero_name", "P1") or "P1")[:16]
+        return "P1"
+
+    def _find_nearest_interactable(self, player, max_dist=74.0, click_pos=None):
+        room = self.current_room
+        if room is None or player is None:
+            return None
+        candidates = []
+        for ch in getattr(room, "chests", ()):
+            if getattr(ch, "alive", True) and not getattr(ch, "opened", False):
+                candidates.append(("chest", ch))
+        for rm in getattr(room, "remains", ()):
+            if getattr(rm, "alive", True) and not getattr(rm, "looted", False):
+                candidates.append(("remains", rm))
+        for bn in getattr(room, "benches", ()):
+            if getattr(bn, "alive", True) and not getattr(bn, "used", False):
+                candidates.append(("bench", bn))
+        for sk in getattr(room, "shopkeepers", ()):
+            if getattr(sk, "alive", False):
+                candidates.append(("shopkeeper", sk))
+        for npc in getattr(room, "mystical_npcs", ()):
+            if getattr(npc, "alive", False):
+                candidates.append(("npc", npc))
+        for beg in getattr(room, "beggars", ()):
+            if getattr(beg, "alive", False):
+                candidates.append(("beggar", beg))
+
+        best = None
+        best_score = 1e9
+        for kind, obj in candidates:
+            ox, oy = float(getattr(obj, "x", 0.0)), float(getattr(obj, "y", 0.0))
+            pdist = math.hypot(ox - player.x, oy - player.y)
+            if click_pos is not None:
+                cdist = math.hypot(ox - click_pos[0], oy - click_pos[1])
+                if cdist <= 44.0 and pdist <= 155.0 and cdist < best_score:
+                    best_score = cdist
+                    best = (kind, obj)
+            else:
+                if pdist <= max_dist and pdist < best_score:
+                    best_score = pdist
+                    best = (kind, obj)
+        return best
+
+    def _try_room_interact(self, player, click_pos=None):
+        if self.current_room is None or player is None or player.is_dead():
+            return False
+        found = self._find_nearest_interactable(player, max_dist=74.0, click_pos=click_pos)
+        if found is None:
+            return False
+        kind, obj = found
+        ru = (GAME_SETTINGS.get("language", "ru") == "ru")
+        if kind == "chest":
+            ok, res = obj.interact(player, self.current_room)
+            if not ok and res == "need_key":
+                self.ui.show_banner("НУЖЕН КЛЮЧ" if ru else "KEY REQUIRED", "Запертый сундук" if ru else "Locked chest", duration=1.6)
+                return True
+            if ok:
+                for _ in range(9):
+                    ang = random.uniform(0.0, math.pi * 2.0)
+                    spd = random.uniform(1.0, 3.2)
+                    self.particles.append(SplashParticle(obj.x, obj.y - 6, math.cos(ang) * spd, math.sin(ang) * spd, (236, 236, 236), 3, 18))
+                title = ("ПРОКЛЯТЫЙ СУНДУК" if res == "cursed" else ("ЗАПЕРТЫЙ СУНДУК" if res == "locked" else "СУНДУК ОТКРЫТ")) if ru else ("CURSED CHEST" if res == "cursed" else ("LOCKED CHEST" if res == "locked" else "CHEST OPENED"))
+                self.ui.show_banner(title, "Добыча на полу" if ru else "Loot dropped", duration=1.5)
+                return True
+            return False
+        if kind == "remains":
+            ok, res = obj.interact(player, self.current_room)
+            if ok:
+                msg_map = {
+                    "coins": ("ОСТАНКИ ОБЫСКАНЫ", "Найдены монеты") if ru else ("REMAINS SEARCHED", "Found coins"),
+                    "supply": ("ОСТАНКИ ОБЫСКАНЫ", "Найдены припасы") if ru else ("REMAINS SEARCHED", "Found supplies"),
+                    "heart": ("ОСТАНКИ ОБЫСКАНЫ", "Найдено сердце") if ru else ("REMAINS SEARCHED", "Found heart"),
+                    "whisper": ("ШЁПОТ ПАВШЕГО", "+0.65 к урону в комнате") if ru else ("FALLEN WHISPER", "+0.65 room damage"),
+                }
+                t_str, s_str = msg_map.get(res, ("ОСТАНКИ", ""))
+                self.ui.show_banner(t_str, s_str, duration=1.6)
+                return True
+            return False
+        if kind == "bench":
+            ok, res = obj.interact(player, self.current_room)
+            if ok:
+                self.particles.append(RingParticle(obj.x, obj.y - 4, 52, (236, 236, 236), 16, 2))
+                if res == "combat_surge":
+                    self.ui.show_banner("ПРИЛИВ АДРЕНАЛИНА" if ru else "ADRENALINE SURGE", "+1.25 урон и краткая неуязвимость" if ru else "+1.25 dmg & brief shield", duration=1.9)
+                elif res == "heal":
+                    self.ui.show_banner("ПЕРЕДЫШКА" if ru else "RESTED", "+1 сердце восстановлено" if ru else "+1 full heart restored", duration=1.7)
+                else:
+                    self.ui.show_banner("ПЕРЕДЫШКА" if ru else "RESTED", "+0.5 сердца души" if ru else "+0.5 soul heart", duration=1.7)
+                return True
+            return False
+        if kind == "shopkeeper":
+            self.shop_chat.open(obj, self.current_room)
+            play_sound("chat_ping")
+            return True
+        if kind in ("npc", "beggar"):
+            npc_key = str(getattr(obj, "kind", "pale_wanderer") or "pale_wanderer")
+            self.dialogue_scene.open(npc_key, obj, self.floor_level)
+            play_sound("chat_ping")
+            return True
+        return False
+
+    def _draw_interact_prompts(self, screen, world_ox=0, ix=0, iy=0):
+        if self.dialogue_scene.active or self.shop_chat.active or self.pending_pedestal_prompt is not None:
+            return
+        if self.player is None or self.player.is_dead() or self.current_room is None:
+            return
+        found = self._find_nearest_interactable(self.player, max_dist=84.0)
+        if found is None:
+            return
+        kind, obj = found
+        ru = (GAME_SETTINGS.get("language", "ru") == "ru")
+        if kind == "chest":
+            ck = getattr(obj, "kind", "normal")
+            if ck == "locked":
+                lbl = "[E] Отпереть (1 ключ)" if ru else "[E] Unlock (1 key)"
+            elif ck == "cursed":
+                lbl = "[E] Проклятый (-0.5 HP)" if ru else "[E] Cursed (-0.5 HP)"
+            else:
+                lbl = "[E] Открыть сундук" if ru else "[E] Open chest"
+        elif kind == "remains":
+            lbl = "[E] Обыскать останки" if ru else "[E] Search remains"
+        elif kind == "bench":
+            in_combat = any(getattr(e, "alive", False) for e in getattr(self.current_room, "enemies", ()))
+            lbl = ("[E] Рывок сил" if in_combat else "[E] Передохнуть") if ru else ("[E] Adrenaline" if in_combat else "[E] Rest")
+        elif kind == "shopkeeper":
+            lbl = "[E] Лавка и торг" if ru else "[E] Shop & Haggle"
+        else:
+            lbl = "[E] Поговорить" if ru else "[E] Talk"
+        surf = render_text_cached(self.ui.font_tiny, lbl, (246, 246, 246))
+        pw = surf.get_width() + 14
+        ph = surf.get_height() + 8
+        sx = int(world_ox + ix + float(getattr(obj, "x", 0.0)) - pw // 2)
+        sy = int(iy + float(getattr(obj, "y", 0.0)) - 44 - ph // 2 + math.sin(self.time_acc * 0.14) * 2.5)
+        sx = max(8, min(screen.get_width() - pw - 8, sx))
+        sy = max(8, min(screen.get_height() - ph - 8, sy))
+        bg = pygame.Rect(sx, sy, pw, ph)
+        pygame.draw.rect(screen, (14, 14, 16), bg, border_radius=5)
+        pygame.draw.rect(screen, (226, 226, 226), bg, 1, border_radius=5)
+        screen.blit(surf, (sx + 7, sy + 4))
 
     def _explode_bomb(self, bx, by, sad_bombs=False, owner=None):
         play_sound("bomb")
@@ -2508,8 +2662,16 @@ class Game:
 
     def _update_playing(self, dt):
         self.ui.update(dt)
+        self.lan_chat.poll_network(self.lan_host, self.lan_client)
+        self.lan_chat.update(dt)
         if self.current_room is None or self.player is None:
             self._return_to_menu()
+            return
+        if self.dialogue_scene.active:
+            self.dialogue_scene.update(dt)
+            return
+        if self.shop_chat.active:
+            self.shop_chat.update(dt)
             return
         if self.pending_pedestal_prompt is not None:
             ped = self.pending_pedestal_prompt.get("pedestal")
@@ -2550,7 +2712,7 @@ class Game:
         p2_active = bool(self.coop_enabled and self.player2 is not None and not self.player2.is_dead())
         p1_alive = self.player is not None and not self.player.is_dead()
 
-        if self.console.open:
+        if self.console.open or self.lan_chat.open:
             mx = my = ax = ay = 0
             p2_mx = p2_my = p2_ax = p2_ay = 0
         else:
@@ -2676,11 +2838,16 @@ class Game:
         if p1_alive:
             self.player.update(mx, my, self.current_room, self.particles, sim_dt)
             if ax != 0 or ay != 0:
-                self.player.shoot(ax, ay, self.shots)
+                if self.player.shoot(ax, ay, self.shots, particles=self.particles):
+                    kick = float(getattr(self.player, "pending_camera_kick", 0.0))
+                    if kick > 0.0:
+                        self.player.pending_camera_kick = 0.0
+                        self._trigger_shake(min(3.2, kick * 1.15), 4.0)
         if p2_active:
             self.player2.update(p2_mx, p2_my, self.current_room, self.particles, sim_dt)
             if p2_ax != 0 or p2_ay != 0:
-                self.player2.shoot(p2_ax, p2_ay, self.shots)
+                if self.player2.shoot(p2_ax, p2_ay, self.shots, particles=self.particles):
+                    self.player2.pending_camera_kick = 0.0
 
         # Jump-Slam landing AoE shockwave check
         for cp in self._get_active_players():
@@ -2783,7 +2950,7 @@ class Game:
                     if cp.hp + cp.soul_hp + cp.black_hp > 1:
                         cp.take_damage(1, ignore_invuln=True)
 
-        was_alive = {id(obs) for obs in self.current_room.obstacles if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock")}
+        was_alive = {id(obs) for obs in self.current_room.obstacles if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock", "broken_wall", "crate")}
 
         for b_obj in self.bombs:
             b_obj.update(sim_dt)
@@ -2797,6 +2964,14 @@ class Game:
         split_spawned = []
         for t_obj in self.shots:
             t_obj.update(self.current_room, all_targets, sim_dt, (primary_p.x, primary_p.y))
+            if getattr(t_obj, "ricochet_spark", False):
+                t_obj.ricochet_spark = False
+                self.particles.append(RingParticle(t_obj.x, t_obj.y, 12, (250, 250, 250), 6, 1))
+                for _ in range(4):
+                    sa = random.uniform(0.0, math.pi * 2.0)
+                    sp = random.uniform(1.8, 3.4)
+                    self.particles.append(SplashParticle(t_obj.x, t_obj.y, math.cos(sa) * sp, math.sin(sa) * sp, (252, 252, 252), 2, 9))
+                play_sound("hit")
             if getattr(t_obj, "should_explode", False):
                 t_obj.should_explode = False
                 self._detonate_shot(t_obj, all_targets)
@@ -2813,12 +2988,40 @@ class Game:
                     t_obj.splitting = False
                     split_spawned.extend(self._spawn_split_shots(t_obj))
                 continue
+            # Self-damage from ricocheted player projectiles
+            if (
+                getattr(t_obj, "can_hit_owner", False)
+                and getattr(t_obj, "bounces_done", 0) >= 1
+                and getattr(t_obj, "owner_hit_grace", 0.0) <= 0.0
+            ):
+                hit_self = False
+                for cp in alive_players:
+                    if cp.noclip or cp.air_z > 16.0:
+                        continue
+                    eff_r = cp.get_effective_radius() if hasattr(cp, "get_effective_radius") else cp.radius
+                    if math.hypot(cp.x - t_obj.x, cp.y - t_obj.y) <= eff_r + t_obj.radius * 0.85:
+                        if cp.take_damage(1):
+                            self._trigger_shake(4.8, 10.0)
+                            self.floor_took_damage = True
+                            self.room_took_damage = True
+                        self.particles.append(RingParticle(t_obj.x, t_obj.y, 18, (255, 255, 255), 10, 2))
+                        for _ in range(6):
+                            sa = random.uniform(0.0, math.pi * 2.0)
+                            self.particles.append(SplashParticle(t_obj.x, t_obj.y, math.cos(sa) * 3.0, math.sin(sa) * 3.0, (254, 254, 254), 2, 12))
+                        t_obj.alive = False
+                        hit_self = True
+                        break
+                if hit_self:
+                    continue
             for tgt in all_targets:
                 if not tgt.alive or id(tgt) in t_obj.hit_ids:
                     continue
                 if math.hypot(tgt.x - t_obj.x, tgt.y - t_obj.y) <= tgt.radius + t_obj.radius:
                     t_obj.hit_ids.add(id(tgt))
                     dmg = t_obj.get_effective_damage()
+                    ap_val = float(getattr(t_obj, "armor_pierce", 0.0))
+                    if ap_val > 0.0:
+                        dmg *= 1.0 + ap_val * 0.18
                     if getattr(tgt, "weaken_timer", 0.0) > 0.0:
                         dmg *= 1.35
                     is_boss_tgt = hasattr(tgt, "boss_key")
@@ -2830,7 +3033,11 @@ class Game:
                     is_crit_hit = crit_ch > 0.0 and random.random() < crit_ch
                     if is_crit_hit:
                         dmg *= 1.55
-                    kb_mult = 0.25 * float(getattr(primary_p, "recoil_force_mult", 1.0))
+                    kb_mult = (
+                        0.25
+                        * float(getattr(primary_p, "recoil_force_mult", 1.0))
+                        * float(getattr(t_obj, "knockback_mult", 1.0))
+                    )
                     was_alive_t = tgt.alive
                     tgt.take_damage(dmg, t_obj.vx * kb_mult, t_obj.vy * kb_mult)
                     if not tgt.alive and was_alive_t and getattr(t_obj, "ambush", False):
@@ -3643,6 +3850,12 @@ class Game:
             self.quest_manager.draw_log_modal(self.screen, self.ui, lang)
         if self.pending_pedestal_prompt is not None:
             self.ui.draw_pickup_confirm_modal(self.screen, self.pending_pedestal_prompt, self.touch.is_active())
+        self._draw_interact_prompts(self.screen, world_ox if use_world_buf else 0, ix if use_world_buf else 0, iy if use_world_buf else 0)
+        if self.dialogue_scene.active:
+            self.dialogue_scene.draw(self.screen)
+        if self.shop_chat.active:
+            self.shop_chat.draw(self.screen, self.player, self.current_room)
+        self.lan_chat.draw(self.screen, self.lan_host, self.lan_client)
 
     def _menu_side_margin(self):
         vw = get_view_width()
@@ -5178,6 +5391,8 @@ class Game:
 
     def _update_lan_client(self, dt):
         self.ui.update(dt)
+        self.lan_chat.poll_network(None, self.lan_client)
+        self.lan_chat.update(dt)
         if not self.lan_client.connected:
             stop_computer_audio()
             self.touch.reset()
@@ -6027,6 +6242,7 @@ class Game:
                 pygame.draw.rect(self.screen, fill, brc, border_radius=8)
                 pygame.draw.rect(self.screen, border, brc, 1, border_radius=8)
                 blit_text_fitted(self.screen, brc, self.ui.font_small, lbl, (12, 12, 12) if hov else (242, 242, 242), pad_x=10)
+        self.lan_chat.draw(self.screen, None, self.lan_client)
 
     def _set_acc_status(self, msg, sec=3.5):
         self.acc_status = str(msg)
@@ -6938,6 +7154,8 @@ class Game:
                                     break
 
             elif self.state == "LAN_CLIENT":
+                if self.lan_chat.open and self.lan_chat.handle_event(event, self._chat_sender_name(), None, self.lan_client):
+                    continue
                 st_cur = self.lan_client.get_latest_state()
                 has_prompt = bool(st_cur and isinstance(st_cur.get("pickup_prompt"), dict) and st_cur["pickup_prompt"].get("item_id"))
                 if event.type == pygame.FINGERDOWN:
@@ -7015,6 +7233,9 @@ class Game:
                             self.lan_client_paused = not self.lan_client_paused
                             self.touch.reset()
                     elif self.lan_client_paused:
+                        continue
+                    elif ev_key == pygame.K_t and not is_key_bound_to_any(pygame.K_t):
+                        self.lan_chat.toggle()
                         continue
                     elif ev_key == get_keybind("quests") or (ev_key == pygame.K_q and not is_key_bound_to_any(pygame.K_q)):
                         self.quest_manager.log_open = not self.quest_manager.log_open
@@ -7150,6 +7371,16 @@ class Game:
                     continue
                 if self.editor.active and self.editor.handle_event(event, self):
                     continue
+                if self.lan_chat.open and self.lan_chat.handle_event(event, self._chat_sender_name(), self.lan_host, self.lan_client):
+                    continue
+                if self.dialogue_scene.active:
+                    mpos = self._mouse_pos(event) if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION) else None
+                    if self.dialogue_scene.handle_event(event, self.player, self.current_room, mouse_pos=mpos):
+                        continue
+                if self.shop_chat.active:
+                    mpos = self._mouse_pos(event) if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION) else None
+                    if self.shop_chat.handle_event(event, self.player, self.current_room, mouse_pos=mpos):
+                        continue
                 if self.pending_pedestal_prompt is not None and self._handle_pickup_prompt_event(event):
                     continue
                 if event.type == pygame.FINGERDOWN:
@@ -7205,8 +7436,12 @@ class Game:
                             self.state = "PAUSED"
                     elif ev_key == get_keybind("relic") and p1_alive:
                         self._trigger_active_item(self.player)
+                    elif ev_key == pygame.K_t and not self.editor.active and not self.console.open and not is_key_bound_to_any(pygame.K_t):
+                        self.lan_chat.toggle()
                     elif (ev_key in (pygame.K_RETURN, pygame.K_KP_ENTER) or (ev_key == pygame.K_g and not is_key_bound_to_any(pygame.K_g))) and p1_alive:
                         used_term = self._interact_computer_terminal(self.current_room, self.player)
+                        if not used_term:
+                            used_term = self._try_room_interact(self.player)
                         if not used_term and ev_key == pygame.K_g and self.resonance >= 100.0:
                             self.trigger_eclipse_nova()
                     elif ev_key == get_keybind("quests") or (ev_key == pygame.K_q and not is_key_bound_to_any(pygame.K_q)) or (ev_key == pygame.K_j and not self.coop_enabled and not is_key_bound_to_any(pygame.K_j)):
@@ -7219,6 +7454,8 @@ class Game:
                             self.account_manager.record_stat("stealth_uses", 1)
                     elif ev_key == get_keybind("melee") and not self.editor.active and p1_alive:
                         self._trigger_melee(self.player, cur_ax, cur_my if (cur_ax == 0 and cur_ay == 0 and (cur_mx != 0 or cur_my != 0)) else cur_ay)
+                    elif ev_key == pygame.K_e and p1_alive and self._try_room_interact(self.player):
+                        pass
                     elif ev_key == get_keybind("bomb") and p1_alive and self.player.can_place_bomb():
                         self.player.bombs -= 1
                         self.player.trigger_bomb_cd()
@@ -7278,6 +7515,10 @@ class Game:
                             break
                     if clicked_slot:
                         continue
+                    if p1_alive and not self.editor.active:
+                        world_click = (mx_pos - get_world_offset_x(), my_pos)
+                        if self._try_room_interact(self.player, click_pos=world_click):
+                            continue
                     if self.touch.is_active() and not self.touch.has_active_fingers() and self.touch.handle_finger_down(-1, (mx_pos, my_pos)):
                         continue
                 elif event.type == pygame.MOUSEMOTION:
@@ -7868,10 +8109,22 @@ class Game:
             else:
                 rtype = getattr(room_obj, "room_type", "normal") if room_obj is not None else "normal"
                 fl = int(getattr(self, "floor_level", 1) or 1)
+                has_live_enemies = bool(
+                    room_obj is not None
+                    and any(getattr(e, "alive", False) for e in getattr(room_obj, "enemies", ()))
+                )
                 if rtype in ("treasure", "shop", "library", "arcade", "angel"):
                     update_music("sanctuary")
-                elif fl >= 4 or rtype in ("curse", "devil", "sacrifice"):
+                elif rtype in ("secret", "super_secret", "dice", "vault", "planetarium"):
+                    update_music("vault_secret")
+                elif rtype in ("curse", "devil", "sacrifice") or fl >= 5:
                     update_music("abyss")
+                elif not has_live_enemies and rtype in ("start", "normal", "challenge"):
+                    update_music("exploration")
+                elif fl == 3:
+                    update_music("forge")
+                elif fl == 4:
+                    update_music("cathedral")
                 else:
                     update_music("combat")
         elif self.state in ("MENU", "SETTINGS", "ACCOUNTS", "SAVES", "MODS", "CODEX", "CHRONICLE", "TUTORIAL", "LAN_LOBBY", "PAUSED", "GAME_OVER", "VICTORY"):

@@ -28,13 +28,32 @@ def _diamond(cx, cy, rx, ry, ang=0.0):
     return _rot_pts([(0, -ry), (rx, 0), (0, ry), (-rx, 0)], cx, cy, ang)
 
 
+def _smooth_poly(pts, ratio=0.16):
+    n = len(pts)
+    if n < 3 or n > 14:
+        return pts
+    r = max(0.05, min(0.24, ratio))
+    out = []
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        out.append((x0 + (x1 - x0) * r, y0 + (y1 - y0) * r))
+        out.append((x0 + (x1 - x0) * (1.0 - r), y0 + (y1 - y0) * (1.0 - r)))
+    return out
+
+
 def _poly_ring(screen, color, cx, cy, r_val, sides=6, ang=0.0, width=1):
     pts = [
         (cx + math.cos(ang + i * 2.0 * math.pi / sides) * r_val,
          cy + math.sin(ang + i * 2.0 * math.pi / sides) * r_val)
         for i in range(sides)
     ]
-    pygame.draw.polygon(screen, color, [(int(px), int(py)) for px, py in pts], max(1, int(width)))
+    w_i = max(1, int(width))
+    if w_i <= 1:
+        pygame.draw.aalines(screen, color, True, pts)
+    else:
+        pygame.draw.polygon(screen, color, [(int(px), int(py)) for px, py in pts], w_i)
+        pygame.draw.aalines(screen, color, True, pts)
 
 
 def _draw_slit_eye(screen, cx, cy, w, h, col, ang=0.0, ink=(8, 8, 8)):
@@ -44,18 +63,32 @@ def _draw_slit_eye(screen, cx, cy, w, h, col, ang=0.0, ink=(8, 8, 8)):
     draw_aa_poly(screen, col, inner)
 
 
-def _draw_poly_filled(screen, pts, fill, edge=(10, 10, 10), edge_w=2, highlight=None):
-    draw_aa_poly(screen, fill, pts)
+def _inset_poly(pts, factor=0.80):
+    n = len(pts)
+    if n < 3:
+        return pts
+    cx = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
+    return [(cx + (px - cx) * factor, cy + (py - cy) * factor - 0.6) for px, py in pts]
+
+
+def _draw_poly_filled(screen, pts, fill, edge=(10, 10, 10), edge_w=2, highlight=None, smooth=True):
+    s_pts = _smooth_poly(pts, 0.16) if (smooth and len(pts) >= 4) else pts
+    draw_aa_poly(screen, fill, s_pts)
+    # Clean inner tonal bevel plate for crisp depth without noisy cross-hatching
+    if len(s_pts) >= 4 and isinstance(fill, (tuple, list)) and len(fill) >= 3:
+        lum = int(fill[0])
+        if 24 <= lum <= 232:
+            bevel_l = min(246, lum + 18)
+            inner = _inset_poly(s_pts, 0.72)
+            draw_aa_poly(screen, (bevel_l, bevel_l, bevel_l), inner)
     if highlight is not None and len(pts) >= 3:
-        pygame.draw.line(
-            screen,
-            highlight,
-            (int(pts[0][0]), int(pts[0][1])),
-            (int(pts[1][0]), int(pts[1][1])),
-            max(1, edge_w - 1),
-        )
+        hi_pts = s_pts[:4] if (smooth and len(s_pts) >= 4) else pts[:2]
+        pygame.draw.aalines(screen, highlight, False, hi_pts)
     if edge is not None and edge_w > 0:
-        pygame.draw.polygon(screen, edge, [(int(p[0]), int(p[1])) for p in pts], edge_w)
+        if edge_w >= 2:
+            pygame.draw.polygon(screen, edge, [(int(p[0]), int(p[1])) for p in s_pts], max(1, edge_w - 1))
+        pygame.draw.aalines(screen, edge, True, s_pts)
 
 
 def _draw_limb(screen, x0, y0, xm, ym, x1, y1, col, ink=(10, 10, 10), w=2):

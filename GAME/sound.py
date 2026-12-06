@@ -26,7 +26,7 @@ _RAD_TO_LUT = _LUT_SIZE / (2.0 * math.pi)
 _NOISE_RNG = random.Random(42069)
 _NOISE_LUT = [_NOISE_RNG.uniform(-1.0, 1.0) for _ in range(4096)]
 _NOISE_MASK = 4095
-_AUDIO_CACHE_VER = 3
+_AUDIO_CACHE_VER = 4
 
 
 def _audio_cache_dir():
@@ -145,7 +145,7 @@ class SoundBank:
         t.start()
 
     def _prewarm_worker(self):
-        default_music = ["menu", "combat", "boss", "sanctuary", "abyss"]
+        default_music = ["menu", "combat", "exploration", "boss", "sanctuary", "vault_secret", "forge", "cathedral", "abyss"]
         default_comp = list(range(len(COMPUTER_TRACKS)))
         idx_m = 0
         idx_c = 0
@@ -424,6 +424,78 @@ class SoundBank:
             echo_mix = 0.38
             hat_lvl = 0.018
             pad_ratio = 1.25
+        elif mode == "exploration":
+            bpm = 82.0
+            bass_seq = [
+                73.42, 73.42, 65.41, 65.41, 58.27, 58.27, 65.41, 55.00,
+                73.42, 73.42, 82.41, 73.42, 65.41, 65.41, 55.00, 55.00,
+            ]
+            arp_seq = [
+                293.66, 0.0, 349.23, 440.00, 0.0, 349.23, 329.63, 0.0,
+                261.63, 0.0, 329.63, 392.00, 0.0, 329.63, 293.66, 0.0,
+                293.66, 440.00, 523.25, 0.0, 440.00, 392.00, 349.23, 0.0,
+                261.63, 392.00, 440.00, 0.0, 329.63, 293.66, 220.00, 0.0,
+            ]
+            bell_seq = [587.33, 0.0, 0.0, 0.0, 523.25, 0.0, 0.0, 0.0, 440.00, 0.0, 0.0, 0.0, 392.00, 0.0, 440.00, 0.0]
+            vol = 0.125
+            lp_k = 0.22
+            echo_mix = 0.42
+            hat_lvl = 0.014
+            pad_ratio = 1.498
+        elif mode == "vault_secret":
+            bpm = 68.0
+            bass_seq = [
+                61.74, 61.74, 58.27, 58.27, 55.00, 55.00, 61.74, 49.00,
+                61.74, 61.74, 73.42, 69.30, 55.00, 55.00, 51.91, 49.00,
+            ]
+            arp_seq = [
+                369.99, 0.0, 440.00, 554.37, 0.0, 493.88, 0.0, 440.00,
+                329.63, 0.0, 415.30, 493.88, 0.0, 440.00, 0.0, 369.99,
+                369.99, 554.37, 659.25, 0.0, 587.33, 0.0, 493.88, 0.0,
+                311.13, 0.0, 392.00, 466.16, 0.0, 415.30, 369.99, 0.0,
+            ]
+            bell_seq = [739.99, 0.0, 0.0, 0.0, 659.25, 0.0, 0.0, 587.33, 554.37, 0.0, 0.0, 0.0, 493.88, 0.0, 0.0, 0.0]
+            vol = 0.13
+            lp_k = 0.21
+            echo_mix = 0.48
+            hat_lvl = 0.008
+            pad_ratio = 1.334
+        elif mode == "forge":
+            bpm = 122.0
+            bass_seq = [
+                61.74, 61.74, 61.74, 73.42, 55.00, 55.00, 65.41, 58.27,
+                61.74, 61.74, 82.41, 73.42, 55.00, 49.00, 58.27, 46.25,
+            ]
+            arp_seq = [
+                246.94, 293.66, 369.99, 293.66, 246.94, 329.63, 369.99, 293.66,
+                220.00, 261.63, 329.63, 261.63, 233.08, 293.66, 349.23, 293.66,
+                246.94, 369.99, 440.00, 369.99, 329.63, 369.99, 493.88, 369.99,
+                220.00, 329.63, 392.00, 329.63, 233.08, 293.66, 369.99, 246.94,
+            ]
+            bell_seq = [493.88, 0.0, 493.88, 0.0, 440.00, 0.0, 392.00, 0.0, 369.99, 0.0, 440.00, 0.0, 466.16, 0.0, 369.99, 0.0]
+            vol = 0.148
+            lp_k = 0.33
+            echo_mix = 0.22
+            hat_lvl = 0.082
+            pad_ratio = 1.498
+        elif mode == "cathedral":
+            bpm = 90.0
+            bass_seq = [
+                69.30, 69.30, 65.41, 65.41, 61.74, 61.74, 51.91, 55.00,
+                69.30, 69.30, 82.41, 77.78, 61.74, 58.27, 51.91, 46.25,
+            ]
+            arp_seq = [
+                277.18, 329.63, 415.30, 554.37, 415.30, 329.63, 415.30, 329.63,
+                261.63, 311.13, 392.00, 523.25, 392.00, 311.13, 392.00, 0.0,
+                246.94, 293.66, 369.99, 493.88, 369.99, 293.66, 415.30, 329.63,
+                207.65, 246.94, 311.13, 415.30, 329.63, 277.18, 246.94, 0.0,
+            ]
+            bell_seq = [554.37, 0.0, 0.0, 0.0, 523.25, 0.0, 0.0, 0.0, 493.88, 0.0, 0.0, 0.0, 415.30, 0.0, 493.88, 0.0]
+            vol = 0.142
+            lp_k = 0.26
+            echo_mix = 0.44
+            hat_lvl = 0.036
+            pad_ratio = 1.25
         elif mode == "abyss":
             bpm = 96.0
             bass_seq = [
@@ -584,10 +656,35 @@ class SoundBank:
         _write_cached_pcm(cache_key, out_bytes)
         return out_bytes
 
+    def _load_external_music_track(self, mode):
+        try:
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            safe_mode = "".join(ch for ch in str(mode) if ch.isalnum() or ch in ("_", "-"))
+            if not safe_mode:
+                return None
+            for sub in (os.path.join("audio", "music"), "audio"):
+                folder = os.path.join(base_dir, sub)
+                if not os.path.isdir(folder):
+                    continue
+                for ext in (".ogg", ".wav", ".mp3"):
+                    cand = os.path.join(folder, safe_mode + ext)
+                    if os.path.isfile(cand):
+                        try:
+                            return pygame.mixer.Sound(cand)
+                        except Exception:
+                            continue
+        except Exception:
+            return None
+        return None
+
     def _build_music_track(self, mode):
         cached = self._music_tracks.get(mode)
         if cached is not None:
             return cached
+        ext_snd = self._load_external_music_track(mode)
+        if ext_snd is not None:
+            self._music_tracks[mode] = ext_snd
+            return ext_snd
         with self._lock:
             pcm = self._music_pcm.pop(mode, None)
         if pcm is None:
@@ -600,6 +697,10 @@ class SoundBank:
         cached = self._music_tracks.get(mode)
         if cached is not None:
             return cached
+        ext_snd = self._load_external_music_track(mode)
+        if ext_snd is not None:
+            self._music_tracks[mode] = ext_snd
+            return ext_snd
         with self._lock:
             pcm = self._music_pcm.pop(mode, None)
         if pcm is not None:
@@ -1041,6 +1142,10 @@ class SoundBank:
         self.sounds["melee_hit"] = self._synth(0.11, 210, 62, 0.27, "square", noise=0.38, sub_mix=0.42, decay_pow=1.9, lp_alpha=0.48)
         self.sounds["melee_deflect"] = self._synth(0.14, 980, 1480, 0.22, "tri", noise=0.08, harmonics=[(2.76, 0.32)], decay_pow=2.1)
         self.sounds["block_break"] = self._synth(0.19, 175, 48, 0.25, "saw", noise=0.64, sub_mix=0.35, decay_pow=1.8, lp_alpha=0.42)
+        self.sounds["chest_open"] = self._synth(0.24, 320, 660, 0.24, "tri", noise=0.14, sub_mix=0.22, decay_pow=1.4, lp_alpha=0.55)
+        self.sounds["bench_rest"] = self._synth(0.32, 260, 392, 0.20, "sine", noise=0.05, sub_mix=0.28, decay_pow=1.2, lp_alpha=0.36)
+        self.sounds["chat_ping"] = self._synth(0.08, 620, 840, 0.14, "sine", noise=0.02, sub_mix=0.08, decay_pow=1.6, lp_alpha=0.48)
+        self.sounds["haggle_ok"] = self._synth(0.22, 440, 880, 0.22, "tri", noise=0.04, sub_mix=0.18, decay_pow=1.3, lp_alpha=0.52)
 
         # Custom enemy attack SFX
         self.sounds["enemy_spit"] = self._synth(0.09, 340, 170, 0.14, "sine", noise=0.22, vib_hz=18.0, vib_depth=0.06, lp_alpha=0.5)

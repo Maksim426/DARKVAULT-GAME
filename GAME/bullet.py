@@ -1,4 +1,5 @@
 import math
+import random
 import pygame
 from settings import (
     PALETTE,
@@ -175,6 +176,96 @@ class LightningArcParticle:
 
 
 
+class ShellCasingParticle:
+    def __init__(self, x, y, vx, vy, lum=226, life=36.0):
+        self.x = float(x)
+        self.y = float(y)
+        self.vx = float(vx)
+        self.vy = float(vy)
+        self.z = 7.0
+        self.vz = random.uniform(1.6, 2.7)
+        self.angle = random.uniform(0.0, math.pi * 2.0)
+        self.spin = random.uniform(-0.42, 0.42)
+        self.lum = int(max(120, min(252, lum)))
+        self.life = float(life)
+        self.max_life = float(life)
+        self.alive = True
+        self.bounced = False
+
+    def update(self, dt=1.0):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vx *= 0.94 ** dt
+        self.vy *= 0.94 ** dt
+        self.z += self.vz * dt
+        self.vz -= 0.24 * dt
+        if self.z <= 0.0:
+            self.z = 0.0
+            if not self.bounced and abs(self.vz) > 0.65:
+                self.vz = abs(self.vz) * 0.42
+                self.vx *= 0.62
+                self.vy *= 0.62
+                self.spin *= 0.55
+                self.bounced = True
+            else:
+                self.vz = 0.0
+                self.vx *= 0.80 ** dt
+                self.vy *= 0.80 ** dt
+                self.spin *= 0.72 ** dt
+        self.angle += self.spin * dt
+
+    def draw(self, screen):
+        if not self.alive:
+            return
+        ratio = max(0.0, min(1.0, self.life / self.max_life))
+        dy = self.y - self.z
+        ux = math.cos(self.angle) * 2.7
+        uy = math.sin(self.angle) * 2.7
+        col = int(self.lum * (0.45 + 0.55 * ratio))
+        pygame.draw.line(screen, (14, 14, 14), (int(self.x - ux), int(dy - uy)), (int(self.x + ux), int(dy + uy)), 3)
+        pygame.draw.line(screen, (col, col, col), (int(self.x - ux), int(dy - uy)), (int(self.x + ux), int(dy + uy)), 1)
+
+
+class MuzzleFlashParticle:
+    def __init__(self, x, y, angle, size=10.0, life=4.5):
+        self.x = float(x)
+        self.y = float(y)
+        self.angle = float(angle)
+        self.size = float(size)
+        self.life = float(life)
+        self.max_life = float(life)
+        self.alive = True
+
+    def update(self, dt=1.0):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+
+    def draw(self, screen):
+        if not self.alive:
+            return
+        ratio = max(0.0, min(1.0, self.life / self.max_life))
+        ln = self.size * (0.65 + 0.65 * ratio)
+        ux, uy = math.cos(self.angle), math.sin(self.angle)
+        px, py = -uy, ux
+        gl = get_glow_surf(max(6, int(ln * 1.35)), 255, int(130 * ratio))
+        screen.blit(gl, (int(self.x - gl.get_width() * 0.5), int(self.y - gl.get_height() * 0.5)))
+        # Directional 3-prong noir muzzle flash
+        pts = [
+            (self.x - ux * 1.5, self.y - uy * 1.5),
+            (self.x + ux * (ln * 0.42) + px * (ln * 0.34), self.y + uy * (ln * 0.42) + py * (ln * 0.34)),
+            (self.x + ux * ln, self.y + uy * ln),
+            (self.x + ux * (ln * 0.42) - px * (ln * 0.34), self.y + uy * (ln * 0.42) - py * (ln * 0.34)),
+        ]
+        lum = int(205 + 50 * ratio)
+        draw_aa_poly(screen, (lum, lum, lum), pts)
+        draw_aa_circle(screen, (255, 255, 255), self.x + ux * 1.8, self.y + uy * 1.8, max(1.5, ln * 0.22))
+
+
 class Projectile:
     def __init__(
         self,
@@ -210,6 +301,10 @@ class Projectile:
         wave_amp=0.0,
         wave_freq=0.0,
         accel=0.0,
+        ammo_type="default",
+        armor_pierce=0.0,
+        knockback_mult=1.0,
+        can_hit_owner=False,
     ):
         self.x = float(x)
         self.y = float(y)
@@ -238,6 +333,13 @@ class Projectile:
         self.chain_arc = bool(chain_arc)
         self.ambush = bool(ambush)
         self.weapon_style = str(weapon_style or "default")
+        self.ammo_type = str(ammo_type or "default")
+        self.armor_pierce = float(armor_pierce)
+        self.knockback_mult = float(knockback_mult)
+        self.can_hit_owner = bool(can_hit_owner)
+        self.bounces_done = 0
+        self.owner_hit_grace = 0.0
+        self.ricochet_spark = False
         self.wave_amp = float(wave_amp)
         self.wave_freq = float(wave_freq)
         self.accel = float(accel)
@@ -259,8 +361,10 @@ class Projectile:
         if not self.alive:
             return
         self.age += dt
+        if self.owner_hit_grace > 0.0:
+            self.owner_hit_grace = max(0.0, self.owner_hit_grace - dt)
         self.spin += 0.25 * dt
-        if len(self.trail) >= 5:
+        if len(self.trail) >= 6:
             self.trail.pop(0)
         self.trail.append((self.x, self.y))
 
@@ -339,11 +443,13 @@ class Projectile:
             self.air_z = 0.0
 
         hit_wall = False
+        did_bounce = False
         if self.x - self.radius < PLAYABLE_LEFT:
             self.x = PLAYABLE_LEFT + self.radius
             if self.bounces_left > 0:
                 self.vx = abs(self.vx)
                 self.bounces_left -= 1
+                did_bounce = True
             else:
                 hit_wall = True
         elif self.x + self.radius > PLAYABLE_RIGHT:
@@ -351,6 +457,7 @@ class Projectile:
             if self.bounces_left > 0:
                 self.vx = -abs(self.vx)
                 self.bounces_left -= 1
+                did_bounce = True
             else:
                 hit_wall = True
 
@@ -359,6 +466,7 @@ class Projectile:
             if self.bounces_left > 0:
                 self.vy = abs(self.vy)
                 self.bounces_left -= 1
+                did_bounce = True
             else:
                 hit_wall = True
         elif self.y + self.radius > PLAYABLE_BOTTOM:
@@ -366,6 +474,7 @@ class Projectile:
             if self.bounces_left > 0:
                 self.vy = -abs(self.vy)
                 self.bounces_left -= 1
+                did_bounce = True
             else:
                 hit_wall = True
 
@@ -374,7 +483,7 @@ class Projectile:
                 if not obs.alive or not obs.blocks_shots:
                     continue
                 if obs.rect.collidepoint(self.x, self.y):
-                    if obs.kind in ("poop", "urn"):
+                    if obs.kind in ("poop", "urn", "barrier", "turret", "broken_wall", "crate"):
                         obs.damage(1)
                     if self.bounces_left > 0:
                         if abs(self.x - obs.rect.centerx) > abs(self.y - obs.rect.centery):
@@ -384,9 +493,17 @@ class Projectile:
                             self.vy = -self.vy
                             self.y += 4.0 if self.vy > 0 else -4.0
                         self.bounces_left -= 1
+                        did_bounce = True
                     else:
                         hit_wall = True
                     break
+
+        if did_bounce:
+            self.bounces_done += 1
+            self.can_hit_owner = True
+            self.owner_hit_grace = 7.0
+            self.ricochet_spark = True
+            self.hit_ids.clear()
 
         if hit_wall or self.traveled >= self.max_range:
             if self.explode_on_death:
@@ -449,6 +566,19 @@ class Projectile:
             )
         if self.ambush:
             draw_aa_ring(screen, (254, 254, 254), self.x, draw_y, r + 5, 2)
+        if self.bounces_done >= 1 and self.can_hit_owner:
+            # Visual warning halo for live ricochet projectile that can damage the player
+            pulse = 1.0 if int(self.age * 0.45) % 2 == 0 else 0.0
+            warn_r = r + 5 + int(pulse * 2)
+            draw_aa_ring(screen, (18, 18, 18), self.x, draw_y, warn_r + 1, 2)
+            draw_aa_ring(screen, (255, 255, 255) if pulse else (188, 188, 188), self.x, draw_y, warn_r, 1)
+            for ni in range(4):
+                na = self.spin * 1.4 + ni * (math.pi * 0.5)
+                nx1 = self.x + math.cos(na) * (warn_r - 1.5)
+                ny1 = draw_y + math.sin(na) * (warn_r - 1.5)
+                nx2 = self.x + math.cos(na) * (warn_r + 3.2)
+                ny2 = draw_y + math.sin(na) * (warn_r + 3.2)
+                pygame.draw.line(screen, (250, 250, 250), (int(nx1), int(ny1)), (int(nx2), int(ny2)), 1)
 
         if self.bone:
             cos_a = math.cos(self.spin)
@@ -559,13 +689,90 @@ class Projectile:
             pygame.draw.line(screen, (34, 34, 34), (int(self.x), int(draw_y - r * 0.48)), (int(self.x), int(draw_y + r * 0.48)), 1)
             return
 
+        ammo = self.ammo_type
+        if ammo == "auto_fmj":
+            # Crisp tracer streak + jacketed FMJ bullet silhouette
+            t_len = r * 3.1
+            pygame.draw.line(
+                screen,
+                (176, 176, 176),
+                (int(self.x - ux * t_len), int(draw_y - uy * t_len)),
+                (int(self.x), int(draw_y)),
+                max(1, int(r * 0.36)),
+            )
+            bw = max(2.0, r * 0.46)
+            bl = r * 1.55
+            casing = [
+                (self.x + ux * bl, draw_y + uy * bl),
+                (self.x + ux * (bl * 0.25) + px * (bw + 1.1), draw_y + uy * (bl * 0.25) + py * (bw + 1.1)),
+                (self.x - ux * (bl * 0.72) + px * (bw + 0.9), draw_y - uy * (bl * 0.72) + py * (bw + 0.9)),
+                (self.x - ux * (bl * 0.72) - px * (bw + 0.9), draw_y - uy * (bl * 0.72) - py * (bw + 0.9)),
+                (self.x + ux * (bl * 0.25) - px * (bw + 1.1), draw_y + uy * (bl * 0.25) - py * (bw + 1.1)),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), casing)
+            core = [
+                (self.x + ux * (bl * 0.9), draw_y + uy * (bl * 0.9)),
+                (self.x + ux * (bl * 0.2) + px * bw * 0.75, draw_y + uy * (bl * 0.2) + py * bw * 0.75),
+                (self.x - ux * (bl * 0.52) + px * bw * 0.65, draw_y - uy * (bl * 0.52) + py * bw * 0.65),
+                (self.x - ux * (bl * 0.52) - px * bw * 0.65, draw_y - uy * (bl * 0.52) - py * bw * 0.65),
+                (self.x + ux * (bl * 0.2) - px * bw * 0.75, draw_y + uy * (bl * 0.2) - py * bw * 0.75),
+            ]
+            draw_aa_poly(screen, (248, 248, 248), core)
+            return
+
+        if ammo == "heavy_slug":
+            bw = max(2.8, r * 0.72)
+            bl = r * 1.48
+            slug_out = [
+                (self.x + ux * bl, draw_y + uy * bl),
+                (self.x + ux * (bl * 0.35) + px * (bw + 1.5), draw_y + uy * (bl * 0.35) + py * (bw + 1.5)),
+                (self.x - ux * (bl * 0.85) + px * (bw + 1.1), draw_y - uy * (bl * 0.85) + py * (bw + 1.1)),
+                (self.x - ux * (bl * 0.85) - px * (bw + 1.1), draw_y - uy * (bl * 0.85) - py * (bw + 1.1)),
+                (self.x + ux * (bl * 0.35) - px * (bw + 1.5), draw_y + uy * (bl * 0.35) - py * (bw + 1.5)),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), slug_out)
+            draw_aa_poly(screen, (218, 218, 218), [
+                (self.x + ux * (bl * 0.82), draw_y + uy * (bl * 0.82)),
+                (self.x + px * bw * 0.8, draw_y + py * bw * 0.8),
+                (self.x - ux * (bl * 0.62) + px * bw * 0.7, draw_y - uy * (bl * 0.62) + py * bw * 0.7),
+                (self.x - ux * (bl * 0.62) - px * bw * 0.7, draw_y - uy * (bl * 0.62) - py * bw * 0.7),
+                (self.x - px * bw * 0.8, draw_y - py * bw * 0.8),
+            ])
+            pygame.draw.line(screen, (254, 254, 254), (int(self.x - ux * 1.5), int(draw_y - uy * 1.5)), (int(self.x + ux * (bl * 0.65)), int(draw_y + uy * (bl * 0.65))), 2)
+            return
+
+        if ammo == "scatter_pellet":
+            pts = [
+                (self.x + ux * r * 1.25, draw_y + uy * r * 1.25),
+                (self.x + px * r * 0.78, draw_y + py * r * 0.78),
+                (self.x - ux * r * 1.1, draw_y - uy * r * 1.1),
+                (self.x - px * r * 0.78, draw_y - py * r * 0.78),
+            ]
+            draw_aa_poly(screen, (14, 14, 14), pts)
+            draw_aa_circle(screen, (244, 244, 244), self.x, draw_y, max(2.0, r * 0.56))
+            return
+
+        if ammo == "arc_cell":
+            draw_aa_ring(screen, (16, 16, 16), self.x, draw_y, r + 2, 2)
+            draw_aa_circle(screen, (246, 246, 246), self.x, draw_y, max(2.5, r * 0.72))
+            for sgn in (-1, 1):
+                za = ang + sgn * 0.8 + math.sin(self.age * 0.8) * 0.3
+                pygame.draw.line(
+                    screen,
+                    (254, 254, 254),
+                    (int(self.x), int(draw_y)),
+                    (int(self.x - math.cos(za) * (r * 1.85)), int(draw_y - math.sin(za) * (r * 1.85))),
+                    1,
+                )
+            return
+
         disc = get_disc_sprite(r, lum, outline_lum=18, hi_lum=255)
         screen.blit(disc, (int(round(self.x - disc.get_width() * 0.5)), int(round(draw_y - disc.get_height() * 0.5))))
-        if self.explosive or self.lobbed or ws == "venom_flask":
+        if self.explosive or self.lobbed or ws == "venom_flask" or ammo == "venom_vial":
             draw_aa_circle(screen, (24, 24, 24), self.x, draw_y, max(2, int(r * 0.48)))
             spark_l = 255 if int(self.age * 0.5) % 2 == 0 else 190
             draw_aa_circle(screen, (spark_l, spark_l, spark_l), self.x + r * 0.2, draw_y - r * 0.2, max(1.5, r * 0.25))
-        if self.homing or ws in ("spark_orb", "echo_bolt"):
+        if self.homing or ws in ("spark_orb", "echo_bolt") or ammo in ("plasma_orb", "seeker_shard"):
             draw_aa_ring(screen, m(252), self.x, draw_y, r + 2, 1)
 
 
@@ -655,6 +862,8 @@ class EnemyProjectile:
         if room is not None:
             for obs in room.obstacles:
                 if obs.alive and obs.blocks_shots and obs.rect.collidepoint(self.x, self.y):
+                    if obs.kind in ("broken_wall", "crate", "barrier"):
+                        obs.damage(1)
                     self.alive = False
                     return
 

@@ -1,8 +1,20 @@
 import math
 import random
 import pygame
-from bullet import AfterimageParticle, RingParticle, SplashParticle, Projectile
-from hero_visuals import draw_humanoid_hero, get_hero_weapon_profile
+from bullet import (
+    AfterimageParticle,
+    MuzzleFlashParticle,
+    Projectile,
+    RingParticle,
+    ShellCasingParticle,
+    SplashParticle,
+)
+from hero_visuals import (
+    draw_humanoid_hero,
+    get_hero_ammo_profile,
+    get_hero_muzzle_pos,
+    get_hero_weapon_profile,
+)
 from enemy import BlueFly
 from heroes import get_hero
 from items import (
@@ -182,6 +194,10 @@ class Player:
 
         self.shoot_cd = 0.0
         self.shoot_anim = 0.0
+        self.recoil_bloom = 0.0
+        self.pending_camera_kick = 0.0
+        self.burst_count = 0
+        self.burst_reset_timer = 0.0
         self.invuln_timer = 0.0
         self.book_shadows_timer = 0.0
         self.room_dmg_bonus = 0.0
@@ -1447,6 +1463,7 @@ class Player:
 
     def _spawn_salvo(self, sx, sy, aim_x, aim_y, shots, scale_dmg=1.0):
         wp = get_hero_weapon_profile(self.hero_id)
+        ap = get_hero_ammo_profile(self.hero_id)
         wflags = wp.get("flags", ())
         base_ang = math.atan2(aim_y, aim_x)
         count = self.multi_shot + int(wp.get("extra_count", 0))
@@ -1482,10 +1499,14 @@ class Player:
         eff_chain = self.has_chain_arc or ("chain_arc" in wflags)
         eff_speed = self.shot_speed * float(wp.get("speed_mult", 1.0))
         eff_range = self.shot_range * float(wp.get("range_mult", 1.0))
+        bloom = float(getattr(self, "recoil_bloom", 0.0))
+        is_auto = bool(ap.get("is_auto", False))
         for i in range(count):
-            a = base_ang + (i - half) * spread
-            vx = math.cos(a) * eff_speed + self.vx * 0.22
-            vy = math.sin(a) * eff_speed + self.vy * 0.22
+            jitter = random.uniform(-bloom, bloom) if bloom > 0.002 else 0.0
+            a = base_ang + (i - half) * spread + jitter
+            spd_i = eff_speed * (random.uniform(0.96, 1.04) if is_auto else 1.0)
+            vx = math.cos(a) * spd_i + self.vx * 0.22
+            vy = math.sin(a) * spd_i + self.vy * 0.22
             shots.append(
                 Projectile(
                     sx,
@@ -1520,10 +1541,13 @@ class Player:
                     wave_amp=float(wp.get("wave_amp", 0.0)),
                     wave_freq=float(wp.get("wave_freq", 0.0)),
                     accel=float(wp.get("accel", 0.0)),
+                    ammo_type=str(ap.get("ammo_type", "default")),
+                    armor_pierce=float(ap.get("armor_pierce", 0.0)),
+                    knockback_mult=float(ap.get("knockback_mult", 1.0)),
                 )
             )
 
-    def shoot(self, aim_x, aim_y, shots):
+    def shoot(self, aim_x, aim_y, shots, particles=None):
         if self.shoot_cd > 0 or (aim_x == 0 and aim_y == 0):
             return False
         was_ambush = self.invis_timer > 0.0
@@ -1531,37 +1555,90 @@ class Player:
         self.shoot_anim = 10.0
         self.attack_swing_dir = -getattr(self, "attack_swing_dir", 1.0)
         self.shots_fired += 1
-        self.scale_vel -= 0.09
         d = math.hypot(aim_x, aim_y) or 1.0
-        self.facing = (aim_x / d, aim_y / d)
-        self.face_angle = math.atan2(self.facing[1], self.facing[0])
+        ux, uy = aim_x / d, aim_y / d
+        self.facing = (ux, uy)
+        self.face_angle = math.atan2(uy, ux)
+
+        ap = get_hero_ammo_profile(self.hero_id)
+        recoil_k = float(ap.get("recoil_kick", 0.85))
+        self.scale_vel -= min(0.16, 0.065 + recoil_k * 0.032)
+        self.pending_camera_kick = max(float(getattr(self, "pending_camera_kick", 0.0)), recoil_k)
+        self.burst_count = int(getattr(self, "burst_count", 0)) + 1
+        self.burst_reset_timer = 26.0
+        if not self.noclip and self.dash_timer <= 0.0:
+            self.vx -= ux * recoil_k * 0.22
+            self.vy -= uy * recoil_k * 0.22
+
+        moving_now = (abs(self.vx) + abs(self.vy)) > 0.35
+        mx, my = get_hero_muzzle_pos(
+            self.hero_id,
+            self.x,
+            self.y,
+            ux,
+            uy,
+            scale=1.0,
+            attack_progress=0.85,
+            air_z=self.air_z,
+            walk_phase=self.walk_phase,
+            idle_phase=self.idle_phase,
+            moving=moving_now,
+            dash_active=(self.dash_timer > 0.0),
+        )
+        # Keep muzzle inside playable bounds so shots never spawn clipped inside a wall
+        mx = clamp(mx, PLAYABLE_LEFT + 5.0, PLAYABLE_RIGHT - 5.0)
+        my = clamp(my, PLAYABLE_TOP + 5.0, PLAYABLE_BOTTOM - 5.0)
+
         play_sound("shoot")
         if self.hero_id == "lilith":
             ix, iy = self.incubus_pos
-            self._spawn_salvo(ix, iy, aim_x, aim_y, shots, 1.0)
+            self._spawn_salvo(ix + ux * 10.0, iy + uy * 10.0, aim_x, aim_y, shots, 1.0)
             for _ in range(self.room_extra_familiars):
-                self._spawn_salvo(ix + 10, iy - 8, aim_x, aim_y, shots, 0.85)
+                self._spawn_salvo(ix + 10 + ux * 8.0, iy - 8 + uy * 8.0, aim_x, aim_y, shots, 0.85)
         else:
-            self._spawn_salvo(self.x, self.y - 4.0, aim_x, aim_y, shots, 1.0)
+            self._spawn_salvo(mx, my, aim_x, aim_y, shots, 1.0)
+            if particles is not None:
+                flash_sz = 11.5 if ap.get("is_auto", False) else (13.0 if recoil_k >= 1.3 else 9.0)
+                particles.append(MuzzleFlashParticle(mx, my, self.face_angle, size=flash_sz, life=4.2))
+                if ap.get("ejects_casing", False):
+                    px_e, py_e = -uy, ux
+                    ej_side = 1.0 if ux >= 0.0 else -1.0
+                    ej_spd = random.uniform(1.6, 2.7)
+                    bx = mx - ux * 8.0
+                    by = my - uy * 8.0
+                    particles.append(
+                        ShellCasingParticle(
+                            bx,
+                            by,
+                            px_e * ej_side * ej_spd - ux * random.uniform(0.3, 0.9),
+                            py_e * ej_side * ej_spd - uy * random.uniform(0.3, 0.9),
+                            lum=232 if ap.get("ammo_type") == "auto_fmj" else 208,
+                            life=random.uniform(32.0, 44.0),
+                        )
+                    )
             total_inc = self.incubus_count + self.room_extra_familiars
             if total_inc > 0:
                 ix, iy = self.incubus_pos
                 for inc_i in range(min(4, total_inc)):
-                    off_x = (inc_i % 2) * 10 - 5
-                    off_y = -(inc_i // 2) * 8
+                    off_x = (inc_i % 2) * 10 - 5 + ux * 8.0
+                    off_y = -(inc_i // 2) * 8 + uy * 8.0
                     self._spawn_salvo(ix + off_x, iy + off_y, aim_x, aim_y, shots, 0.75)
+
+        # Accumulate bloom after firing so the very first shot stays accurate
+        bloom_step = float(ap.get("bloom_per_shot", 0.012))
+        self.recoil_bloom = min(0.24, float(getattr(self, "recoil_bloom", 0.0)) + bloom_step)
+
         if was_ambush:
             self.invis_timer = min(self.invis_timer, 10.0)
 
         wisp_pts = self.get_wisp_positions()
         if wisp_pts:
-            ux, uy = aim_x / d, aim_y / d
             wisp_dmg = max(1.5, self.get_effective_damage() * 0.45)
             for wx, wy in wisp_pts[:8]:
                 shots.append(
                     Projectile(
-                        wx,
-                        wy,
+                        wx + ux * 4.0,
+                        wy + uy * 4.0,
                         ux * (self.shot_speed * 1.05),
                         uy * (self.shot_speed * 1.05),
                         damage=wisp_dmg,
@@ -1572,6 +1649,7 @@ class Player:
                         holy=self.has_holy,
                         owner_x=wx,
                         owner_y=wy,
+                        ammo_type="seeker_shard",
                     )
                 )
         return True
@@ -1593,6 +1671,13 @@ class Player:
             self.shoot_cd = max(0.0, self.shoot_cd - dt)
         if self.shoot_anim > 0:
             self.shoot_anim = max(0.0, self.shoot_anim - dt)
+        if self.recoil_bloom > 0.0:
+            recover_rate = 0.0085 if self.shoot_cd <= 0.0 else 0.0018
+            self.recoil_bloom = max(0.0, self.recoil_bloom - recover_rate * dt)
+        if self.burst_reset_timer > 0.0:
+            self.burst_reset_timer = max(0.0, self.burst_reset_timer - dt)
+            if self.burst_reset_timer <= 0.0:
+                self.burst_count = 0
         if self.invuln_timer > 0:
             self.invuln_timer = max(0.0, self.invuln_timer - dt)
         if self.book_shadows_timer > 0:
@@ -1742,17 +1827,19 @@ class Player:
             }
             particles.append(RingParticle(self.x, self.y + 6, int(slam_rad), (242, 242, 242), 20, width=2))
 
-        prev = (self.x - self.facing[0] * 5.0, self.y + 4.0)
+        prev = (self.x - self.facing[0] * 3.5, self.y - 5.0)
         new_nodes = []
         for idx, (nx, ny) in enumerate(self.cloak_nodes):
-            sway = math.sin(self.walk_phase * 0.8 + self.idle_phase * 0.7 + idx * 0.65) * 0.6
-            tx = nx + (prev[0] - nx) * clamp(0.35 * dt, 0.0, 1.0) + sway
-            ty = ny + (prev[1] + 2.8 - ny) * clamp(0.35 * dt, 0.0, 1.0)
+            sway = math.sin(self.walk_phase * 0.75 + self.idle_phase * 0.65 + idx * 0.58) * (0.45 + idx * 0.12)
+            follow = clamp((0.40 - idx * 0.025) * dt, 0.0, 1.0)
+            tx = nx + (prev[0] - nx) * follow + sway
+            ty = ny + (prev[1] + 3.4 - ny) * follow
             dx_n, dy_n = tx - prev[0], ty - prev[1]
             nd = math.hypot(dx_n, dy_n) or 1.0
-            if nd > 6.2:
-                tx = prev[0] + (dx_n / nd) * 6.2
-                ty = prev[1] + (dy_n / nd) * 6.2
+            max_seg = 5.4
+            if nd > max_seg:
+                tx = prev[0] + (dx_n / nd) * max_seg
+                ty = prev[1] + (dy_n / nd) * max_seg
             new_nodes.append((tx, ty))
             prev = (tx, ty)
         self.cloak_nodes = new_nodes

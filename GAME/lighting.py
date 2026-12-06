@@ -1,7 +1,7 @@
 import math
 import pygame
 import settings as _settings
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH, clamp
+from settings import SCREEN_HEIGHT, SCREEN_WIDTH, clamp, is_android
 
 _LOCAL_RADIAL_CACHE = {}
 _LOCAL_BLOOM_CACHE = {}
@@ -53,7 +53,7 @@ def _radial_light_surf(radius, peak_lum=235):
     if cached is not None:
         return cached
     gs = 96
-    buf = byshotray(gs * gs * 4)
+    buf = bytearray(gs * gs * 4)
     half = gs * 0.5
     inv_r = 1.0 / half
     for y in range(gs):
@@ -96,7 +96,7 @@ def _bloom_light_surf(radius, peak_lum=26):
     if cached is not None:
         return cached
     gs = 96
-    buf = byshotray(gs * gs * 4)
+    buf = bytearray(gs * gs * 4)
     half = gs * 0.5
     inv_r = 1.0 / half
     exp = math.exp
@@ -138,7 +138,7 @@ def _vignette_surf(w, h, strength):
     if cached is not None:
         return cached
     bw, bh = 160, 90
-    buf = byshotray(bw * bh * 4)
+    buf = bytearray(bw * bh * 4)
     inv_hx = 1.0 / (bw * 0.56)
     inv_hy = 1.0 / (bh * 0.58)
     for y in range(bh):

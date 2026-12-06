@@ -55,6 +55,20 @@ def _c(v: float) -> tuple[int, int, int]:
     return (k, k, k)
 
 
+def _smooth_pts(pts, ratio=0.22, closed=True):
+    n = len(pts)
+    if n < 3:
+        return pts
+    out = []
+    limit = n if closed else n - 1
+    for i in range(limit):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        out.append((x0 + (x1 - x0) * ratio, y0 + (y1 - y0) * ratio))
+        out.append((x0 + (x1 - x0) * (1.0 - ratio), y0 + (y1 - y0) * (1.0 - ratio)))
+    return out
+
+
 def _draw_arm(screen, p1, p2, w, lum):
     pygame.draw.line(screen, (10, 10, 10), (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), max(3, int(round(w + 2.4))))
     pygame.draw.line(screen, _c(lum), (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), max(2, int(round(w))))
@@ -93,22 +107,37 @@ def _draw_npc_figure(screen, x, y, s, age, prof, activated=False):
             draw_aa_ellipse(screen, ink, bx, by + 0.8 * s, 4.0 * s, 2.5 * s)
             draw_aa_ellipse(screen, _c(min(176, coat + 12)), bx, by + 0.2 * s, 2.4 * s, 1.3 * s)
 
-    # Draped lower robe / coat hem
-    hem_y = y + (16.2 * s if stance != "hover" else 18.5 * s + hover)
-    skirt = [
-        (cx - sw * 0.85, sh_y + 4 * s),
-        (cx + sw * 0.85, sh_y + 4 * s),
-        (cx + sw * 1.24 + sway * 0.5, hem_y),
-        (cx, hem_y + (2.0 * s if stance == "hover" else 0.8 * s)),
-        (cx - sw * 1.24 - sway * 0.5, hem_y),
+    # Full flowing draped cloak / lower robe hem with soft folds
+    hem_y = y + (16.8 * s if stance != "hover" else 19.2 * s + hover)
+    skirt_raw = [
+        (cx - sw * 1.02, sh_y + 2.2 * s),
+        (cx + sw * 1.02, sh_y + 2.2 * s),
+        (cx + sw * 1.32 + sway * 0.55, hem_y - 2.2 * s),
+        (cx + sw * 0.84 + sway * 0.45, hem_y + 0.9 * s),
+        (cx, hem_y + (2.6 * s if stance == "hover" else 1.4 * s)),
+        (cx - sw * 0.84 - sway * 0.45, hem_y + 0.9 * s),
+        (cx - sw * 1.32 - sway * 0.55, hem_y - 2.2 * s),
     ]
-    draw_aa_poly(screen, ink, skirt)
-    draw_aa_poly(screen, _c(max(18, coat - 16)), [
-        (cx - sw * 0.72, sh_y + 5 * s),
-        (cx + sw * 0.72, sh_y + 5 * s),
-        (cx + sw * 1.06 + sway * 0.4, hem_y - 1.5 * s),
-        (cx - sw * 1.06 - sway * 0.4, hem_y - 1.5 * s),
-    ])
+    skirt_s = _smooth_pts(skirt_raw, 0.24, closed=True)
+    draw_aa_poly(screen, ink, skirt_s)
+    inner_skirt = _smooth_pts([
+        (cx - sw * 0.88, sh_y + 3.4 * s),
+        (cx + sw * 0.88, sh_y + 3.4 * s),
+        (cx + sw * 1.14 + sway * 0.45, hem_y - 2.8 * s),
+        (cx + sw * 0.62 + sway * 0.35, hem_y - 0.6 * s),
+        (cx, hem_y + (0.8 * s if stance == "hover" else -0.2 * s)),
+        (cx - sw * 0.62 - sway * 0.35, hem_y - 0.6 * s),
+        (cx - sw * 1.14 - sway * 0.45, hem_y - 2.8 * s),
+    ], 0.24, closed=True)
+    draw_aa_poly(screen, _c(max(18, coat - 16)), inner_skirt)
+    for fside in (-0.52, 0.52):
+        fold_pts = [
+            (cx + sw * fside * 0.62, sh_y + 6.0 * s),
+            (cx + sw * fside * 0.88 + sway * 0.22, (sh_y + hem_y) * 0.54),
+            (cx + sw * fside * 1.04 + sway * 0.36, hem_y - 2.0 * s),
+        ]
+        pygame.draw.aalines(screen, _c(min(220, coat + 16)), False, fold_pts)
+    pygame.draw.aalines(screen, ink, True, skirt_s)
 
     # Torso jacket / vestment
     torso = [

@@ -246,6 +246,7 @@ class LanHost:
         self._send_ev = threading.Event()
         self._snapshot_seq = 0
         self._last_client_rx = 0.0
+        self._chat_inbox = deque(maxlen=40)
 
         self.running = False
         self.port = DEFAULT_TCP_PORT
@@ -482,6 +483,12 @@ class LanHost:
                                 self._p2_inv_slots.append(int(msg["inv_slot"]))
                             if "inv_page" in msg and isinstance(msg.get("inv_page"), int):
                                 self._p2_inv_pages.append(int(msg["inv_page"]))
+                    elif mtype == "chat":
+                        raw_txt = "".join(ch for ch in str(msg.get("text", "")) if ch.isprintable())[:140].strip()
+                        if raw_txt:
+                            with self._lock:
+                                snd = str(msg.get("sender") or self.client_name or "P2")[:24]
+                                self._chat_inbox.append({"sender": snd, "text": raw_txt, "ts": time.time()})
                     elif mtype == "input":
                         with self._lock:
                             self._p2_input["mx"] = max(-1.0, min(1.0, float(msg.get("mx", 0.0))))
@@ -533,6 +540,22 @@ class LanHost:
         payload = dict(snapshot)
         payload["seq"] = seq
         self._queue_packet(payload, is_snapshot=True)
+
+    def send_chat(self, text, sender=None):
+        clean = "".join(ch for ch in str(text or "") if ch.isprintable())[:140].strip()
+        if not clean:
+            return False
+        snd = str(sender or self.host_name or "Host")[:24]
+        self._queue_packet({"type": "chat", "sender": snd, "text": clean, "ts": time.time()}, is_snapshot=False)
+        return True
+
+    def consume_chat_messages(self):
+        with self._lock:
+            if not self._chat_inbox:
+                return []
+            out = list(self._chat_inbox)
+            self._chat_inbox.clear()
+            return out
 
     def _send_loop(self):
         while not self._stop_ev.is_set():
@@ -614,6 +637,7 @@ class LanClient:
         self._send_ev = threading.Event()
         self._last_host_rx = 0.0
         self._last_ping_sent = 0.0
+        self._chat_inbox = deque(maxlen=40)
 
         self.connected = False
         self.host_addr = ""
@@ -696,6 +720,22 @@ class LanClient:
 
     def send_hero(self, hero_id):
         self._queue_packet({"type": "hero", "hero_id": str(hero_id)}, reliable=True)
+
+    def send_chat(self, text, sender=None):
+        clean = "".join(ch for ch in str(text or "") if ch.isprintable())[:140].strip()
+        if not clean:
+            return False
+        snd = str(sender or "P2")[:24]
+        self._queue_packet({"type": "chat", "sender": snd, "text": clean, "ts": time.time()}, reliable=True)
+        return True
+
+    def consume_chat_messages(self):
+        with self._lock:
+            if not self._chat_inbox:
+                return []
+            out = list(self._chat_inbox)
+            self._chat_inbox.clear()
+            return out
 
     def send_action(self, action_name, **extra):
         payload = {"type": "action"}
@@ -840,6 +880,12 @@ class LanClient:
                                 self.game_mode = str(msg.get("mode", self.game_mode))
                             if "in_run" in msg:
                                 self.host_in_run = bool(msg.get("in_run", self.host_in_run))
+                    elif mtype == "chat":
+                        raw_txt = "".join(ch for ch in str(msg.get("text", "")) if ch.isprintable())[:140].strip()
+                        if raw_txt:
+                            with self._lock:
+                                snd = str(msg.get("sender") or self.host_name or "Host")[:24]
+                                self._chat_inbox.append({"sender": snd, "text": raw_txt, "ts": time.time()})
                     elif mtype == "state":
                         rx_now = time.monotonic()
                         with self._lock:

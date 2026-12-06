@@ -913,6 +913,253 @@ def _draw_face(screen, face, hx, hy, hr, fx, fy, s, body_lum, dash_active=False)
             pygame.draw.line(screen, bc, (int(hx + sep - 1.8 * s + ex), int(ey - 2.0 * s)), (int(hx + sep + 2.2 * s + ex), int(ey - 2.8 * s)), 1)
 
 
+WEAPON_BARREL_LENGTHS = {
+    "crossbow": 14.5,
+    "censer": 13.0,
+    "dagger": 12.5,
+    "stiletto": 14.0,
+    "rapier": 19.0,
+    "claymore": 18.0,
+    "katana": 17.5,
+    "scythe": 18.5,
+    "spear": 22.0,
+    "glaive": 20.0,
+    "pike": 20.0,
+    "halberd": 20.5,
+    "warhammer": 16.0,
+    "trident": 19.5,
+    "prism_rod": 16.0,
+    "staff": 16.0,
+    "cannon": 17.0,
+    "blunderbuss": 16.0,
+    "revolver": 14.0,
+    "rifle": 18.5,
+    "carbine": 17.5,
+    "pistol": 13.5,
+    "mortar_flask": 12.0,
+    "echo_orb": 12.0,
+    "soul_lantern": 12.5,
+}
+
+_STYLE_TO_AMMO = {
+    "bolt":            dict(ammo_type="pierce_bolt",    is_auto=True,  recoil_kick=1.15, bloom_per_shot=0.042, ejects_casing=True,  armor_pierce=0.25, knockback_mult=1.05),
+    "lance":           dict(ammo_type="pierce_bolt",    is_auto=False, recoil_kick=1.40, bloom_per_shot=0.030, ejects_casing=False, armor_pierce=0.35, knockback_mult=1.25),
+    "stiletto":        dict(ammo_type="auto_fmj",       is_auto=True,  recoil_kick=0.95, bloom_per_shot=0.048, ejects_casing=True,  armor_pierce=0.20, knockback_mult=0.88),
+    "chrono_needle":   dict(ammo_type="auto_fmj",       is_auto=True,  recoil_kick=0.85, bloom_per_shot=0.045, ejects_casing=True,  armor_pierce=0.30, knockback_mult=0.85),
+    "rapier":          dict(ammo_type="pierce_bolt",    is_auto=False, recoil_kick=1.10, bloom_per_shot=0.025, ejects_casing=False, armor_pierce=0.40, knockback_mult=1.00),
+    "radiant_spear":   dict(ammo_type="pierce_bolt",    is_auto=False, recoil_kick=1.35, bloom_per_shot=0.024, ejects_casing=False, armor_pierce=0.35, knockback_mult=1.18),
+    "dagger":          dict(ammo_type="scatter_pellet", is_auto=True,  recoil_kick=0.90, bloom_per_shot=0.040, ejects_casing=False, armor_pierce=0.15, knockback_mult=0.90),
+    "crescent_blade":  dict(ammo_type="blade_wave",     is_auto=False, recoil_kick=1.60, bloom_per_shot=0.020, ejects_casing=False, armor_pierce=0.28, knockback_mult=1.45),
+    "katana_arc":      dict(ammo_type="blade_wave",     is_auto=True,  recoil_kick=1.05, bloom_per_shot=0.032, ejects_casing=False, armor_pierce=0.30, knockback_mult=1.12),
+    "scythe":          dict(ammo_type="blade_wave",     is_auto=False, recoil_kick=1.55, bloom_per_shot=0.022, ejects_casing=False, armor_pierce=0.25, knockback_mult=1.35),
+    "pulse_wave":      dict(ammo_type="plasma_orb",     is_auto=False, recoil_kick=1.20, bloom_per_shot=0.026, ejects_casing=False, armor_pierce=0.10, knockback_mult=1.30),
+    "shock_wave":      dict(ammo_type="heavy_slug",     is_auto=False, recoil_kick=2.10, bloom_per_shot=0.055, ejects_casing=True,  armor_pierce=0.22, knockback_mult=1.75),
+    "soul_pulse":      dict(ammo_type="plasma_orb",     is_auto=False, recoil_kick=1.00, bloom_per_shot=0.024, ejects_casing=False, armor_pierce=0.20, knockback_mult=1.10),
+    "prism_ray":       dict(ammo_type="arc_cell",       is_auto=True,  recoil_kick=0.92, bloom_per_shot=0.036, ejects_casing=False, armor_pierce=0.28, knockback_mult=0.95),
+    "coin_shot":       dict(ammo_type="coin_disc",      is_auto=True,  recoil_kick=1.30, bloom_per_shot=0.058, ejects_casing=True,  armor_pierce=0.18, knockback_mult=1.15),
+    "venom_flask":     dict(ammo_type="venom_vial",     is_auto=False, recoil_kick=1.25, bloom_per_shot=0.035, ejects_casing=False, armor_pierce=0.15, knockback_mult=1.05),
+    "spark_orb":       dict(ammo_type="arc_cell",       is_auto=True,  recoil_kick=1.00, bloom_per_shot=0.044, ejects_casing=False, armor_pierce=0.22, knockback_mult=0.95),
+    "echo_bolt":       dict(ammo_type="seeker_shard",   is_auto=True,  recoil_kick=0.95, bloom_per_shot=0.038, ejects_casing=True,  armor_pierce=0.20, knockback_mult=1.00),
+    "bone_cleaver":    dict(ammo_type="heavy_slug",     is_auto=False, recoil_kick=1.75, bloom_per_shot=0.030, ejects_casing=False, armor_pierce=0.30, knockback_mult=1.50),
+    "arc_trident":     dict(ammo_type="arc_cell",       is_auto=False, recoil_kick=1.45, bloom_per_shot=0.028, ejects_casing=False, armor_pierce=0.26, knockback_mult=1.25),
+    "brimstone_lance": dict(ammo_type="heavy_slug",     is_auto=False, recoil_kick=1.95, bloom_per_shot=0.025, ejects_casing=False, armor_pierce=0.45, knockback_mult=1.45),
+    "void_vortex":     dict(ammo_type="plasma_orb",     is_auto=False, recoil_kick=1.20, bloom_per_shot=0.022, ejects_casing=False, armor_pierce=0.25, knockback_mult=0.90),
+}
+
+
+def get_hero_ammo_profile(hero_id: str) -> dict:
+    """Return realistic ammo class, recoil, bloom, casing ejection, and armor-pierce parameters."""
+    wp = get_hero_weapon_profile(hero_id)
+    style = str(wp.get("style", "default"))
+    base = _STYLE_TO_AMMO.get(style)
+    if base is not None:
+        return dict(base)
+    return dict(ammo_type="auto_fmj", is_auto=True, recoil_kick=1.05, bloom_per_shot=0.042, ejects_casing=True, armor_pierce=0.15, knockback_mult=1.0)
+
+
+def _smooth_contour(pts, ratio: float = 0.22, closed: bool = True, iterations: int = 1):
+    """Apply gentle Chaikin corner-cutting to remove jagged polygon edges while preserving silhouette."""
+    cur = list(pts)
+    if len(cur) < 3:
+        return cur
+    r = max(0.05, min(0.35, float(ratio)))
+    for _ in range(max(1, int(iterations))):
+        nxt = []
+        n = len(cur)
+        limit = n if closed else n - 1
+        if not closed:
+            nxt.append(cur[0])
+        for i in range(limit):
+            p0 = cur[i]
+            p1 = cur[(i + 1) % n]
+            qx = p0[0] + (p1[0] - p0[0]) * r
+            qy = p0[1] + (p1[1] - p0[1]) * r
+            rx = p0[0] + (p1[0] - p0[0]) * (1.0 - r)
+            ry = p0[1] + (p1[1] - p0[1]) * (1.0 - r)
+            nxt.append((qx, qy))
+            nxt.append((rx, ry))
+        if not closed:
+            nxt.append(cur[-1])
+        cur = nxt
+    return cur
+
+
+def _draw_smooth_cloak(screen, cx, sh_y, hip_y, sw, s, cloak_lum, acc_lum, cape, fx, fy, flutter, dash_active, cloak_nodes, hover, air_z):
+    """Render a full, volumetric, softly curved cloak anchored cleanly at the hero's shoulders."""
+    ink = (10, 10, 10)
+    outer_col = _c(max(18, cloak_lum - 16))
+    inner_col = _c(max(12, cloak_lum - 34))
+    fold_col = _c(min(242, cloak_lum + 18))
+
+    # Dynamic wind/velocity drift from physics nodes when moving or dashing
+    drift_x = -fx * (10.5 * s if dash_active else 3.2 * s)
+    drift_y = -fy * (4.0 * s if dash_active else 1.2 * s)
+    if cloak_nodes and len(cloak_nodes) >= 3:
+        tail_x, tail_y = cloak_nodes[-1]
+        dx_n = max(-22.0 * s, min(22.0 * s, (tail_x - cx) * 0.72))
+        dy_n = max(-8.0 * s, min(14.0 * s, (tail_y - (hip_y + 6.0 * s)) * 0.35))
+        drift_x = drift_x * 0.35 + dx_n * 0.65
+        drift_y = drift_y * 0.35 + dy_n * 0.65
+
+    if cape == "mantle":
+        hem_y = hip_y + 7.5 * s + max(0.0, drift_y * 0.4)
+        top_w = sw * 1.14
+        bot_w = sw * 1.38
+        raw_outer = [
+            (cx - top_w, sh_y - 0.6 * s),
+            (cx, sh_y - 2.2 * s),
+            (cx + top_w, sh_y - 0.6 * s),
+            (cx + bot_w + drift_x * 0.65 + flutter * 0.45, hem_y - 0.8 * s),
+            (cx + bot_w * 0.48 + drift_x * 0.72, hem_y + 2.4 * s),
+            (cx + drift_x * 0.75, hem_y + 0.6 * s),
+            (cx - bot_w * 0.48 + drift_x * 0.72, hem_y + 2.4 * s),
+            (cx - bot_w + drift_x * 0.65 - flutter * 0.45, hem_y - 0.8 * s),
+        ]
+    elif cape == "spectral":
+        hem_y = hip_y + 18.5 * s + max(-2.0 * s, drift_y * 0.65)
+        top_w = sw * 1.08
+        bot_w = sw * 1.24
+        raw_outer = [
+            (cx - top_w, sh_y + 1.0 * s),
+            (cx + top_w, sh_y + 1.0 * s),
+            (cx + bot_w + drift_x * 0.55, hip_y + 8.0 * s),
+            (cx + sw * 0.62 + drift_x * 0.95 + flutter * 0.8, hem_y - 2.0 * s),
+            (cx + drift_x * 1.05 + flutter * 0.5, hem_y + 3.2 * s),
+            (cx - sw * 0.62 + drift_x * 0.95 - flutter * 0.6, hem_y - 2.5 * s),
+            (cx - bot_w + drift_x * 0.55, hip_y + 8.0 * s),
+        ]
+        outer_col = (196, 196, 196)
+        inner_col = (156, 156, 156)
+        fold_col = (242, 242, 242)
+    else:
+        # Full & tattered hero cloaks: lush, continuous drape past knees with scalloped hem
+        is_tat = cape == "tattered"
+        hem_y = hip_y + (15.5 * s if not is_tat else 16.5 * s) + max(-2.0 * s, drift_y * 0.55)
+        top_w = sw * 1.12
+        mid_w = sw * 1.32
+        bot_w = sw * (1.56 if not is_tat else 1.48)
+        mid_y = (sh_y + hem_y) * 0.52
+        notch = -2.2 * s if is_tat else 2.2 * s
+        raw_outer = [
+            (cx - top_w, sh_y - 0.5 * s),
+            (cx, sh_y - 2.0 * s),
+            (cx + top_w, sh_y - 0.5 * s),
+            (cx + mid_w + drift_x * 0.45 + flutter * 0.25, mid_y),
+            (cx + bot_w + drift_x * 0.95 + flutter * 0.65, hem_y - 1.2 * s),
+            (cx + bot_w * 0.52 + drift_x * 0.98 + flutter * 0.25, hem_y + 3.0 * s),
+            (cx + drift_x * 1.00, hem_y + notch),
+            (cx - bot_w * 0.52 + drift_x * 0.98 - flutter * 0.25, hem_y + 3.0 * s),
+            (cx - bot_w + drift_x * 0.95 - flutter * 0.65, hem_y - 1.2 * s),
+            (cx - mid_w + drift_x * 0.45 - flutter * 0.25, mid_y),
+        ]
+
+    smooth_out = _smooth_contour(raw_outer, ratio=0.22, closed=True, iterations=1)
+    # Soft outer ink rim
+    draw_aa_poly(screen, ink, smooth_out)
+
+    # Inset main cloak fabric toward centroid for crisp, uniform contour thickness
+    mx = sum(p[0] for p in raw_outer) / len(raw_outer)
+    my = sum(p[1] for p in raw_outer) / len(raw_outer)
+    inset_f = 0.87
+    raw_in = [(mx + (px - mx) * inset_f, my + (py - my) * inset_f) for px, py in raw_outer]
+    smooth_in = _smooth_contour(raw_in, ratio=0.22, closed=True, iterations=1)
+    draw_aa_poly(screen, outer_col, smooth_in)
+
+    # Shaded inner lining near bottom hem for volumetric depth
+    lining = [
+        (cx - sw * 0.72 + drift_x * 0.45, hip_y + 2.0 * s),
+        (cx + sw * 0.72 + drift_x * 0.45, hip_y + 2.0 * s),
+        (cx + sw * 0.96 + drift_x * 0.88, hem_y - 1.4 * s),
+        (cx + drift_x * 0.92, hem_y + 0.8 * s),
+        (cx - sw * 0.96 + drift_x * 0.88, hem_y - 1.4 * s),
+    ]
+    draw_aa_poly(screen, inner_col, _smooth_contour(lining, ratio=0.22, closed=True, iterations=1))
+
+    # Subtle vertical drapery fold highlights (no harsh cross-lines!)
+    for side in (-0.52, 0.52):
+        f_top = (cx + sw * side * 0.95, sh_y + 3.5 * s)
+        f_mid = (cx + sw * side * 1.18 + drift_x * 0.45, (sh_y + hem_y) * 0.54)
+        f_bot = (cx + sw * side * 1.32 + drift_x * 0.84 + flutter * 0.25 * (1 if side > 0 else -1), hem_y - 2.2 * s)
+        fold_pts = _smooth_contour([f_top, f_mid, f_bot], ratio=0.25, closed=False, iterations=1)
+        if len(fold_pts) >= 2:
+            pygame.draw.aalines(screen, fold_col, False, fold_pts)
+
+    # Smooth anti-aliased outer outline
+    if len(smooth_out) >= 3:
+        pygame.draw.aalines(screen, ink, True, smooth_out)
+
+
+def get_hero_muzzle_pos(
+    hero_id: str,
+    x: float,
+    y: float,
+    fx: float,
+    fy: float,
+    *,
+    scale: float = 1.0,
+    attack_progress: float = 0.0,
+    air_z: float = 0.0,
+    walk_phase: float = 0.0,
+    idle_phase: float = 0.0,
+    moving: bool = False,
+    dash_active: bool = False,
+) -> tuple[float, float]:
+    """Return exact world (mx, my) coordinates of the hero's weapon muzzle / strike tip."""
+    cfg = HERO_SILHOUETTES.get(hero_id, HERO_SILHOUETTES["isaac"])
+    s = float(scale)
+    d = math.hypot(fx, fy)
+    if d > 1e-5:
+        ux, uy = fx / d, fy / d
+    else:
+        ux, uy = 0.0, 1.0
+    atk_p = max(0.0, min(1.0, float(attack_progress)))
+    stride = math.sin(walk_phase * 2.2) if moving else 0.0
+    bob = abs(math.cos(walk_phase * 2.2)) * 2.0 * s if moving else 0.0
+    lean_x = ux * (4.2 * s if dash_active else (1.8 * s if moving else 0.0))
+    recoil = atk_p * 1.6 * s
+    hip_y = y + 5.0 * s - bob - air_z
+    th = cfg["th"] * s
+    sh_y = hip_y - th
+    sw = cfg["sw"] * s
+    cx = x + lean_x - ux * recoil * 0.45
+
+    arm_swing = stride * 3.8 * s if moving else math.sin(idle_phase * 1.4) * 0.9 * s
+    if dash_active:
+        arm_swing = -3.2 * s
+    r_sh = (cx + sw * (0.95 if ux >= -0.25 else -0.45), sh_y + 2.2 * s)
+    aim_reach = 5.5 * s if atk_p > 0.01 else 2.6 * s
+    r_elb = (r_sh[0] + 1.8 * s + ux * aim_reach * 0.42, r_sh[1] + 4.8 * s + arm_swing * 0.25 + uy * aim_reach * 0.32)
+    r_hand = (r_elb[0] + ux * aim_reach * 0.95, r_elb[1] + 4.0 * s + arm_swing * 0.25 + uy * aim_reach * 0.82)
+
+    wpn = cfg.get("wpn", "crossbow")
+    barrel_len = WEAPON_BARREL_LENGTHS.get(wpn, 15.0) * s
+    melee_arc = wpn in ("claymore", "scythe", "katana", "halberd", "warhammer", "glaive", "dagger")
+    thrust = (math.sin(atk_p * math.pi) * (3.0 if melee_arc else 5.5)) * s
+    mx = r_hand[0] + ux * (barrel_len + thrust)
+    my = r_hand[1] + uy * (barrel_len + thrust)
+    return (mx, my)
+
+
 def draw_humanoid_hero(
     screen,
     hero_id: str,
@@ -983,57 +1230,72 @@ def draw_humanoid_hero(
                 max(1, int(round(1.6 * s))),
             )
 
-    # 1. Dynamic trailing cloak ribbon (if physics nodes provided)
-    if cloak_nodes and len(cloak_nodes) >= 2:
-        left_pts, right_pts = [], []
-        for idx, (nx, ny) in enumerate(cloak_nodes):
-            hw = max(2.2, (sw * 0.82 - idx * 1.2 * s))
-            left_pts.append((nx - hw, ny + hover + 2 * s - air_z))
-            right_pts.append((nx + hw, ny + hover + 2 * s - air_z))
-        ribbon = left_pts + list(reversed(right_pts))
-        if len(ribbon) >= 4:
-            draw_aa_poly(screen, ink, ribbon)
-            c_in = _c(max(20, cloak_lum - 20))
-            in_l = [(px + 1.8 * s, py) for px, py in left_pts[:-1]]
-            in_r = [(px - 1.8 * s, py) for px, py in right_pts[:-1]]
-            if len(in_l) >= 2:
-                draw_aa_poly(screen, c_in, in_l + list(reversed(in_r)))
-
-    # 2. Back cape / wings
+    # 1. Back wings or full, volumetric, smoothly curved flowing cloak (Z-order: behind legs/torso)
     cape = cfg["cape"]
     flutter = math.sin(idle_phase * 1.9 + walk_phase * 1.4) * 2.2 * s
-    if cape in ("wings_dark", "wings_light") or has_flight and hero_id not in ("lost",):
+    aiming_up = fy < -0.28
+
+    if cape in ("wings_dark", "wings_light") or (has_flight and hero_id not in ("lost",)):
         flap = math.sin(walk_phase * 1.8 + idle_phase * 1.6) * 3.4 * s
         w_fill = (240, 240, 240) if (cape == "wings_light" or hero_id == "seraph") else (48, 48, 48)
         for side in (-1, 1):
-            w_out = [(cx, sh_y + 3 * s), (cx + side * 26 * s, sh_y - 10 * s - flap), (cx + side * 21 * s, hip_y + 5 * s), (cx + side * 9 * s, hip_y + 1 * s)]
-            w_in = [(cx, sh_y + 4 * s), (cx + side * 21.5 * s, sh_y - 7.5 * s - flap), (cx + side * 17.5 * s, hip_y + 2.5 * s), (cx + side * 8 * s, hip_y)]
+            w_out = _smooth_contour([
+                (cx, sh_y + 3 * s),
+                (cx + side * 26 * s, sh_y - 10 * s - flap),
+                (cx + side * 23 * s, hip_y + 1 * s),
+                (cx + side * 16 * s, hip_y + 6 * s),
+                (cx + side * 8 * s, hip_y + 1 * s),
+            ], ratio=0.20, closed=True)
+            w_in = _smooth_contour([
+                (cx, sh_y + 4 * s),
+                (cx + side * 21.5 * s, sh_y - 7.5 * s - flap),
+                (cx + side * 18.8 * s, hip_y + 0.5 * s),
+                (cx + side * 13.5 * s, hip_y + 3.5 * s),
+                (cx + side * 7.5 * s, hip_y),
+            ], ratio=0.20, closed=True)
             draw_aa_poly(screen, ink, w_out)
             draw_aa_poly(screen, w_fill, w_in)
-    elif cape in ("full", "tattered", "mantle"):
-        hem_y = hip_y + (13.0 * s if cape != "mantle" else 4.5 * s)
-        hw_b = sw * (1.26 if cape == "full" else 1.18)
-        poly = [
-            (cx - sw * 0.92, sh_y + 1 * s),
-            (cx + sw * 0.92, sh_y + 1 * s),
-            (cx + hw_b + flutter * 0.4, hem_y),
-            (cx, hem_y + (2.5 * s if cape == "full" else -2.0 * s)),
-            (cx - hw_b - flutter * 0.4, hem_y),
-        ]
-        draw_aa_poly(screen, ink, poly)
-        draw_aa_poly(screen, _c(max(18, cloak_lum - 18)), [
-            (cx - sw * 0.78, sh_y + 2 * s),
-            (cx + sw * 0.78, sh_y + 2 * s),
-            (cx + hw_b * 0.86 + flutter * 0.3, hem_y - 1.5 * s),
-            (cx - hw_b * 0.86 - flutter * 0.3, hem_y - 1.5 * s),
-        ])
-    elif cape == "spectral":
-        tail = [(cx - sw * 0.9, sh_y + 4 * s), (cx + sw * 0.9, sh_y + 4 * s), (cx + sw * 0.4 + flutter, hip_y + 15 * s), (cx, hip_y + 19 * s), (cx - sw * 0.4 + flutter, hip_y + 14 * s)]
-        draw_aa_poly(screen, ink, tail)
-        draw_aa_poly(screen, (206, 206, 206), [(cx - sw * 0.72, sh_y + 5 * s), (cx + sw * 0.72, sh_y + 5 * s), (cx + flutter * 0.8, hip_y + 16.5 * s)])
+            pygame.draw.aalines(screen, ink, True, w_out)
+    elif cape in ("full", "tattered", "mantle", "spectral"):
+        _draw_smooth_cloak(
+            screen, cx, sh_y, hip_y, sw, s, cloak_lum, acc_lum,
+            cape, fx, fy, flutter, dash_active, cloak_nodes, hover, air_z,
+        )
+    elif cloak_nodes and len(cloak_nodes) >= 3:
+        _draw_smooth_cloak(
+            screen, cx, sh_y, hip_y, sw, s, cloak_lum, acc_lum,
+            "mantle", fx, fy, flutter, dash_active, cloak_nodes, hover, air_z,
+        )
+
+    # Pre-compute articulated arm & weapon anchors so back/front Z-order passes match get_hero_muzzle_pos
+    arm_swing = stride * 3.8 * s if moving else math.sin(idle_phase * 1.4) * 0.9 * s
+    if dash_active:
+        arm_swing = -3.2 * s
+    elif hurt_active:
+        arm_swing = -2.2 * s
+    l_sh = (cx - sw * 0.96, sh_y + 2.2 * s)
+    r_sh = (cx + sw * (0.95 if fx >= -0.25 else -0.45), sh_y + 2.2 * s)
+    l_elb = (l_sh[0] - 2.4 * s, l_sh[1] + 5.6 * s - arm_swing * 0.35)
+    l_hand = (l_elb[0] + (1.0 * s if not hurt_active else 2.8 * s), l_elb[1] + 5.2 * s - arm_swing * 0.5)
+    aim_reach = 5.5 * s if atk_p > 0.01 else 2.6 * s
+    r_elb = (r_sh[0] + 1.8 * s + fx * aim_reach * 0.42, r_sh[1] + 4.8 * s + arm_swing * 0.25 + fy * aim_reach * 0.32)
+    r_hand = (r_elb[0] + fx * aim_reach * 0.95, r_elb[1] + 4.0 * s + arm_swing * 0.25 + fy * aim_reach * 0.82)
+
+    arch = cfg["arch"]
+    sleeve_lum = max(24, cloak_lum - 8) if arch != "skeleton" else 224
+    aw = 3.1 * s if arch != "skeleton" else 2.0 * s
+    glove_lum = body_lum if arch != "plate" else 198
+
+    # When aiming upward, draw weapon arm & weapon cleanly BEHIND torso/head so lines never cross face
+    if aiming_up:
+        if show_weapon:
+            _draw_weapon(screen, cfg["wpn"], r_hand[0], r_hand[1], fx, fy, s, acc_lum, atk_p, swing_dir=swing_dir, phase=idle_phase)
+        _draw_limb_seg(screen, r_sh, r_elb, aw, sleeve_lum, 10)
+        _draw_limb_seg(screen, r_elb, r_hand, aw * 0.88, sleeve_lum, 10)
+        draw_aa_circle(screen, ink, r_hand[0], r_hand[1], 3.0 * s)
+        draw_aa_circle(screen, _c(glove_lum), r_hand[0], r_hand[1], 1.9 * s)
 
     # 3. Articulated legs + boots (or draped robe hem)
-    arch = cfg["arch"]
     if not has_flight and arch != "shroud":
         leg_sep = max(3.6 * s, ww * 0.46)
         l_foot = (cx - leg_sep - stride * 2.2 * s, hip_y + 12.2 * s + stride * 3.6 * s)
@@ -1165,36 +1427,11 @@ def draw_humanoid_hero(
     elif collar == "ruff":
         draw_aa_ellipse(screen, (240, 240, 240), cx, sh_y - 0.8 * s, sw * 0.66, 2.8 * s)
 
-    # 8. Articulated two-segment arms + hands + off-hand + main-hand weapon
-    arm_swing = stride * 4.5 * s if moving else math.sin(idle_phase * 1.4) * 1.1 * s
-    if dash_active:
-        arm_swing = -4.0 * s
-    elif hurt_active:
-        arm_swing = -2.5 * s
-
-    l_sh = (cx - sw, sh_y + 2.2 * s)
-    r_sh = (cx + sw, sh_y + 2.2 * s)
-    # Off-hand (left)
-    l_elb = (l_sh[0] - 2.6 * s, l_sh[1] + 5.8 * s - arm_swing * 0.4)
-    l_hand = (l_elb[0] + (1.2 * s if not hurt_active else 3.2 * s), l_elb[1] + 5.6 * s - arm_swing * 0.6)
-    # Main weapon hand (right — rotates/extends slightly toward aim direction)
-    aim_reach = 5.5 * s if atk_p > 0.01 else 2.2 * s
-    r_elb = (r_sh[0] + 2.2 * s + fx * aim_reach * 0.35, r_sh[1] + 5.4 * s + arm_swing * 0.35 + fy * aim_reach * 0.25)
-    r_hand = (r_elb[0] + fx * aim_reach * 0.9, r_elb[1] + 5.0 * s + arm_swing * 0.4 + fy * aim_reach * 0.75)
-
-    sleeve_lum = max(24, cloak_lum - 8) if arch != "skeleton" else 224
-    aw = 3.1 * s if arch != "skeleton" else 2.0 * s
+    # 8. Off-hand arm & item (cleanly behind head/weapon, anchored at left shoulder)
     _draw_limb_seg(screen, l_sh, l_elb, aw, sleeve_lum, 10)
     _draw_limb_seg(screen, l_elb, l_hand, aw * 0.88, sleeve_lum, 10)
-    _draw_limb_seg(screen, r_sh, r_elb, aw, sleeve_lum, 10)
-    _draw_limb_seg(screen, r_elb, r_hand, aw * 0.88, sleeve_lum, 10)
-
-    # Hands / gauntlets
-    glove_lum = body_lum if arch != "plate" else 198
-    for hp in (l_hand, r_hand):
-        draw_aa_circle(screen, ink, hp[0], hp[1], 3.1 * s)
-        draw_aa_circle(screen, _c(glove_lum), hp[0], hp[1], 2.0 * s)
-
+    draw_aa_circle(screen, ink, l_hand[0], l_hand[1], 3.0 * s)
+    draw_aa_circle(screen, _c(glove_lum), l_hand[0], l_hand[1], 1.9 * s)
     _draw_offhand(screen, cfg["off"], l_hand[0], l_hand[1], s, acc_lum, idle_phase)
 
     # 9. Head (proportioned humanoid disc) + face/mask + headgear
@@ -1205,6 +1442,21 @@ def draw_humanoid_hero(
     _draw_headgear(screen, cfg["head"], head_cx, head_cy, hr, s, cloak_lum, acc_lum, idle_phase)
     _draw_face(screen, cfg["face"], head_cx, head_cy, hr, fx, fy, s, body_lum, dash_active=dash_active)
 
-    # 10. Signature handheld weapon (drawn over foreground for crisp readability)
-    if show_weapon:
-        _draw_weapon(screen, cfg["wpn"], r_hand[0], r_hand[1], fx, fy, s, acc_lum, atk_p, swing_dir=swing_dir, phase=idle_phase)
+    # 10. Foreground weapon arm + signature handheld weapon (when not aiming behind head)
+    if not aiming_up:
+        _draw_limb_seg(screen, r_sh, r_elb, aw, sleeve_lum, 10)
+        _draw_limb_seg(screen, r_elb, r_hand, aw * 0.88, sleeve_lum, 10)
+        draw_aa_circle(screen, ink, r_hand[0], r_hand[1], 3.0 * s)
+        draw_aa_circle(screen, _c(glove_lum), r_hand[0], r_hand[1], 1.9 * s)
+        if show_weapon:
+            _draw_weapon(screen, cfg["wpn"], r_hand[0], r_hand[1], fx, fy, s, acc_lum, atk_p, swing_dir=swing_dir, phase=idle_phase)
+
+    # Subtle muzzle-tip bloom strictly on the active barrel tip during shot discharge
+    if show_weapon and atk_p > 0.58:
+        b_len = WEAPON_BARREL_LENGTHS.get(cfg.get("wpn", "crossbow"), 15.0) * s
+        d_f = math.hypot(fx, fy) or 1.0
+        mux = r_hand[0] + (fx / d_f) * (b_len + 2.5 * s)
+        muy = r_hand[1] + (fy / d_f) * (b_len + 2.5 * s)
+        mf_r = max(4, int(round((4.0 + 5.5 * (atk_p - 0.55)) * s)))
+        mf_g = get_glow_surf(mf_r * 2, 255, int(135 * atk_p))
+        screen.blit(mf_g, (int(mux - mf_g.get_width() * 0.5), int(muy - mf_g.get_height() * 0.5)))

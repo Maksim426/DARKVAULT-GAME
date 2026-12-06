@@ -377,6 +377,201 @@ LAYOUT_TEMPLATES = {
         (402, 360, "pit"),
         (878, 360, "pit"),
     ],
+    "twin_bridges": [
+        (460, 210, "pit"),
+        (460, 270, "pit"),
+        (460, 450, "pit"),
+        (460, 510, "pit"),
+        (820, 210, "pit"),
+        (820, 270, "pit"),
+        (820, 450, "pit"),
+        (820, 510, "pit"),
+        (640, 225, "brazier"),
+        (640, 495, "brazier"),
+    ],
+    "sunken_vault": [
+        (420, 250, "pit"),
+        (860, 250, "pit"),
+        (420, 470, "pit"),
+        (860, 470, "pit"),
+        (560, 300, "pillar"),
+        (720, 300, "pillar"),
+        (560, 420, "pillar"),
+        (720, 420, "pillar"),
+        (300, 360, "urn"),
+        (980, 360, "urn"),
+    ],
+    "obsidian_cross": [
+        (640, 240, "rock"),
+        (640, 480, "rock"),
+        (500, 360, "rock"),
+        (780, 360, "rock"),
+        (320, 215, "pillar"),
+        (960, 215, "pillar"),
+        (320, 505, "pillar"),
+        (960, 505, "pillar"),
+        (460, 215, "spike"),
+        (820, 505, "spike"),
+    ],
+    "mirror_gallery": [
+        (350, 235, "pillar"),
+        (350, 485, "pillar"),
+        (520, 285, "brazier"),
+        (520, 435, "brazier"),
+        (760, 285, "brazier"),
+        (760, 435, "brazier"),
+        (930, 235, "pillar"),
+        (930, 485, "pillar"),
+        (640, 200, "urn"),
+        (640, 520, "urn"),
+    ],
+    "bunker_alcoves": [
+        (320, 255, "rock"),
+        (376, 255, "rock"),
+        (320, 465, "rock"),
+        (376, 465, "rock"),
+        (904, 255, "rock"),
+        (960, 255, "rock"),
+        (904, 465, "rock"),
+        (960, 465, "rock"),
+        (565, 360, "pillar"),
+        (715, 360, "pillar"),
+    ],
+    "spike_gauntlet": [
+        (400, 230, "spike"),
+        (400, 490, "spike"),
+        (560, 290, "spike"),
+        (560, 430, "spike"),
+        (720, 290, "spike"),
+        (720, 430, "spike"),
+        (880, 230, "spike"),
+        (880, 490, "spike"),
+        (300, 360, "brazier"),
+        (980, 360, "brazier"),
+    ],
+    "rift_chamber": [
+        (580, 210, "pit"),
+        (700, 210, "pit"),
+        (580, 510, "pit"),
+        (700, 510, "pit"),
+        (390, 300, "pillar"),
+        (390, 420, "pillar"),
+        (890, 300, "pillar"),
+        (890, 420, "pillar"),
+        (480, 360, "urn"),
+        (800, 360, "urn"),
+    ],
+    "cathedral_nave": [
+        (340, 210, "pillar"),
+        (500, 210, "pillar"),
+        (780, 210, "pillar"),
+        (940, 210, "pillar"),
+        (340, 510, "pillar"),
+        (500, 510, "pillar"),
+        (780, 510, "pillar"),
+        (940, 510, "pillar"),
+        (420, 285, "brazier"),
+        (860, 285, "brazier"),
+        (420, 435, "brazier"),
+        (860, 435, "brazier"),
+    ],
+    "hourglass_choke": [
+        (470, 200, "rock"),
+        (526, 252, "pillar"),
+        (810, 200, "rock"),
+        (754, 252, "pillar"),
+        (470, 520, "rock"),
+        (526, 468, "pillar"),
+        (810, 520, "rock"),
+        (754, 468, "pillar"),
+        (310, 240, "urn"),
+        (970, 480, "urn"),
+    ],
+    "forge_ring": [
+        (450, 245, "brazier"),
+        (830, 245, "brazier"),
+        (450, 475, "brazier"),
+        (830, 475, "brazier"),
+        (640, 215, "spike"),
+        (640, 505, "spike"),
+        (350, 360, "rock"),
+        (930, 360, "rock"),
+        (540, 360, "pit"),
+        (740, 360, "pit"),
+    ],
+    "breached_hall": [
+        (390, 240, "broken_wall"),
+        (438, 240, "broken_wall"),
+        (842, 240, "broken_wall"),
+        (890, 240, "broken_wall"),
+        (390, 480, "broken_wall"),
+        (438, 480, "broken_wall"),
+        (842, 480, "broken_wall"),
+        (890, 480, "broken_wall"),
+        (580, 360, "crate"),
+        (700, 360, "crate"),
+    ],
+    "shattered_bastion": [
+        (460, 290, "broken_wall"),
+        (460, 430, "broken_wall"),
+        (820, 290, "broken_wall"),
+        (820, 430, "broken_wall"),
+        (640, 215, "pillar"),
+        (640, 505, "pillar"),
+        (310, 225, "crate"),
+        (970, 495, "crate"),
+        (310, 495, "brazier"),
+        (970, 225, "brazier"),
+    ],
+    "collapsed_crypt": [
+        (360, 360, "broken_wall"),
+        (408, 360, "rock"),
+        (872, 360, "rock"),
+        (920, 360, "broken_wall"),
+        (540, 225, "pit"),
+        (740, 225, "pit"),
+        (540, 495, "pit"),
+        (740, 495, "pit"),
+        (640, 265, "crate"),
+        (640, 455, "crate"),
+    ],
+    "broken_nave": [
+        (350, 225, "pillar"),
+        (520, 225, "broken_wall"),
+        (760, 225, "broken_wall"),
+        (930, 225, "pillar"),
+        (350, 495, "pillar"),
+        (520, 495, "broken_wall"),
+        (760, 495, "broken_wall"),
+        (930, 495, "pillar"),
+        (640, 360, "brazier"),
+    ],
+    "ruined_bridge": [
+        (470, 200, "pit"),
+        (470, 255, "pit"),
+        (470, 465, "pit"),
+        (470, 520, "pit"),
+        (810, 200, "pit"),
+        (810, 255, "pit"),
+        (810, 465, "pit"),
+        (810, 520, "pit"),
+        (560, 310, "broken_wall"),
+        (720, 410, "broken_wall"),
+        (320, 360, "crate"),
+        (960, 360, "crate"),
+    ],
+    "alcove_breach": [
+        (330, 240, "broken_wall"),
+        (330, 288, "crate"),
+        (330, 432, "crate"),
+        (330, 480, "broken_wall"),
+        (950, 240, "broken_wall"),
+        (950, 288, "crate"),
+        (950, 432, "crate"),
+        (950, 480, "broken_wall"),
+        (640, 220, "spike"),
+        (640, 500, "spike"),
+    ],
 }
 
 _OBSTACLE_SPRITE_CACHE = {}
@@ -828,6 +1023,49 @@ def _draw_obstacle_hi(hi, hw, hh, kind, lum_base, lum_hi):
         draw_aa_circle(hi, (min(226, lum_hi + 22), min(226, lum_hi + 22), min(226, lum_hi + 22), 255), cx, cy, 35)
         draw_aa_ring(hi, (44, 44, 44, 220), cx, cy, 29, 3)
         draw_aa_circle(hi, (22, 22, 22, 255), cx, cy, 22)
+    elif kind == "broken_wall":
+        # Breached stone wall cover segment with jagged top course, mortar lines, and rubble chips
+        wall_pts = [
+            (cx - 76, cy + 62),
+            (cx - 76, cy - 46),
+            (cx - 38, cy - 64),
+            (cx - 10, cy - 38),
+            (cx + 18, cy - 58),
+            (cx + 52, cy - 42),
+            (cx + 76, cy - 52),
+            (cx + 76, cy + 62),
+        ]
+        draw_aa_poly(hi, (12, 12, 12, 255), wall_pts)
+        inner_pts = [(cx + (px - cx) * 0.89, cy + (py - cy) * 0.89) for px, py in wall_pts]
+        draw_aa_poly(hi, (max(44, lum_base - 6), max(44, lum_base - 6), max(44, lum_base - 6), 255), inner_pts)
+        top_cap = [(cx - 66, cy - 40), (cx - 34, cy - 54), (cx - 8, cy - 30), (cx + 18, cy - 48), (cx + 48, cy - 34), (cx + 66, cy - 42), (cx + 66, cy - 12), (cx - 66, cy - 12)]
+        draw_aa_poly(hi, (min(232, lum_hi + 6), min(232, lum_hi + 6), min(232, lum_hi + 6), 235), top_cap)
+        for ry in (cy - 10, cy + 20, cy + 44):
+            pygame.draw.line(hi, (22, 22, 22, 220), (cx - 66, ry), (cx + 66, ry), 4)
+        for vx, vy0, vy1 in ((cx - 24, cy - 40, cy - 10), (cx + 26, cy - 38, cy - 10), (cx, cy - 10, cy + 20), (cx - 34, cy + 20, cy + 44), (cx + 30, cy + 20, cy + 44)):
+            pygame.draw.line(hi, (22, 22, 22, 200), (vx, vy0), (vx, vy1), 4)
+        # Loose fallen stone chips at base
+        for rx, ry, rw, rh in ((-56, 60, 14, 7), (48, 62, 12, 6), (2, 64, 16, 6)):
+            draw_aa_ellipse(hi, (16, 16, 16, 235), cx + rx, cy + ry, rw, rh)
+            draw_aa_ellipse(hi, (lum_base, lum_base, lum_base, 240), cx + rx - 1, cy + ry - 1, rw - 4, rh - 2)
+    elif kind == "crate":
+        # Reinforced noir wooden supply crate with diagonal cross-brace and iron corner rivets
+        box = pygame.Rect(cx - 64, cy - 60, 128, 120)
+        pygame.draw.rect(hi, (12, 12, 12, 255), box.inflate(10, 10), border_radius=8)
+        wood_l = max(56, min(144, lum_base + 14))
+        plank_l = max(36, wood_l - 22)
+        hi_l = min(226, wood_l + 36)
+        pygame.draw.rect(hi, (wood_l, wood_l, wood_l, 255), box, border_radius=6)
+        for py in (cy - 30, cy, cy + 30):
+            pygame.draw.line(hi, (plank_l, plank_l, plank_l, 230), (box.left + 12, py), (box.right - 12, py), 4)
+        # Diagonal brace
+        pygame.draw.line(hi, (18, 18, 18, 220), (box.left + 14, box.bottom - 14), (box.right - 14, box.top + 14), 16)
+        pygame.draw.line(hi, (hi_l, hi_l, hi_l, 230), (box.left + 16, box.bottom - 16), (box.right - 16, box.top + 16), 9)
+        pygame.draw.rect(hi, (hi_l, hi_l, hi_l, 240), box, 10, border_radius=6)
+        pygame.draw.rect(hi, (16, 16, 16, 245), box, 3, border_radius=6)
+        for rx, ry in ((box.left + 10, box.top + 10), (box.right - 10, box.top + 10), (box.left + 10, box.bottom - 10), (box.right - 10, box.bottom - 10)):
+            draw_aa_circle(hi, (18, 18, 18, 255), rx, ry, 5)
+            draw_aa_circle(hi, (220, 220, 220, 240), rx - 1, ry - 1, 2)
     else:
         # Multi-faceted craggy granite boulder with shadow planes, quartz speckles, forked cracks, & rubble chips
         pts = [
@@ -1241,11 +1479,11 @@ class Obstacle:
         self.alive = True
         if kind == "turret":
             self.hp = 8
+        elif kind == "broken_wall":
+            self.hp = 6
         elif kind == "barrier":
             self.hp = 5
-        elif kind == "poop":
-            self.hp = 3
-        elif kind == "urn":
+        elif kind in ("poop", "urn", "crate"):
             self.hp = 3
         else:
             self.hp = 1
@@ -1253,14 +1491,14 @@ class Obstacle:
         self.fire_cd = random.uniform(70.0, 120.0) if kind == "turret" else 0.0
         self.aim_angle = 0.0
         self.fire_flash = 0.0
-        self.blocks_movement = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "pit", "barrier", "turret")
-        self.blocks_shots = kind in ("rock", "tinted_rock", "pillar", "urn", "poop", "barrier", "turret")
-        self.destructible = kind in ("rock", "tinted_rock", "urn", "poop", "barrier", "turret")
-        self.casts_shadow = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "barrier", "turret")
+        self.blocks_movement = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "pit", "barrier", "turret", "broken_wall", "crate")
+        self.blocks_shots = kind in ("rock", "tinted_rock", "pillar", "urn", "poop", "barrier", "turret", "broken_wall", "crate")
+        self.destructible = kind in ("rock", "tinted_rock", "urn", "poop", "barrier", "turret", "broken_wall", "crate")
+        self.casts_shadow = kind in ("rock", "tinted_rock", "pillar", "brazier", "urn", "poop", "barrier", "turret", "broken_wall", "crate")
         self.age = (int(x) * 0.13 + int(y) * 0.07) % 6.28
 
     def damage(self, amount=1):
-        if self.kind in ("poop", "urn", "barrier", "turret"):
+        if self.kind in ("poop", "urn", "barrier", "turret", "broken_wall", "crate"):
             self.hp -= amount
             if self.hp <= 0:
                 self.alive = False
@@ -1317,13 +1555,200 @@ class Obstacle:
             pygame.draw.line(screen, (218, 218, 218), (cx, cy), (int(bx), int(by)), 4)
             eye_lum = 252 if self.fire_flash > 0 else int(175 + 55 * (0.5 + 0.5 * math.sin(time_acc * 0.16 + self.age)))
             draw_aa_circle(screen, (eye_lum, eye_lum, eye_lum), cx, cy, 5.0)
-        if self.kind in ("barrier", "turret") and self.hp < self.max_hp:
+        if self.kind in ("barrier", "turret", "broken_wall", "crate", "urn") and self.hp < self.max_hp:
+            cx_o, cy_o = self.rect.center
+            dmg_ratio = 1.0 - max(0.0, self.hp / max(1, self.max_hp))
+            # Crisp dynamic fracture lines on chipped destructible cover
+            pygame.draw.line(screen, (14, 14, 14), (cx_o - 9, cy_o - 8), (cx_o + 2, cy_o + 3), 2)
+            if dmg_ratio >= 0.45:
+                pygame.draw.line(screen, (14, 14, 14), (cx_o + 2, cy_o + 3), (cx_o + 10, cy_o - 4), 2)
+                pygame.draw.line(screen, (14, 14, 14), (cx_o + 2, cy_o + 3), (cx_o - 4, cy_o + 11), 2)
             bw = max(24, self.size - 8)
             bx = self.rect.centerx - bw // 2
             by = self.rect.top - 7
             pygame.draw.rect(screen, (16, 16, 16), (bx - 1, by - 1, bw + 2, 5))
             fw = max(1, int(bw * max(0.0, self.hp / max(1, self.max_hp))))
             pygame.draw.rect(screen, (228, 228, 228), (bx, by, fw, 3))
+
+
+class Chest:
+    """Интерактивный сундук (обычный, запертый под ключ или проклятый/рисковый)."""
+
+    def __init__(self, x, y, kind="normal"):
+        self.x = float(x)
+        self.y = float(y)
+        self.kind = kind if kind in ("normal", "locked", "cursed") else "normal"
+        self.opened = False
+        self.alive = True
+        self.radius = 20.0
+        self.age = (int(x) * 0.11 + int(y) * 0.05) % 6.28
+
+    def interact(self, player, room):
+        if self.opened or player is None:
+            return (False, "")
+        if self.kind == "locked":
+            if player.keys <= 0 and not getattr(player, "free_locks", False):
+                play_sound("hit")
+                return (False, "need_key")
+            if not getattr(player, "free_locks", False):
+                player.keys -= 1
+            self.opened = True
+            play_sound("chest_open")
+            if random.random() < 0.36:
+                room.pedestals.append(ItemPedestal(self.x, self.y - 4, get_random_item()))
+            else:
+                for ox, pk in ((-20, "nickel"), (0, "soul_heart"), (20, random.choice(["bomb", "key", "battery"]))):
+                    room.pickups.append(Pickup(self.x + ox, self.y + 18, pk))
+            return (True, "locked")
+        if self.kind == "cursed":
+            if not player.take_damage(1, ignore_invuln=True):
+                return (False, "")
+            self.opened = True
+            play_sound("chest_open")
+            if random.random() < 0.45:
+                room.pedestals.append(ItemPedestal(self.x, self.y - 4, get_random_item()))
+            else:
+                room.pickups.append(Pickup(self.x - 16, self.y + 18, "black_heart"))
+                room.pickups.append(Pickup(self.x + 16, self.y + 18, "nickel"))
+            return (True, "cursed")
+        self.opened = True
+        play_sound("chest_open")
+        for i in range(random.randint(2, 3)):
+            ox = (i - 1) * 18
+            pk = random.choice(["coin", "coin", "half_heart", "key", "bomb"])
+            room.pickups.append(Pickup(self.x + ox, self.y + 18, pk))
+        return (True, "normal")
+
+    def draw(self, screen, time_acc=0.0):
+        x, y = int(self.x), int(self.y)
+        sh = get_shadow_surf(42, 15, 110)
+        screen.blit(sh, (x - sh.get_width() // 2, y + 8))
+        base_l = 148 if self.kind == "locked" else (62 if self.kind == "cursed" else 108)
+        trim_l = 248 if self.kind == "locked" else (210 if self.kind == "cursed" else 198)
+        body = pygame.Rect(x - 18, y - 6, 36, 20)
+        pygame.draw.rect(screen, (10, 10, 10), body.inflate(4, 4), border_radius=4)
+        pygame.draw.rect(screen, (base_l, base_l, base_l), body, border_radius=3)
+        pygame.draw.rect(screen, (trim_l, trim_l, trim_l), body, 2, border_radius=3)
+        if not self.opened:
+            lid = pygame.Rect(x - 19, y - 16, 38, 12)
+            pygame.draw.rect(screen, (10, 10, 10), lid.inflate(4, 4), border_radius=4)
+            pygame.draw.rect(screen, (min(230, base_l + 26), min(230, base_l + 26), min(230, base_l + 26)), lid, border_radius=3)
+            pygame.draw.rect(screen, (trim_l, trim_l, trim_l), lid, 2, border_radius=3)
+            # Lock clasp
+            pygame.draw.rect(screen, (12, 12, 12), (x - 4, y - 8, 8, 9), border_radius=2)
+            pygame.draw.rect(screen, (trim_l, trim_l, trim_l), (x - 3, y - 7, 6, 7), border_radius=1)
+            if self.kind == "cursed":
+                # Subtle corner spikes for risky chest readability
+                for sx in (-16, 16):
+                    draw_aa_poly(screen, (236, 236, 236), [(x + sx - 3, y - 16), (x + sx + 3, y - 16), (x + sx, y - 22)])
+            glow_a = int(30 + 18 * math.sin(time_acc * 0.14 + self.age))
+            gl = get_glow_surf(26, trim_l, glow_a)
+            screen.blit(gl, (x - gl.get_width() // 2, y - 6 - gl.get_height() // 2))
+        else:
+            pygame.draw.rect(screen, (18, 18, 18), (x - 15, y - 4, 30, 8))
+            lid_open = pygame.Rect(x - 18, y - 20, 36, 9)
+            pygame.draw.rect(screen, (max(30, base_l - 24), max(30, base_l - 24), max(30, base_l - 24)), lid_open, border_radius=2)
+            pygame.draw.rect(screen, (trim_l, trim_l, trim_l), lid_open, 1, border_radius=2)
+
+
+class Remains:
+    """Останки павших (скелеты/доспехи/обломки) — атмосфера и одноразовый обыск на [E]."""
+
+    def __init__(self, x, y, variant="skeleton"):
+        self.x = float(x)
+        self.y = float(y)
+        self.variant = variant
+        self.looted = False
+        self.alive = True
+        self.radius = 18.0
+
+    def interact(self, player, room):
+        if self.looted or player is None:
+            return (False, "")
+        self.looted = True
+        play_sound("enemy_bone")
+        roll = random.random()
+        if roll < 0.34:
+            room.pickups.append(Pickup(self.x, self.y + 10, random.choice(["coin", "coin", "nickel"])))
+            return (True, "coins")
+        if roll < 0.58:
+            room.pickups.append(Pickup(self.x, self.y + 10, random.choice(["key", "bomb"])))
+            return (True, "supply")
+        if roll < 0.80:
+            room.pickups.append(Pickup(self.x, self.y + 10, "half_heart"))
+            return (True, "heart")
+        player.room_dmg_bonus = float(getattr(player, "room_dmg_bonus", 0.0)) + 0.65
+        return (True, "whisper")
+
+    def draw(self, screen):
+        x, y = int(self.x), int(self.y)
+        lum = 112 if self.looted else 208
+        rib_l = 86 if self.looted else 172
+        sh = get_shadow_surf(34, 12, 74)
+        screen.blit(sh, (x - sh.get_width() // 2, y + 4))
+        # Scattered cloak scrap + ribs + faceted skull silhouette
+        draw_aa_poly(screen, (26, 26, 26), [(x - 16, y + 6), (x - 8, y - 6), (x + 14, y - 2), (x + 16, y + 9)])
+        for rx in (-6, -1, 4):
+            pygame.draw.line(screen, (rib_l, rib_l, rib_l), (x + rx, y - 2), (x + rx + 3, y + 6), 2)
+        draw_aa_poly(screen, (14, 14, 14), [(x - 14, y - 3), (x - 9, y - 10), (x - 2, y - 8), (x - 3, y), (x - 11, y + 1)])
+        draw_aa_poly(screen, (lum, lum, lum), [(x - 12, y - 3), (x - 8, y - 8), (x - 4, y - 7), (x - 5, y - 1), (x - 10, y)])
+        if not self.looted:
+            # Subtle glint on searchable remains
+            pygame.draw.line(screen, (250, 250, 250), (x + 8, y - 5), (x + 12, y - 5), 1)
+            pygame.draw.line(screen, (250, 250, 250), (x + 10, y - 7), (x + 10, y - 3), 1)
+
+
+class RestBench:
+    """Каменная лавка / точка отдыха: лечение после боя или рискованный прилив сил в бою."""
+
+    def __init__(self, x, y, variant="stone"):
+        self.x = float(x)
+        self.y = float(y)
+        self.variant = variant
+        self.used = False
+        self.alive = True
+        self.radius = 24.0
+        self.age = (int(x) * 0.07) % 6.28
+
+    def interact(self, player, room):
+        if self.used or player is None:
+            return (False, "")
+        self.used = True
+        play_sound("bench_rest")
+        player.recoil_bloom = 0.0
+        in_combat = bool(room is not None and any(getattr(e, "alive", False) for e in getattr(room, "enemies", ())))
+        if in_combat:
+            player.room_dmg_bonus = float(getattr(player, "room_dmg_bonus", 0.0)) + 1.25
+            player.invuln_timer = max(float(getattr(player, "invuln_timer", 0.0)), 45.0)
+            return (True, "combat_surge")
+        if player.max_hp > 0 and player.hp < player.max_hp:
+            player.hp = min(player.max_hp, player.hp + 2)
+            return (True, "heal")
+        player.soul_hp += 1
+        return (True, "soul")
+
+    def draw(self, screen, time_acc=0.0):
+        x, y = int(self.x), int(self.y)
+        sh = get_shadow_surf(58, 16, 108)
+        screen.blit(sh, (x - sh.get_width() // 2, y + 9))
+        # Carved stone bench legs & top slab
+        for lx in (-20, 14):
+            pygame.draw.rect(screen, (14, 14, 14), (x + lx - 1, y - 2, 10, 14), border_radius=2)
+            pygame.draw.rect(screen, (92, 92, 92), (x + lx, y - 1, 8, 12), border_radius=1)
+        slab = pygame.Rect(x - 27, y - 9, 54, 10)
+        pygame.draw.rect(screen, (12, 12, 12), slab.inflate(4, 4), border_radius=3)
+        pygame.draw.rect(screen, (132, 132, 132), slab, border_radius=2)
+        pygame.draw.line(screen, (218, 218, 218), (slab.left + 2, slab.top + 1), (slab.right - 2, slab.top + 1), 2)
+        # Small resting lantern post on the side
+        px, py = x + 24, y - 22
+        pygame.draw.line(screen, (24, 24, 24), (px, y - 6), (px, py), 3)
+        if not self.used:
+            flick = int(38 + 20 * math.sin(time_acc * 0.18 + self.age))
+            gl = get_glow_surf(30, 246, flick)
+            screen.blit(gl, (px - gl.get_width() // 2, py - gl.get_height() // 2))
+            draw_aa_circle(screen, (252, 252, 252), px, py, 3.2)
+        else:
+            draw_aa_circle(screen, (88, 88, 88), px, py, 2.5)
 
 
 NPC_KEYS = [
@@ -1976,6 +2401,9 @@ class Room:
         self.machines = []
         self.monoliths = []
         self.mystical_npcs = []
+        self.chests = []
+        self.remains = []
+        self.benches = []
         self.sacrifice_spike = None
         self.dice_floor = None
         self.trapdoor_rect = None
@@ -2047,7 +2475,7 @@ class Room:
         cell = 16
         cols = max(5, (PLAYABLE_RIGHT - PLAYABLE_LEFT) // cell)
         rows = max(5, (PLAYABLE_BOTTOM - PLAYABLE_TOP) // cell)
-        grid = byshotray(cols * rows)
+        grid = bytearray(cols * rows)
         for obs in obs_list:
             if not getattr(obs, "alive", True) or not obs.blocks_movement:
                 continue
@@ -2086,7 +2514,7 @@ class Room:
             if grid[ty * cols + tx]:
                 return False
 
-        visited = byshotray(cols * rows)
+        visited = bytearray(cols * rows)
         visited[center[1] * cols + center[0]] = 1
         q = deque([center])
         while q:
@@ -2225,7 +2653,11 @@ class Room:
             if self.floor_level >= 2 and turret_count < 1 and self.rng.random() < 0.22:
                 ekind = "turret"
                 turret_count += 1
-            elif self.rng.random() < 0.28:
+            elif self.rng.random() < 0.20:
+                ekind = "broken_wall"
+            elif self.rng.random() < 0.18:
+                ekind = "crate"
+            elif self.rng.random() < 0.22:
                 ekind = "barrier"
             else:
                 ekind = self.rng.choice(non_pit_theme + ["urn", "brazier"])
@@ -2277,9 +2709,23 @@ class Room:
                         et = self.rng.choice(enemy_pool)
                         self.enemies.append(create_enemy(et, ex, ey, self.floor_level, self.floor_modifier))
                         break
-                if self.rng.random() < 0.12:
+                if self.rng.random() < 0.16:
                     npc_kind = self.rng.choice(["pale_wanderer", "silent_shadow", "ancient_oracle"])
                     self.mystical_npcs.append(MysticalNPC(cx - 140, cy, npc_kind))
+            # Atmospheric & interactive remains, chests, and occasional stone rest benches
+            if self.rng.random() < 0.55:
+                rx = self.rng.choice([PLAYABLE_LEFT + 115, PLAYABLE_RIGHT - 115, cx + self.rng.randint(-150, 150)])
+                ry = self.rng.choice([PLAYABLE_TOP + 96, PLAYABLE_BOTTOM - 96])
+                self.remains.append(Remains(rx, ry, self.rng.choice(["skeleton", "knight_husk", "scholar_bones"])))
+            if self.rng.random() < 0.28:
+                ckind = self.rng.choices(["normal", "locked", "cursed"], weights=[55, 30, 15], k=1)[0]
+                ch_x = self.rng.choice([PLAYABLE_LEFT + 128, PLAYABLE_RIGHT - 128])
+                ch_y = self.rng.choice([PLAYABLE_TOP + 104, PLAYABLE_BOTTOM - 104])
+                self.chests.append(Chest(ch_x, ch_y, ckind))
+            if self.rng.random() < 0.18:
+                bx_s = cx + self.rng.choice([-240, 240])
+                by_s = PLAYABLE_TOP + 82
+                self.benches.append(RestBench(bx_s, by_s))
             if self.game_mode == "fading_light" and not self.monoliths and self.rng.random() < 0.58:
                 self.monoliths.append(LoreMonolith(cx - 210, cy))
 
@@ -2296,6 +2742,8 @@ class Room:
                     playing=True,
                 )
             )
+            self.benches.append(RestBench(PLAYABLE_RIGHT - 118, PLAYABLE_TOP + 76))
+            self.remains.append(Remains(PLAYABLE_LEFT + 124, PLAYABLE_BOTTOM - 82, "knight_husk"))
 
         elif self.room_type == "treasure":
             ped_dx = self.rng.choice([0, -24, 24])
@@ -2307,8 +2755,8 @@ class Room:
                 self.obstacles.append(Obstacle(cx + sx * p_dx, cy + sy * p_dy, "pillar"))
             self.obstacles.append(Obstacle(cx - 255, cy, "brazier"))
             self.obstacles.append(Obstacle(cx + 255, cy, "brazier"))
-            if self.rng.random() < 0.45:
-                self.pickups.append(Pickup(cx + self.rng.choice([-110, 110]), cy + 68, self.rng.choice(["coin", "key", "bomb"])))
+            if self.rng.random() < 0.55:
+                self.chests.append(Chest(cx + self.rng.choice([-118, 118]), cy + 72, self.rng.choice(["normal", "locked"])))
             if self.game_mode in ("free_roam", "fading_light"):
                 self.monoliths.append(LoreMonolith(cx, cy - 140))
 
@@ -2363,6 +2811,8 @@ class Room:
             side = self.rng.choice([-210, 210])
             self.obstacles.append(Obstacle(cx + side, cy - 110, "urn"))
             self.obstacles.append(Obstacle(cx + side, cy + 110, "urn"))
+            self.chests.append(Chest(cx - side * 0.65, cy, self.rng.choice(["locked", "cursed"])))
+            self.remains.append(Remains(cx + side * 0.5, cy + 76, "scholar_bones"))
 
         if self.obstacles and not self._doors_connected(self.obstacles):
             self.obstacles = [o for o in self.obstacles if not o.blocks_movement]
@@ -2766,6 +3216,12 @@ class Room:
         """Draw standing obstacles, monoliths, NPCs, doors, shopkeepers, machines, and beggars ABOVE floor shadows."""
         if light_sources is None:
             light_sources = self.get_dynamic_light_sources()
+        for rem in getattr(self, "remains", ()):
+            rem.draw(screen)
+        for bn in getattr(self, "benches", ()):
+            bn.draw(screen, time_acc=time_acc)
+        for ch in getattr(self, "chests", ()):
+            ch.draw(screen, time_acc=time_acc)
         for obs in self.obstacles:
             if obs.kind not in ("pit", "spike"):
                 obs.draw(screen, self.theme, time_acc, light_sources=light_sources)
