@@ -56,26 +56,33 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.BOT_TOKEN }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET || secrets.TELEGRAM_WEBHOOK_SECRET }}
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID || vars.TELEGRAM_ADMIN_ID }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID || vars.TELEGRAM_CHANNEL_ID }}
           TELEGRAM_GROUP_ID: ${{ secrets.TELEGRAM_GROUP_ID || vars.TELEGRAM_GROUP_ID }}
           TELEGRAM_UPDATES_TOPIC_ID: ${{ secrets.TELEGRAM_UPDATES_TOPIC_ID || vars.TELEGRAM_UPDATES_TOPIC_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || vars.GEMINI_MODEL }}
         run: |
           put_secret() {
             local name="$1"
             local value="$2"
             if [ -n "$value" ]; then
-              printf '%s' "$value" | npx --yes wrangler@3 secret put "$name"
+              printf '%s' "$value" | npx --yes wrangler@3 secret put "$name" >/dev/null
+              echo "[OK] $name"
+            else
+              echo "[SKIP] $name"
             fi
           }
           put_secret "TELEGRAM_BOT_TOKEN" "$TELEGRAM_BOT_TOKEN"
           put_secret "WEBHOOK_SECRET" "$WEBHOOK_SECRET"
+          put_secret "TELEGRAM_ADMIN_ID" "$TELEGRAM_ADMIN_ID"
           put_secret "TELEGRAM_CHANNEL_ID" "$TELEGRAM_CHANNEL_ID"
           put_secret "TELEGRAM_GROUP_ID" "$TELEGRAM_GROUP_ID"
           put_secret "TELEGRAM_UPDATES_TOPIC_ID" "$TELEGRAM_UPDATES_TOPIC_ID"
           put_secret "GEMINI_API_KEY" "$GEMINI_API_KEY"
+          put_secret "GEMINI_MODEL" "$GEMINI_MODEL"
 
-      - name: Register Telegram Webhook URL
+      - name: Register Telegram Webhook URL and bot commands
         if: steps.cf_check.outputs.ready == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.BOT_TOKEN }}
@@ -90,15 +97,42 @@ jobs:
             const token = process.env.TELEGRAM_BOT_TOKEN;
             const url = process.env.TELEGRAM_WEBHOOK_URL;
             const secret = process.env.TELEGRAM_WEBHOOK_SECRET || "";
-            const payload = { url, drop_pending_updates: false };
+            const payload = {
+              url,
+              drop_pending_updates: false,
+              allowed_updates: ["message", "callback_query", "channel_post"],
+            };
             if (secret) payload.secret_token = secret;
-            fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            }).then(r => r.json()).then(d => {
-              console.log("setWebhook:", JSON.stringify(d));
+            (async () => {
+              const r = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              const d = await r.json();
+              console.log("setWebhook:", d.ok ? "OK" : `ERR ${d.error_code || r.status}`);
               if (!d.ok) process.exit(1);
+
+              const commands = [
+                { command: "start", description: "Главное меню DARKVAULT" },
+                { command: "download", description: "Скачать Android / Windows / Linux" },
+                { command: "codex", description: "Энциклопедия игры" },
+                { command: "vault", description: "Справка по NEXT_UPDATE.vault" },
+                { command: "mods", description: "Сайт и моды (.py)" },
+                { command: "bug", description: "Отправить баг или идею" },
+                { command: "ask", description: "Задать вопрос ассистенту" },
+                { command: "about", description: "О проекте" },
+              ];
+              const cr = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ commands }),
+              });
+              const cd = await cr.json().catch(() => ({ ok: false }));
+              console.log("setMyCommands:", cd.ok ? "OK" : "SKIP");
+            })().catch(() => {
+              console.error("setWebhook request failed");
+              process.exit(1);
             });
           '
 

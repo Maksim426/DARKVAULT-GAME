@@ -200,6 +200,8 @@ def _install_pygame_stub():
         rect=lambda *a, **k: None,
         line=lambda *a, **k: None,
         lines=lambda *a, **k: None,
+        aaline=lambda *a, **k: None,
+        aalines=lambda *a, **k: None,
         circle=lambda *a, **k: None,
         ellipse=lambda *a, **k: None,
         polygon=lambda *a, **k: None,

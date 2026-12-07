@@ -4,8 +4,8 @@ from settings import GAME_SETTINGS
 TEXTS = {
     "ru": {
         "game_title": "ПОДЗЕМЕЛЬЕ ТЬМЫ",
-        "game_subtitle": "АЛЬФА 1.2 · НУАРНЫЙ РОГАЛИК · 22 ГЕРОЯ · 7 РЕЖИМОВ · 66 БОССОВ",
-        "alpha_badge": "АЛЬФА 1.2",
+        "game_subtitle": "АЛЬФА 2.0 · WEAVENODE LAB · 22 ГЕРОЯ · 21 НПС · 66 БОССОВ",
+        "alpha_badge": "АЛЬФА 2.0",
         "menu_start": "ВОЙТИ В ПОДЗЕМЕЛЬЕ ТЬМЫ",
         "menu_saves": "СОХРАНЕНИЯ (3)",
         "menu_mods": "РЕДАКТОР КОДА",
@@ -525,8 +525,8 @@ TEXTS = {
     },
     "en": {
         "game_title": "DARKVAULT",
-        "game_subtitle": "ALPHA 1.2 · NOIR ROGUELIKE · 22 HEROES · 7 MODES · 66 BOSSES",
-        "alpha_badge": "ALPHA 1.2",
+        "game_subtitle": "ALPHA 2.0 · WEAVENODE LAB · 22 HEROES · 21 NPCS · 66 BOSSES",
+        "alpha_badge": "ALPHA 2.0",
         "menu_start": "ENTER DARKVAULT",
         "menu_saves": "SAVE SLOTS (3)",
         "menu_mods": "CODE EDITOR",

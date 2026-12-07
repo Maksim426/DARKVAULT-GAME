@@ -30,7 +30,11 @@ import {
   isDuplicateUpdate,
   setUserState,
 } from "./kv.js";
-import { callTelegramApi, sendTelegramMessage } from "./telegram_api.js";
+import {
+  callTelegramApi,
+  describeTelegramPermissionError,
+  sendTelegramMessage,
+} from "./telegram_api.js";
 import { askGeminiAssistant } from "./ai.js";
 import {
   handlePublishUpdateHttp,
@@ -100,6 +104,10 @@ function aboutInlineKeyboard() {
         { text: "🌐 Сайт и моды", callback_data: "menu:site" },
       ],
       [
+        { text: "📖 Энциклопедия", callback_data: "menu:codex" },
+        { text: "🔐 NEXT_UPDATE.vault", callback_data: "menu:vault" },
+      ],
+      [
         { text: "❓ Задать вопрос", callback_data: "menu:ask" },
         { text: "🐞 Баг или идея", callback_data: "menu:feedback" },
       ],
@@ -157,18 +165,63 @@ function getSiteModsText(cfg) {
 
 function getAboutText(cfg) {
   return (
-    `🗝 О ПРОЕКТЕ DARKVAULT («Подземелье Тьмы»)\n\n` +
+    `🗝 О ПРОЕКТЕ DARKVAULT («Подземелье Тьмы») — Alpha 2.0\n\n` +
+    `Автор: WeaveNode Lab.\n` +
     `DARKVAULT — процедурный монохромный нуар-рогалик на Python (Pygame + Pillow).\n\n` +
-    `⚙️ Технология без ассетов:\n` +
-    `Вся графика, 2D-освещение с конусом фонаря и звук (волновой синтез) генерируются кодом на лету — без внешних спрайтов и аудиофайлов.\n\n` +
-    `📦 Масштаб игры:\n` +
+    `⚙️ Технология:\n` +
+    `Детальная процедурная графика, 2D-освещение с конусом фонаря и синтезированный звук.\n\n` +
+    `📦 Актуальный состав Энциклопедии:\n` +
     `• 22 героя и 123 артефакта\n` +
-    `• 66 боссов и 23 типа врагов\n` +
-    `• 7 режимов игры и кооператив\n` +
-    `• Редактор комнат, консоль разработчика и лор из 12 глав\n\n` +
+    `• 23 врага и 66 боссов\n` +
+    `• 21 уникальный НПС (распределяются по ярусам без повторов)\n` +
+    `• 13 залов, разрушаемые укрытия, лавки и LAN-кооператив с чатом\n\n` +
+    `Команды: /codex — справочник, /vault — подсказка по NEXT_UPDATE.vault, /download — сборки.\n` +
     `Сайт: ${LINKS.site}\n` +
     `Исходники: ${LINKS.github}\n` +
     `Группа ВК: ${cfg.vkGroupUrl}`
+  );
+}
+
+export function getCodexGuideText() {
+  return (
+    `📖 ЭНЦИКЛОПЕДИЯ DARKVAULT\n\n` +
+    `Полный внутриигровой архив доступен прямо в главном меню игры:\n` +
+    `• 22 героя — стартовые характеристики, снаряжение и уникальные пассивки.\n` +
+    `• 23 врага — уникальные силуэты, телеграфы атак и поведение по залам.\n` +
+    `• 21 НПС — торговцы, хранители, алхимики и проводники (не повторяются на одном ярусе).\n` +
+    `• 66 боссов — многофазные сражения, рывки, лучевые и радиальные паттерны.\n` +
+    `• 13 залов — от первых катакомб до глубин Хранилища.\n` +
+    `• 123 артефакта — синергии, проклятые реликвии и усиления забега.\n\n` +
+    `💡 Подсказки:\n` +
+    `• На ПК подходите к останкам, сундукам, скамьям и НПС и жмите E.\n` +
+    `• На Android используйте сенсорную кнопку USE (подсвечивается рядом с объектом).\n` +
+    `• Пользовательские моды (.py) кладите в папку community_mods.\n\n` +
+    `Портал и редактор модов: ${LINKS.site}`
+  );
+}
+
+export function getVaultGuideText() {
+  return (
+    `🔐 ФАЙЛ NEXT_UPDATE.vault\n\n` +
+    `В корне репозитория и релизов лежит зашифрованный контейнер NEXT_UPDATE.vault с планом следующего обновления DARKVAULT.\n\n` +
+    `Как расшифровать (если у вас есть ключ доступа):\n` +
+    `python3 scripts/vault_cipher.py decrypt --input NEXT_UPDATE.vault --output roadmap.json --key <ВАШ_КЛЮЧ>\n\n` +
+    `Ключ и детали шифрования намеренно не хранятся в коде бота и не публикуются в открытых сообщениях. Следите за анонсами в официальном канале.`
+  );
+}
+
+export function getChannelDigestText(cfg) {
+  return (
+    `🕯 ДАЙДЖЕСТ DARKVAULT («Подземелье Тьмы») — Alpha 2.0\n` +
+    `Автор: WeaveNode Lab\n\n` +
+    `Актуальный контент подземелья:\n` +
+    `• 22 героя • 23 врага • 21 НПС\n` +
+    `• 66 боссов • 13 залов • 123 артефакта\n\n` +
+    `Сборки (Android .apk / Windows .exe / Linux):\n` +
+    `• GitHub Releases: ${LINKS.releases}\n` +
+    `• itch.io: ${LINKS.itch}\n` +
+    `• Портал и моды (.py): ${LINKS.site}\n\n` +
+    `Нашли баг или хотите предложить идею? Напишите боту @${cfg.botUsername} в ЛС (/bug).`
   );
 }
 
@@ -246,11 +299,13 @@ function normalizeMenuAction(rawText, callbackData = "") {
   if (cb === "menu:site") return "site";
   if (cb === "menu:feedback") return "feedback";
   if (cb === "menu:about") return "about";
+  if (cb === "menu:codex") return "codex";
+  if (cb === "menu:vault") return "vault";
   if (cb === "menu:ask") return "ask";
   if (cb === "menu:cancel") return "cancel";
 
   const text = String(rawText || "").trim();
-  const low = text.toLowerCase();
+  const low = text.toLowerCase().replace(/^(\/[a-z0-9_]+)@[a-z0-9_]+/i, "$1");
   if (low === "/start" || low.startsWith("/start ") || low === "/menu" || low === "меню" || low === "главное меню") {
     return "menu";
   }
@@ -283,6 +338,12 @@ function normalizeMenuAction(rawText, callbackData = "") {
   }
   if (text === BTN.ABOUT || low === "/about" || low === "о проекте") {
     return "about";
+  }
+  if (low === "/codex" || low === "/wiki" || low === "/encyclopedia" || low === "энциклопедия" || low === "кодекс") {
+    return "codex";
+  }
+  if (low === "/vault" || low === "/roadmap" || low === "/next_update" || low === "сейф") {
+    return "vault";
   }
   return null;
 }
@@ -321,6 +382,16 @@ async function handleAction(env, cfg, chatId, userId, firstName, action, opts = 
   if (action === "about") {
     await clearUserState(env, userId);
     await sendTelegramMessage(cfg, chatId, getAboutText(cfg), aboutInlineKeyboard(), sendOpts);
+    return;
+  }
+  if (action === "codex") {
+    await clearUserState(env, userId);
+    await sendTelegramMessage(cfg, chatId, getCodexGuideText(), isGroup ? undefined : aboutInlineKeyboard(), sendOpts);
+    return;
+  }
+  if (action === "vault") {
+    await clearUserState(env, userId);
+    await sendTelegramMessage(cfg, chatId, getVaultGuideText(), isGroup ? undefined : aboutInlineKeyboard(), sendOpts);
     return;
   }
   if (action === "ask") {
@@ -434,8 +505,25 @@ async function processTelegramUpdate(env, cfg, update) {
   const msg = update.message;
   if (!msg || !msg.chat) return;
 
-  // В супергруппах (включая темы / Topics) передаём управление чат-менеджеру с сохранением message_thread_id
+  // В супергруппах (включая темы / Topics) — без спама на обычный чат,
+  // отвечаем только на явные справочные команды, модерацию или @упоминание/reply.
   if (isGroupChatMessage(msg)) {
+    const groupText = String(msg.text || "").trim();
+    const botMentionCmd = groupText.match(/^\/(codex|wiki|encyclopedia|vault|roadmap)(?:@([a-zA-Z0-9_]+))?$/i);
+    if (
+      botMentionCmd &&
+      (!botMentionCmd[2] || botMentionCmd[2].toLowerCase() === String(cfg.botUsername || "").toLowerCase())
+    ) {
+      const threadId = getThreadIdForMsg(msg);
+      const replyOpts = {
+        ...(threadId ? { messageThreadId: threadId } : {}),
+        ...(msg.message_id ? { replyToMessageId: msg.message_id } : {}),
+      };
+      const cmd = botMentionCmd[1].toLowerCase();
+      const body = cmd === "vault" || cmd === "roadmap" ? getVaultGuideText() : getCodexGuideText();
+      await sendTelegramMessage(cfg, String(msg.chat.id), body, replyOpts);
+      return;
+    }
     await handleGroupOrTopicMessage(env, cfg, msg);
     return;
   }
@@ -468,6 +556,60 @@ async function processTelegramUpdate(env, cfg, update) {
   const postCmdMatch = rawText.match(/^\/post(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]+))?$/i);
   if (postCmdMatch) {
     await startAdminPostCommand(env, cfg, msg, userId, chatId, postCmdMatch[1] || "");
+    return;
+  }
+
+  // Прямой анонс в канал (только для администратора): /channel <текст>
+  const channelCmdMatch = rawText.match(/^\/channel(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]+))?$/i);
+  if (channelCmdMatch) {
+    if (!isAdminUser(cfg, userId, chatId)) {
+      await sendTelegramMessage(cfg, chatId, "⛔ Команда /channel доступна только администратору бота.");
+      return;
+    }
+    if (!cfg.channelId) {
+      await sendTelegramMessage(
+        cfg,
+        chatId,
+        "⚠️ Канал не настроен: задайте секрет TELEGRAM_CHANNEL_ID (узнать ID можно командой /channel_id внутри канала)."
+      );
+      return;
+    }
+    const postBody = String(channelCmdMatch[1] || "").trim();
+    if (!postBody) {
+      await sendTelegramMessage(cfg, chatId, "Формат: /channel <текст анонса для канала>");
+      return;
+    }
+    const res = await sendTelegramMessage(cfg, cfg.channelId, postBody);
+    if (res?.ok) {
+      await sendTelegramMessage(cfg, chatId, "✅ Анонс успешно опубликован в Telegram-канал.");
+    } else {
+      const hint = describeTelegramPermissionError(res?.status ?? 0, res?.rawText || "");
+      await sendTelegramMessage(cfg, chatId, `⚠️ Не удалось опубликовать в канал.\n${hint}`);
+    }
+    return;
+  }
+
+  // Публикация структурированного дайджеста в канал (только для администратора): /digest
+  if (/^\/digest(?:@[a-zA-Z0-9_]+)?$/i.test(rawText)) {
+    if (!isAdminUser(cfg, userId, chatId)) {
+      await sendTelegramMessage(cfg, chatId, "⛔ Команда /digest доступна только администратору бота.");
+      return;
+    }
+    if (!cfg.channelId) {
+      await sendTelegramMessage(
+        cfg,
+        chatId,
+        "⚠️ Канал не настроен: задайте секрет TELEGRAM_CHANNEL_ID (команда /channel_id внутри канала)."
+      );
+      return;
+    }
+    const res = await sendTelegramMessage(cfg, cfg.channelId, getChannelDigestText(cfg));
+    if (res?.ok) {
+      await sendTelegramMessage(cfg, chatId, "✅ Дайджест DARKVAULT опубликован в канал.");
+    } else {
+      const hint = describeTelegramPermissionError(res?.status ?? 0, res?.rawText || "");
+      await sendTelegramMessage(cfg, chatId, `⚠️ Не удалось опубликовать дайджест в канал.\n${hint}`);
+    }
     return;
   }
 

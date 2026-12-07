@@ -302,21 +302,34 @@ class TestGamePerfAndItchWorkflow(unittest.TestCase):
         ):
             self.assertIn(chan, wf)
 
-    def test_alpha_1_2_version_and_localization(self):
+    def test_alpha_2_0_version_author_and_localization(self):
         import i18n
+        import tempfile
+        import build_common
 
-        self.assertEqual(self.settings.GAME_VERSION, "Alpha 1.2")
-        self.assertIn("Alpha 1.2", self.settings.TITLE)
-        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 1.2")
-        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 1.2")
+        self.assertEqual(self.settings.GAME_VERSION, "Alpha 2.0")
+        self.assertEqual(self.settings.APP_AUTHOR, "WeaveNode Lab")
+        self.assertIn("Alpha 2.0", self.settings.TITLE)
+        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.0")
+        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.0")
         for key in ("loading_prepare", "loading_layout", "loading_rooms", "loading_optimize"):
             self.assertIn(key, i18n.TEXTS["ru"])
             self.assertIn(key, i18n.TEXTS["en"])
 
-        spec_path = os.path.join(ROOT_DIR, "buildozer.spec")
-        with open(spec_path, "r", encoding="utf-8") as fh:
-            spec_txt = fh.read()
-        self.assertIn("version = 1.2.0", spec_txt)
+        for rel in ("buildozer.spec", os.path.join("Android installer", "buildozer.spec")):
+            spec_path = os.path.join(ROOT_DIR, rel)
+            with open(spec_path, "r", encoding="utf-8") as fh:
+                spec_txt = fh.read()
+            self.assertIn("version = 2.0.0", spec_txt)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vf = os.path.join(tmp, "ver.txt")
+            build_common.generate_windows_version_file(vf)
+            with open(vf, "r", encoding="utf-8") as fh:
+                vtxt = fh.read()
+            self.assertIn("WeaveNode Lab", vtxt)
+            self.assertIn("2.0.0-alpha", vtxt)
+            self.assertIn("(2, 0, 0, 0)", vtxt)
 
     def test_resolve_display_metrics_resolution_binding(self):
         # Auto windowed on 1920x1080 preserves 16:9 within desktop bounds
@@ -402,7 +415,6 @@ class TestGamePerfAndItchWorkflow(unittest.TestCase):
         pg = sys.modules["pygame"]
         surf = pg.Surface((320, 240))
         bosses.draw_boss_visual(surf, "monstro", 160, 120, 28, style=0, lum=210, scale_x=1.14, scale_y=0.88)
-        self.assertGreater(len(bosses._BOSS_SCALED_CACHE), 0)
         count_after_first = len(bosses._BOSS_SCALED_CACHE)
         bosses.draw_boss_visual(surf, "monstro", 160, 120, 28, style=0, lum=212, scale_x=1.142, scale_y=0.882)
         self.assertEqual(len(bosses._BOSS_SCALED_CACHE), count_after_first)

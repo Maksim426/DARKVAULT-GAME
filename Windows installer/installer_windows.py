@@ -10,8 +10,8 @@ from tkinter import filedialog, messagebox, ttk
 APP_NAME = "DarkVault"
 APP_TITLE_RU = "Подземелье Тьмы · DarkVault"
 APP_TITLE_EN = "DarkVault · Dungeon of Gloom"
-APP_VERSION = "1.0.0"
-PUBLISHER = "DarkVault"
+APP_VERSION = "2.0.0-alpha"
+PUBLISHER = "WeaveNode Lab"
 EXE_NAME = "DarkVault.exe"
 ICON_NAME = "darkvault.ico"
 
@@ -341,7 +341,9 @@ class DarkVaultInstaller(tk.Tk):
         self.title(APP_TITLE_RU if ru else APP_TITLE_EN)
         self.lbl_title.config(text=APP_TITLE_RU if ru else APP_TITLE_EN)
         self.lbl_sub.config(
-            text=f"Установщик Windows · Версия {APP_VERSION}" if ru else f"Windows Installer · Version {APP_VERSION}"
+            text=f"{PUBLISHER} · Установщик Windows · Alpha 2.0 ({APP_VERSION})"
+            if ru
+            else f"{PUBLISHER} · Windows Installer · Alpha 2.0 ({APP_VERSION})"
         )
         self.lbl_path.config(text="Папка установки:" if ru else "Installation folder:")
         self.btn_browse.config(text="Обзор..." if ru else "Browse...")

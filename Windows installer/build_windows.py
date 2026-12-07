@@ -15,6 +15,7 @@ from build_common import (
     SPEC_DIR,
     build_game_binary,
     generate_icons,
+    generate_windows_version_file,
     run_pyinstaller,
 )
 
@@ -41,6 +42,15 @@ def build_windows_setup(game_exe_path: str, icon_path: str) -> str:
     ]
     if icon_path and os.path.exists(icon_path):
         args.extend(["--icon", icon_path, "--add-data", f"{icon_path};."])
+    if sys.platform == "win32":
+        setup_ver_file = os.path.join(SPEC_DIR, "darkvault_setup_version_info.txt")
+        generate_windows_version_file(
+            setup_ver_file,
+            original_filename="DarkVault_Setup.exe",
+            internal_name="DarkVault_Setup",
+            file_description="DarkVault Alpha 2.0 — Windows Installer (WeaveNode Lab)",
+        )
+        args.extend(["--version-file", setup_ver_file])
 
     args.append(installer_entry)
     run_pyinstaller(args)

@@ -6,6 +6,14 @@ coverage/
 *.log
 .env*
 !.env.example
+.studio_secrets.private.env
+.studio_secrets*.env
+studio.env
+.studio.env
+ai_studio.env
+secrets.env
+secrets.json
+.secrets.json
 .build_venv/
 .build_venv_win/
 .build_venv_linux/

@@ -12,6 +12,14 @@ SPEC_DIR = os.path.join(ROOT_DIR, ".pyinstaller_spec")
 ICON_ICO_PATH = os.path.join(GAME_DIR, "darkvault.ico")
 ICON_PNG_PATH = os.path.join(GAME_DIR, "darkvault.png")
 
+APP_PUBLISHER = "WeaveNode Lab"
+APP_PRODUCT_NAME = "DarkVault"
+APP_VERSION_DISPLAY = "Alpha 2.0"
+APP_VERSION_SEMVER = "2.0.0"
+APP_VERSION_TAG = "2.0.0-alpha"
+APP_VERSION_TUPLE = (2, 0, 0, 0)
+APP_COPYRIGHT = "© 2026 WeaveNode Lab. All rights reserved."
+
 GAME_MODULES = [
     "accounts",
     "achievements",
@@ -119,6 +127,57 @@ def generate_icons(make_ico: bool = True, make_png: bool = True) -> tuple[str, s
     return ico_out, png_out
 
 
+def generate_windows_version_file(
+    output_path: str,
+    original_filename: str = "DarkVault.exe",
+    internal_name: str = "DarkVault",
+    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.0)",
+) -> str:
+    """Create a PyInstaller VSVersionInfo resource embedding WeaveNode Lab publisher metadata."""
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    v = APP_VERSION_TUPLE
+    file_ver_str = ".".join(str(x) for x in v)
+    esc = lambda s: str(s).replace("\\", "\\\\").replace("'", "\\'")
+    content = (
+        "# UTF-8\n"
+        "VSVersionInfo(\n"
+        "  ffi=FixedFileInfo(\n"
+        f"    filevers={v},\n"
+        f"    prodvers={v},\n"
+        "    mask=0x3f,\n"
+        "    flags=0x2,\n"
+        "    OS=0x40004,\n"
+        "    fileType=0x1,\n"
+        "    subtype=0x0,\n"
+        "    date=(0, 0)\n"
+        "  ),\n"
+        "  kids=[\n"
+        "    StringFileInfo([\n"
+        "      StringTable(\n"
+        "        '040904B0',\n"
+        "        [\n"
+        f"          StringStruct('CompanyName', '{esc(APP_PUBLISHER)}'),\n"
+        f"          StringStruct('FileDescription', '{esc(file_description)}'),\n"
+        f"          StringStruct('FileVersion', '{esc(file_ver_str)}'),\n"
+        f"          StringStruct('InternalName', '{esc(internal_name)}'),\n"
+        f"          StringStruct('LegalCopyright', '{esc(APP_COPYRIGHT)}'),\n"
+        f"          StringStruct('OriginalFilename', '{esc(original_filename)}'),\n"
+        f"          StringStruct('ProductName', '{esc(APP_PRODUCT_NAME)}'),\n"
+        f"          StringStruct('ProductVersion', '{esc(APP_VERSION_TAG)}'),\n"
+        f"          StringStruct('Publisher', '{esc(APP_PUBLISHER)}'),\n"
+        "        ]\n"
+        "      )\n"
+        "    ]),\n"
+        "    VarFileInfo([VarStruct('Translation', [1033, 1200])])\n"
+        "  ]\n"
+        ")\n"
+    )
+    with open(output_path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(content)
+    print(f"[+] Generated Windows version info ({APP_PUBLISHER} {APP_VERSION_DISPLAY}): {output_path}")
+    return output_path
+
+
 def run_pyinstaller(args: list[str]):
     cmd = [sys.executable, "-m", "PyInstaller"] + args
     print("[>] Running:", " ".join(cmd))
@@ -172,6 +231,10 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
         args.extend(["--hidden-import", mod])
     if icon_path and os.path.exists(icon_path):
         args.extend(["--icon", icon_path])
+    if sys.platform == "win32":
+        ver_file = os.path.join(SPEC_DIR, "darkvault_version_info.txt")
+        generate_windows_version_file(ver_file)
+        args.extend(["--version-file", ver_file])
     sep = ";" if sys.platform == "win32" else ":"
     if os.path.exists(ICON_PNG_PATH):
         args.extend(["--add-data", f"{ICON_PNG_PATH}{sep}."])

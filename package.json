@@ -1,6 +1,7 @@
 {
   "name": "darkvault",
-  "version": "1.0.0",
+  "version": "2.0.0-alpha.0",
+  "author": "WeaveNode Lab",
   "type": "module",
   "private": true,
   "scripts": {

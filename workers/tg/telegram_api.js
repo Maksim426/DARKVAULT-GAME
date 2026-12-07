@@ -21,30 +21,132 @@ function attachThreadAndReply(payload, { messageThreadId = null, replyToMessageI
   return payload;
 }
 
-export async function callTelegramApi(cfg, method, payload, { isFormData = false } = {}) {
+export function redactToken(text, token = "") {
+  let out = String(text ?? "");
+  if (token && token.length >= 6) {
+    out = out.split(token).join("[REDACTED_TOKEN]");
+  }
+  return out.replace(/bot\d{5,}:[A-Za-z0-9_-]{15,}/g, "bot[REDACTED_TOKEN]");
+}
+
+export function describeTelegramPermissionError(status, rawText = "") {
+  const low = String(rawText || "").toLowerCase();
+  if (status === 0) {
+    return "Сетевой сбой при обращении к Telegram API (таймаут или разрыв соединения). Повторите попытку позже.";
+  }
+  if (status === 401 || low.includes("unauthorized")) {
+    return "Ошибка авторизации (401): проверьте секрет TELEGRAM_BOT_TOKEN.";
+  }
+  if (
+    low.includes("not enough rights") ||
+    low.includes("need administrator rights") ||
+    low.includes("have no rights to send") ||
+    low.includes("chat_admin_required")
+  ) {
+    return "Недостаточно прав (403/400): добавьте бота в администраторы канала или группы с правом публикации сообщений.";
+  }
+  if (
+    status === 403 ||
+    low.includes("bot was kicked") ||
+    low.includes("bot is not a member") ||
+    low.includes("forbidden")
+  ) {
+    return "Доступ запрещён (403): бот не состоит в канале/группе или был удалён. Добавьте его администратором.";
+  }
+  if (low.includes("chat not found") || low.includes("channel_invalid")) {
+    return "Чат или канал не найден (400): проверьте TELEGRAM_CHANNEL_ID (для канала используйте @username или -100...) и отправьте /channel_id внутри канала.";
+  }
+  if (low.includes("message thread not found")) {
+    return "Тема (Topic) не найдена (400): проверьте TELEGRAM_UPDATES_TOPIC_ID с помощью /topic_id внутри нужной ветки.";
+  }
+  if (status === 429 || low.includes("too many requests")) {
+    return "Превышен лимит запросов Telegram API (429). Подождите немного и повторите отправку.";
+  }
+  if (status >= 500) {
+    return `Временная ошибка серверов Telegram API (HTTP ${status}). Повторите отправку позже.`;
+  }
+  return `Ошибка Telegram API (HTTP ${status}). Проверьте настройки чата и права бота.`;
+}
+
+function shouldRetryStatus(status) {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function callTelegramApi(
+  cfg,
+  method,
+  payload,
+  { isFormData = false, timeoutMs = 12000, maxRetries = 1, retryDelayMs = 150 } = {}
+) {
   if (!cfg.botToken) {
     throw new Error("Missing TELEGRAM_BOT_TOKEN / BOT_TOKEN secret");
   }
   const url = `https://api.telegram.org/bot${cfg.botToken}/${method}`;
-  const init = isFormData
-    ? { method: "POST", body: payload }
-    : {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      };
+  const attempts = isFormData ? 1 : Math.max(1, 1 + Math.min(2, Number(maxRetries) || 0));
 
-  const res = await fetch(url, init);
-  const rawText = await res.text().catch(() => "");
-  let parsed = null;
-  try {
-    parsed = rawText ? JSON.parse(rawText) : null;
-  } catch (_) {}
+  let lastResult = { ok: false, status: 0, data: null, rawText: "network error" };
 
-  if (!res.ok || (parsed && parsed.ok === false)) {
-    console.error(`Telegram API ${method} failed (${res.status}):`, rawText.slice(0, 300));
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer =
+      controller && timeoutMs > 0
+        ? setTimeout(() => {
+            try {
+              controller.abort();
+            } catch (_) {}
+          }, timeoutMs)
+        : null;
+
+    const init = isFormData
+      ? { method: "POST", body: payload }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        };
+    if (controller) {
+      init.signal = controller.signal;
+    }
+
+    try {
+      const res = await fetch(url, init);
+      const rawText = await res.text().catch(() => "");
+      const safeRaw = redactToken(rawText, cfg.botToken);
+      let parsed = null;
+      try {
+        parsed = rawText ? JSON.parse(rawText) : null;
+      } catch (_) {}
+
+      const ok = res.ok && (!parsed || parsed.ok !== false);
+      lastResult = { ok, status: res.status, data: parsed, rawText: safeRaw };
+      if (ok) {
+        return lastResult;
+      }
+      if (attempt + 1 < attempts && shouldRetryStatus(res.status)) {
+        await sleepMs(retryDelayMs * (attempt + 1));
+        continue;
+      }
+      console.error(`Telegram API ${method} failed (${res.status}):`, safeRaw.slice(0, 300));
+      return lastResult;
+    } catch (err) {
+      const safeErr = redactToken(err instanceof Error ? err.message : String(err), cfg.botToken);
+      lastResult = { ok: false, status: 0, data: null, rawText: safeErr };
+      if (attempt + 1 < attempts) {
+        await sleepMs(retryDelayMs * (attempt + 1));
+        continue;
+      }
+      console.error(`Telegram API ${method} network error:`, safeErr.slice(0, 300));
+      return lastResult;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
-  return { ok: res.ok && (!parsed || parsed.ok !== false), status: res.status, data: parsed, rawText };
+
+  return lastResult;
 }
 
 export async function sendTelegramMessage(cfg, chatId, text, replyMarkupOrOpts = undefined, maybeOpts = undefined) {
