@@ -4,6 +4,7 @@ import pygame
 from boss_profiles import BOSS_SIGNATURE_PROFILES, get_boss_profile
 from boss_visuals import draw_angular_boss
 from bullet import EnemyProjectile
+from combat_core import CombatTotem, FloorHazard, build_boss_scheduler
 from enemy import create_enemy
 from i18n import tr_boss
 from sound import play_sound
@@ -23,6 +24,7 @@ from settings import (
     get_disc_sprite,
     get_glow_surf,
     get_shadow_surf,
+    register_render_cache,
     render_4x_smooth,
 )
 
@@ -267,9 +269,9 @@ _GRAVITY_PULL_KEYS = {
     "big_horn",
 }
 
-_BOSS_BASE_CACHE = {}
-_BOSS_SCALED_CACHE = {}
-_PEEP_EYE_CACHE = {}
+_BOSS_BASE_CACHE = register_render_cache({})
+_BOSS_SCALED_CACHE = register_render_cache({})
+_PEEP_EYE_CACHE = register_render_cache({})
 
 
 def _get_peep_eye_sprite():
@@ -776,6 +778,7 @@ class BossBase:
         self.windup_timer = 0.0
         self.windup_max = 20.0
         self.pending_action = None
+        self._legacy_windup = False
         self.pending_dir = (0.0, 1.0)
         self.attack_cycle = random.randint(0, 5)
         self.combo_rem = 0
@@ -786,13 +789,20 @@ class BossBase:
         # Unique per-boss signature profile, combat archetype, dialogue, arena walls & laser beams
         self.profile = get_boss_profile(boss_key)
         self.combat_role = self.profile.get("combat_role", "cardinal")
+        self.scheduler = build_boss_scheduler(
+            boss_key, style=self.style, combat_role=self.combat_role, profile=self.profile
+        )
+        self.telegraph_target = None
+        self.telegraph_angle = 0.0
+        self.shield_linked_timer = 0.0
+        self.last_damage_dealt = 0.0
         self.beams = []
         self.spawned_walls = []
         self.speech_text = ""
         self.speech_timer = 0.0
         self.intro_spoken = False
         self.phase_flash_timer = 0.0
-        self.sig_cd = random.uniform(42.0, 66.0)
+        self.sig_cd = random.uniform(68.0, 96.0)
         self.beam_cd = random.uniform(62.0, 92.0) if self.combat_role == "cardinal" else random.uniform(108.0, 152.0)
         self.wall_cd = random.uniform(36.0, 56.0) if self.combat_role == "builder" else random.uniform(155.0, 210.0)
         self.blink_cd = random.uniform(54.0, 78.0) if self.combat_role == "teleporter" else 105.0
@@ -822,8 +832,19 @@ class BossBase:
         self.spawned_walls = []
         self.beams = []
 
-    def take_damage(self, dmg, kx=0.0, ky=0.0):
-        self.hp -= float(dmg)
+    def is_vulnerable(self):
+        return bool(self.alive and self.scheduler.is_vulnerable())
+
+    def take_damage(self, dmg, kx=0.0, ky=0.0, armor_pierce=0.0):
+        dealt = float(dmg)
+        if self.shield_linked_timer > 0.0:
+            mitig = 0.45 * (1.0 - clamp(float(armor_pierce), 0.0, 1.0))
+            dealt *= (1.0 - mitig)
+        if self.is_vulnerable():
+            dealt *= self.scheduler.counter_mult
+        dealt = max(0.25, dealt)
+        self.hp -= dealt
+        self.last_damage_dealt = dealt
         self.hit_flash = 6.0
         self.scale_x = 1.12
         self.scale_y = 0.88
@@ -832,6 +853,7 @@ class BossBase:
         if self.hp <= 0:
             self.alive = False
             self.cleanup_arena()
+        return dealt
 
     def get_light_source(self):
         if not self.alive:
@@ -948,9 +970,11 @@ class BossBase:
 
     def _begin_windup(self, action, duration, ux, uy, telegraph_mode="ring", diag=False):
         self.pending_action = action
+        self._legacy_windup = True
         self.windup_max = max(10.0, float(duration))
         self.windup_timer = self.windup_max
         self.pending_dir = (ux, uy)
+        self.telegraph_angle = math.atan2(uy, ux)
         self.expression = "windup"
         self.anim_state = "windup"
         self.scale_x = 1.20
@@ -967,9 +991,10 @@ class BossBase:
         if not getattr(self, "_preview_silent", False):
             play_sound("boss_windup", min_interval=0.28)
 
-    def _execute_pending_action(self, player, enemy_projectiles, enemies_list):
+    def _execute_pending_action(self, player, enemy_projectiles, enemies_list, room=None):
         act = self.pending_action
         self.pending_action = None
+        self._legacy_windup = False
         self.telegraph_lines = []
         ux, uy = self.pending_dir
         self.attack_expr_timer = 18.0
@@ -993,26 +1018,36 @@ class BossBase:
             self.expression = "charge"
             self.anim_state = "jumping"
             self.airborne = True
-            self.target_x = clamp(player.x + getattr(player, "vx", 0.0) * 14.0, PLAYABLE_LEFT + 54, PLAYABLE_RIGHT - 54)
-            self.target_y = clamp(player.y + getattr(player, "vy", 0.0) * 14.0, PLAYABLE_TOP + 54, PLAYABLE_BOTTOM - 54)
+            if self.telegraph_target is not None:
+                self.target_x, self.target_y = self.telegraph_target
+            else:
+                self.target_x = clamp(player.x + getattr(player, "vx", 0.0) * 14.0, PLAYABLE_LEFT + 54, PLAYABLE_RIGHT - 54)
+                self.target_y = clamp(player.y + getattr(player, "vy", 0.0) * 14.0, PLAYABLE_TOP + 54, PLAYABLE_BOTTOM - 54)
             if not silent:
                 play_sound("enemy_jump", min_interval=0.18)
-            self.state_timer = 32 if self.phase >= 2 else 38
+            self.state_timer = 30
         elif act == "beam_plus":
             self.expression = "attack"
             self._fire_beam_cross(enemy_projectiles, diag=False, spd=7.8 if self.phase >= 2 else 6.8)
+            if self.phase >= 2 and room is not None and not self.beams:
+                self.spawn_beam_pattern(player, "cross", room=room)
             if not silent:
                 play_sound("boss_beam", min_interval=0.22)
             self.state_timer = 40 if self.phase >= 2 else 50
         elif act == "beam_x":
             self.expression = "attack"
             self._fire_beam_cross(enemy_projectiles, diag=True, spd=7.8 if self.phase >= 2 else 6.8)
+            if self.phase >= 2 and room is not None and not self.beams:
+                self.spawn_beam_pattern(player, "x_cross", room=room)
             if not silent:
                 play_sound("boss_beam", min_interval=0.22)
             self.state_timer = 40 if self.phase >= 2 else 50
         elif act == "mortar":
             self.expression = "attack"
             self._fire_mortar_barrage(enemy_projectiles, player, count=4 if self.phase >= 2 else 3)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                tx, ty = self.telegraph_target if self.telegraph_target is not None else (player.x, player.y)
+                room.add_floor_hazard(FloorHazard("mortar_zone", tx, ty, radius=54.0, ttl=28.0, active_delay=36.0))
             if self.phase >= 2:
                 self._fire_predictive(enemy_projectiles, player, 3, 0.20, 5.4)
             if not silent:
@@ -1033,19 +1068,90 @@ class BossBase:
             self.state_timer = 48 if self.phase >= 2 else 58
         elif act == "worm_surge":
             self.expression = "charge"
-            ang = math.atan2(uy, ux) + random.uniform(-0.28, 0.28)
+            ang = math.atan2(uy, ux) + random.uniform(-0.24, 0.24)
             self.vx = math.cos(ang) * self.speed * (1.75 if self.phase >= 2 else 1.45)
             self.vy = math.sin(ang) * self.speed * (1.75 if self.phase >= 2 else 1.45)
             self._fire_ring(enemy_projectiles, 8 if self.phase >= 2 else 6, 4.2, offset=self.age)
             if not silent:
                 play_sound("boss_dash", min_interval=0.20)
             self.state_timer = 26 if self.phase >= 2 else 34
+        elif act in ("signature_p1", "signature_p2", "signature_p3"):
+            sig_key = f"sig_p{min(3, self.phase)}"
+            sig_id = self.profile.get(sig_key, self.profile.get("sig_p1", "flame_helix"))
+            self._execute_signature_attack(sig_id, player, room, enemy_projectiles, enemies_list)
+            base_sig = 104.0 if self.phase == 1 else (80.0 if self.phase == 2 else 62.0)
+            self.sig_cd = max(56.0, base_sig - min(18.0, self.floor_level * 2.0))
         else:
             self.expression = "attack"
             self._fire_predictive(enemy_projectiles, player, 5 if self.phase >= 2 else 3, 0.16, 5.7)
             if not silent:
                 play_sound("boss_slam", min_interval=0.20)
             self.state_timer = 42 if self.phase >= 2 else 52
+
+    def _finish_boss_leap(self, player, room, enemy_projectiles):
+        if not self.airborne:
+            return
+        self.airborne = False
+        self.air_z = 0.0
+        self.telegraph_r = 0.0
+        self.scale_x = 1.28
+        self.scale_y = 0.74
+        self.roar_timer = 14.0
+        self._fire_shockwave_ring(enemy_projectiles, 12 if self.phase >= 2 else 9, 4.7)
+        if self.phase >= 2:
+            self._fire_predictive(enemy_projectiles, player, 3, 0.18, 5.4)
+        if self.phase >= 2 and room is not None and hasattr(room, "add_floor_hazard"):
+            room.add_floor_hazard(FloorHazard("seal_sigil", self.x, self.y, radius=48.0, ttl=160.0, active_delay=18.0))
+        if not getattr(self, "_preview_silent", False):
+            play_sound("boss_slam", min_interval=0.20)
+
+    def _on_sched_telegraph_start(self, skill, player, ux, uy):
+        sid = skill.skill_id
+        self.pending_dir = (ux, uy)
+        self.telegraph_angle = math.atan2(uy, ux)
+        tx = clamp(player.x + getattr(player, "vx", 0.0) * 14.0, PLAYABLE_LEFT + 54, PLAYABLE_RIGHT - 54)
+        ty = clamp(player.y + getattr(player, "vy", 0.0) * 14.0, PLAYABLE_TOP + 54, PLAYABLE_BOTTOM - 54)
+        self.telegraph_target = (tx, ty)
+        self.windup_max = max(10.0, float(skill.windup))
+        self.windup_timer = self.windup_max
+        self.expression = "windup"
+        self.anim_state = "windup"
+        self.scale_x = 1.20
+        self.scale_y = 0.82
+        self.telegraph_lines = []
+        if sid in ("dash", "worm_surge"):
+            self.telegraph_lines = [(self.x, self.y, self.x + ux * 175.0, self.y + uy * 175.0)]
+        elif sid in ("beam_plus", "beam_x"):
+            diag = sid == "beam_x"
+            angles = [math.pi * 0.25 + i * (math.pi * 0.5) for i in range(4)] if diag else [i * (math.pi * 0.5) for i in range(4)]
+            for a in angles:
+                self.telegraph_lines.append((self.x, self.y, self.x + math.cos(a) * 320.0, self.y + math.sin(a) * 320.0))
+        else:
+            self.telegraph_r = self.radius * 1.45
+        if not getattr(self, "_preview_silent", False):
+            play_sound("boss_windup", min_interval=0.28)
+
+    def _on_sched_strike_start(self, skill, player, room, enemy_projectiles, enemies_list):
+        self.pending_action = skill.skill_id
+        self._legacy_windup = False
+        self.windup_timer = 0.0
+        self.telegraph_r = 0.0
+        self._execute_pending_action(player, enemy_projectiles, enemies_list, room=room)
+
+    def _on_sched_recovery_start(self, _skill, player, room, enemy_projectiles):
+        self._finish_boss_leap(player, room, enemy_projectiles)
+        self.telegraph_lines = []
+        self.telegraph_r = 0.0
+        self.windup_timer = 0.0
+        self.anim_state = "recovery"
+        self.expression = "hurt" if self.hit_flash > 1.5 else "idle"
+
+    def _on_sched_cycle_end(self, _skill, player, room, enemy_projectiles):
+        self._finish_boss_leap(player, room, enemy_projectiles)
+        self.telegraph_lines = []
+        self.telegraph_r = 0.0
+        self.windup_timer = 0.0
+        self.anim_state = "idle"
 
     def update(self, player, room, enemy_projectiles, enemies_list, dt=1.0):
         if not self.alive:
@@ -1057,6 +1163,8 @@ class BossBase:
             self.hit_flash = max(0.0, self.hit_flash - dt)
         if self.orbital_hit_cd > 0:
             self.orbital_hit_cd = max(0.0, self.orbital_hit_cd - dt)
+        if self.shield_linked_timer > 0.0:
+            self.shield_linked_timer = max(0.0, self.shield_linked_timer - dt)
         if self.blink_cd > 0:
             self.blink_cd = max(0.0, self.blink_cd - dt)
         if self.blink_telegraph_timer > 0:
@@ -1096,8 +1204,10 @@ class BossBase:
         breath = math.sin(self.age * 2.2) * 0.035
         target_sx = 1.0 + breath
         target_sy = 1.0 - breath
-        if self.windup_timer > 0:
+        if self.windup_timer > 0 or self.scheduler.is_telegraphing():
             target_sx, target_sy = 1.18, 0.84
+        elif self.scheduler.is_vulnerable():
+            target_sx, target_sy = 1.06, 0.94
         self.scale_x += (target_sx - self.scale_x) * min(1.0, 0.16 * dt)
         self.scale_y += (target_sy - self.scale_y) * min(1.0, 0.16 * dt)
 
@@ -1106,9 +1216,15 @@ class BossBase:
         elif self.hp < self.max_hp * 0.68:
             self.phase = 2
 
-        # Phase transition roar, dialogue, arena walls & laser beams
+        # Phase transition roar, dialogue, arena walls, floor hazards & scheduler reset
         if self.phase > self.prev_phase:
             self.prev_phase = self.phase
+            self._finish_boss_leap(player, room, enemy_projectiles)
+            self.scheduler.reset_for_phase(self.phase)
+            self._legacy_windup = False
+            self.windup_timer = 0.0
+            self.telegraph_lines = []
+            self.telegraph_r = 0.0
             self.roar_timer = 28.0
             self.phase_flash_timer = 22.0
             self.expression = "roar"
@@ -1119,6 +1235,13 @@ class BossBase:
                 taunt_key = "taunt_p3" if self.phase >= 3 else "taunt_p2"
                 self.say(self.profile.get(taunt_key), duration=175.0)
             self._fire_shockwave_ring(enemy_projectiles, 12 if self.phase >= 3 else 10, 4.8)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                if self.style in ("eclipse", "architect", "delirium") or self.boss_key in ("hush", "mega_satan", "void_architect", "eclipse_warden"):
+                    room.add_floor_hazard(FloorHazard("gravity_vortex", self.x, self.y, radius=105.0, ttl=220.0, active_delay=20.0, pull_force=1.25))
+                elif self.boss_key in ("pestilence", "blight_ovum", "wretched", "brownie"):
+                    room.add_floor_hazard(FloorHazard("acid_pool", player.x, player.y, radius=54.0, ttl=230.0, active_delay=24.0))
+                else:
+                    room.add_floor_hazard(FloorHazard("seal_sigil", self.x, self.y, radius=58.0, ttl=200.0, active_delay=20.0))
             wall_pat = self.profile.get("wall_pattern", "none")
             wall_min = int(self.profile.get("wall_min_phase", 2))
             if wall_pat != "none" and (self.phase >= wall_min or self.floor_level >= 3):
@@ -1132,17 +1255,31 @@ class BossBase:
             elif self.floor_level >= 3 and self.phase >= 2:
                 self.spawn_beam_pattern(player, "cross" if self.phase >= 3 else "aimed", room=room)
 
-        # Unique per-boss signature attack, dynamic wall & beam cadence
-        if not self.airborne and self.windup_timer <= 0:
-            self.sig_cd -= dt * (1.0 + (self.phase - 1) * 0.16)
-            if self.sig_cd <= 0:
+        # Compatibility path for tests or scripted calls to _begin_windup
+        if self._legacy_windup and self.windup_timer > 0:
+            self.windup_timer -= dt
+            self.expression = "hurt" if self.hit_flash > 3.0 else "windup"
+            if self.pending_action == "dash":
+                self.pending_dir = (ux, uy)
+                self.telegraph_lines = [(self.x, self.y, self.x + ux * 175.0, self.y + uy * 175.0)]
+            if self.windup_timer <= 0:
+                self.windup_timer = 0.0
+                self.telegraph_r = 0.0
+                self._execute_pending_action(player, enemy_projectiles, enemies_list, room=room)
+            self._clamp_arena()
+            return
+
+        # Dynamic arena wall, laser beam & forced signature support
+        if not self.airborne and not self.scheduler.is_telegraphing():
+            self.sig_cd -= dt * (1.0 + (self.phase - 1) * 0.14)
+            if self.sig_cd <= 0 and self.scheduler.phase_state == "idle":
                 sig_key = f"sig_p{min(3, self.phase)}"
                 sig_id = self.profile.get(sig_key, self.profile.get("sig_p1", "flame_helix"))
                 self._execute_signature_attack(sig_id, player, room, enemy_projectiles, enemies_list)
                 if not self._preview_silent and self.speech_timer <= 0 and random.random() < 0.48:
                     self.say(self.profile.get("sig_call"), duration=75.0)
                 base_sig = 104.0 if self.phase == 1 else (80.0 if self.phase == 2 else 62.0)
-                self.sig_cd = max(46.0, base_sig - min(18.0, self.floor_level * 2.5))
+                self.sig_cd = max(56.0, base_sig - min(18.0, self.floor_level * 2.0))
 
             beam_pat = self.profile.get("beam_pattern", "none")
             beam_min = int(self.profile.get("beam_min_phase", 2))
@@ -1169,7 +1306,7 @@ class BossBase:
             or (self.phase >= 3 and (self.boss_key in _TELEPORT_BOSS_KEYS or self.floor_level >= 2))
             or (self.phase >= 2 and dist < 112.0)
         )
-        if can_blink and self.blink_cd <= 0 and not self.airborne and self.windup_timer <= 0:
+        if can_blink and self.blink_cd <= 0 and not self.airborne and not self.scheduler.is_telegraphing():
             self._safe_blink(player)
             self.blink_telegraph_timer = 14.0
             self.telegraph_r = self.radius * 1.65
@@ -1214,97 +1351,67 @@ class BossBase:
                 player.x = clamp(player.x, PLAYABLE_LEFT + pr, PLAYABLE_RIGHT - pr)
                 player.y = clamp(player.y, PLAYABLE_TOP + pr, PLAYABLE_BOTTOM - pr)
 
-        # Handle active pre-movement / pre-attack windup telegraph
-        if self.windup_timer > 0:
-            self.windup_timer -= dt
+        # Unified AttackScheduler phase cadence: idle -> telegraph -> strike -> recovery
+        sched_speed = 1.0 + (self.phase - 1) * 0.12
+        events = self.scheduler.update(
+            dt=dt * sched_speed,
+            combat_phase=self.phase,
+            can_act=not self.airborne,
+        )
+        for ev_name, sid in events:
+            sk = self.scheduler.skills.get(sid)
+            if ev_name == "telegraph_start" and sk is not None:
+                self._on_sched_telegraph_start(sk, player, ux, uy)
+            elif ev_name == "strike_start" and sk is not None:
+                self._on_sched_strike_start(sk, player, room, enemy_projectiles, enemies_list)
+            elif ev_name == "recovery_start":
+                self._on_sched_recovery_start(sk, player, room, enemy_projectiles)
+            elif ev_name == "recovery_end":
+                self._on_sched_cycle_end(sk, player, room, enemy_projectiles)
+
+        # Keep visual windup_timer synced with scheduler telegraph state
+        if self.scheduler.is_telegraphing():
+            self.windup_timer = self.scheduler.phase_timer
             self.expression = "hurt" if self.hit_flash > 3.0 else "windup"
-            if self.pending_action == "dash":
+            sk = self.scheduler.active_skill
+            if sk is not None and sk.skill_id in ("dash", "worm_surge") and self.scheduler.telegraph_progress() < 0.72:
                 self.pending_dir = (ux, uy)
+                self.telegraph_angle = math.atan2(uy, ux)
                 self.telegraph_lines = [(self.x, self.y, self.x + ux * 175.0, self.y + uy * 175.0)]
-            if self.windup_timer <= 0:
-                self.windup_timer = 0.0
-                self.telegraph_r = 0.0
-                self._execute_pending_action(player, enemy_projectiles, enemies_list)
             self._clamp_arena()
             return
 
-        self.state_timer -= dt
+        self.windup_timer = 0.0
+        self.telegraph_lines = []
         self.telegraph_r = (
             self.radius * 1.65 * max(0.45, self.blink_telegraph_timer / 14.0)
             if self.blink_telegraph_timer > 0
             else 0.0
         )
-        self.telegraph_lines = []
-        phase_spd = 1.0 + (self.phase - 1) * 0.14
 
-        if self.style == "eclipse":
+        phase_spd = 1.0 + (self.phase - 1) * 0.14
+        move_scale = 0.42 if self.scheduler.is_vulnerable() else 1.0
+
+        if self.airborne:
+            self.x += (self.target_x - self.x) * 0.12 * dt
+            self.y += (self.target_y - self.y) * 0.12 * dt
+            dur = max(18.0, self.scheduler.phase_max)
+            prog = clamp(self.scheduler.phase_elapsed / dur, 0.0, 1.0)
+            self.air_z = max(0.0, math.sin(prog * math.pi) * 78.0)
+            self.telegraph_r = self.radius * 1.45
+            if self.scheduler.phase_state != "strike":
+                self._finish_boss_leap(player, room, enemy_projectiles)
+        elif self.style == "eclipse":
             orbit_x = ux * self.speed * 0.82 * phase_spd - uy * 1.25
             orbit_y = uy * self.speed * 0.82 * phase_spd + ux * 1.25
-            self.x += orbit_x * dt
-            self.y += orbit_y * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    self._begin_windup("beam_plus" if self.phase < 2 else "beam_x", 20, ux, uy, "beam", diag=(self.phase >= 2))
-                elif self.attack_cycle == 1:
-                    self._begin_windup("spiral", 16, ux, uy, "ring")
-                else:
-                    self._begin_windup("mortar", 18, ux, uy, "ring")
-
+            self.x += orbit_x * move_scale * dt
+            self.y += orbit_y * move_scale * dt
         elif self.style == "architect":
-            self.x += ux * self.speed * 0.72 * phase_spd * dt
-            self.y += uy * self.speed * 0.72 * phase_spd * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    self._begin_windup("beam_plus", 20, ux, uy, "beam", diag=False)
-                elif self.attack_cycle == 1:
-                    self._begin_windup("mortar", 18, ux, uy, "ring")
-                else:
-                    if len(enemies_list) < 4:
-                        sx = clamp(self.x + random.uniform(-34, 34), PLAYABLE_LEFT + 22, PLAYABLE_RIGHT - 22)
-                        sy = clamp(self.y + random.uniform(-34, 34), PLAYABLE_TOP + 22, PLAYABLE_BOTTOM - 22)
-                        enemies_list.append(create_enemy(random.choice(["shadow_weaver", "ash_stalker", "obsidian_automaton"]), sx, sy, self.floor_level, self.floor_modifier))
-                    self._fire_homing_orbs(enemy_projectiles, 3 if self.phase >= 2 else 2, 3.6)
-                    self.attack_expr_timer = 16.0
-                    self.state_timer = 52 if self.phase >= 2 else 66
-
-        elif self.style == "jumper" or (self.boss_key == "mom" and self.airborne):
-            if self.airborne:
-                self.x += (self.target_x - self.x) * 0.11 * dt
-                self.y += (self.target_y - self.y) * 0.11 * dt
-                self.air_z = max(0.0, math.sin(max(0.0, self.state_timer) / 36.0 * math.pi) * 76.0)
-                self.telegraph_r = self.radius * 1.45
-                if self.state_timer <= 0:
-                    self.airborne = False
-                    self.air_z = 0.0
-                    self.scale_x = 1.28
-                    self.scale_y = 0.74
-                    self.roar_timer = 14.0
-                    self._fire_shockwave_ring(enemy_projectiles, 12 if self.phase >= 2 else 9, 4.7)
-                    if self.phase >= 2:
-                        self._fire_predictive(enemy_projectiles, player, 3, 0.18, 5.4)
-                    self.state_timer = 38 if self.phase >= 2 else 48
-            else:
-                self.x += ux * self.speed * 0.72 * phase_spd * dt
-                self.y += uy * self.speed * 0.72 * phase_spd * dt
-                if self.state_timer <= 0:
-                    self.attack_cycle = (self.attack_cycle + 1) % 3
-                    if self.attack_cycle == 0:
-                        if self.combat_role == "thrower":
-                            self._begin_windup("mortar", 16, ux, uy, "ring")
-                        elif self.combat_role == "cardinal":
-                            self._begin_windup("beam_plus", 18, ux, uy, "beam", diag=False)
-                        else:
-                            self._begin_windup("leap", 18, ux, uy, "ring")
-                    elif self.attack_cycle == 1:
-                        self._begin_windup("mortar", 16, ux, uy, "ring")
-                    else:
-                        if self.combat_role == "cardinal":
-                            self._begin_windup("beam_x", 18, ux, uy, "beam", diag=True)
-                        else:
-                            self._begin_windup("predictive", 14, ux, uy, "ring")
-
+            self.x += ux * self.speed * 0.72 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.72 * phase_spd * move_scale * dt
+        elif self.style == "jumper":
+            self.x += ux * self.speed * 0.74 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.74 * phase_spd * move_scale * dt
         elif self.style in ("charger", "horseman"):
             speed_mag = math.hypot(self.vx, self.vy)
             if speed_mag > self.speed * 1.45:
@@ -1312,50 +1419,21 @@ class BossBase:
                 if self.dash_trail_cd <= 0:
                     self.dash_trail_cd = 9.0
                     enemy_projectiles.append(EnemyProjectile(self.x, self.y, -self.vx * 0.18, -self.vy * 0.18, radius=6.0))
-            if self.state_timer <= 0:
-                if self.combo_rem > 0:
-                    self.combo_rem -= 1
-                    self._begin_windup("dash", 14, ux, uy, "dash")
-                else:
-                    self.attack_cycle = (self.attack_cycle + 1) % 3
-                    if self.attack_cycle == 0:
-                        if self.combat_role == "thrower":
-                            self._begin_windup("mortar", 15, ux, uy, "ring")
-                        elif self.combat_role == "cardinal":
-                            self._begin_windup("beam_plus", 18, ux, uy, "beam", diag=False)
-                        else:
-                            self.combo_rem = 2 if self.phase >= 3 else (1 if self.phase >= 2 else 0)
-                            self._begin_windup("dash", 18, ux, uy, "dash")
-                    elif self.attack_cycle == 1:
-                        self._begin_windup("mortar" if self.combat_role == "thrower" else "predictive", 15, ux, uy, "ring")
-                    else:
-                        if self.phase >= 2 or self.combat_role == "cardinal":
-                            self._begin_windup("beam_x", 18, ux, uy, "beam", diag=True)
-                        else:
-                            self._begin_windup("mortar", 16, ux, uy, "ring")
             self.x += self.vx * dt
             self.y += self.vy * dt
             self.vx *= 0.94 ** dt
             self.vy *= 0.94 ** dt
-            self.x += ux * self.speed * 0.50 * phase_spd * dt
-            self.y += uy * self.speed * 0.50 * phase_spd * dt
-
+            self.x += ux * self.speed * 0.50 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.50 * phase_spd * move_scale * dt
         elif self.style == "worm":
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    self._begin_windup("worm_surge", 15, ux, uy, "dash")
-                elif self.attack_cycle == 1:
-                    self._begin_windup("mortar", 15, ux, uy, "ring")
-                else:
-                    ang = math.atan2(dy, dx) + random.uniform(-0.35, 0.35)
-                    self.vx = math.cos(ang) * self.speed * 1.45 * phase_spd
-                    self.vy = math.sin(ang) * self.speed * 1.45 * phase_spd
-                    self._fire_predictive(enemy_projectiles, player, 3, 0.18, 5.2)
-                    self.attack_expr_timer = 14.0
-                    self.state_timer = 30
-            self.x += self.vx * dt
-            self.y += self.vy * dt
+            if abs(self.vx) < 0.25 and abs(self.vy) < 0.25:
+                ang = math.atan2(dy, dx) + random.uniform(-0.35, 0.35)
+                self.vx = math.cos(ang) * self.speed * 1.25 * phase_spd
+                self.vy = math.sin(ang) * self.speed * 1.25 * phase_spd
+            self.x += self.vx * move_scale * dt
+            self.y += self.vy * move_scale * dt
+            self.vx *= 0.985 ** dt
+            self.vy *= 0.985 ** dt
             prev = (self.x, self.y)
             new_segs = []
             for sx, sy in self.segments:
@@ -1367,117 +1445,30 @@ class BossBase:
                 new_segs.append((sx, sy))
                 prev = (sx, sy)
             self.segments = new_segs
-
         elif self.style == "summoner":
-            self.x += ux * self.speed * 0.62 * phase_spd * dt
-            self.y += uy * self.speed * 0.62 * phase_spd * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    if len(enemies_list) < 5:
-                        kind = "fly" if self.boss_key in ("duke", "husk") else "spider"
-                        for _ in range(2 if self.phase >= 2 else 1):
-                            if len(enemies_list) >= 5:
-                                break
-                            sx = clamp(self.x + random.uniform(-28, 28), PLAYABLE_LEFT + 20, PLAYABLE_RIGHT - 20)
-                            sy = clamp(self.y + random.uniform(-28, 28), PLAYABLE_TOP + 20, PLAYABLE_BOTTOM - 20)
-                            enemies_list.append(create_enemy(kind, sx, sy, self.floor_level, self.floor_modifier))
-                    self._fire_shockwave_ring(enemy_projectiles, 8, 4.3)
-                    self.attack_expr_timer = 18.0
-                    self.state_timer = 58
-                elif self.attack_cycle == 1:
-                    self._begin_windup("homing", 18, ux, uy, "ring")
-                else:
-                    self._begin_windup("mortar", 16, ux, uy, "ring")
-
+            self.x += ux * self.speed * 0.62 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.62 * phase_spd * move_scale * dt
         elif self.style == "turret":
-            self.x += ux * self.speed * 0.44 * phase_spd * dt
-            self.y += uy * self.speed * 0.44 * phase_spd * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.boss_key == "mom" and self.attack_cycle == 0:
-                    self._begin_windup("leap", 18, ux, uy, "ring")
-                elif self.attack_cycle == 1:
-                    self._begin_windup("beam_plus", 20, ux, uy, "beam", diag=False)
-                elif self.attack_cycle == 2:
-                    self._begin_windup("mortar", 16, ux, uy, "ring")
-                else:
-                    self._begin_windup("spiral", 16, ux, uy, "ring")
-
+            self.x += ux * self.speed * 0.44 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.44 * phase_spd * move_scale * dt
         elif self.style == "spider_boss":
-            self.x += ux * self.speed * 0.72 * phase_spd * dt
-            self.y += uy * self.speed * 0.72 * phase_spd * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    self._begin_windup("leap", 16, ux, uy, "ring")
-                elif self.attack_cycle == 1:
-                    self._begin_windup("dash", 15, ux, uy, "dash")
-                else:
-                    if len(enemies_list) < 4:
-                        sx = clamp(self.x + random.uniform(-24, 24), PLAYABLE_LEFT + 20, PLAYABLE_RIGHT - 20)
-                        sy = clamp(self.y + random.uniform(-24, 24), PLAYABLE_TOP + 20, PLAYABLE_BOTTOM - 20)
-                        enemies_list.append(create_enemy("spider", sx, sy, self.floor_level, self.floor_modifier))
-                    self._fire_predictive(enemy_projectiles, player, 4, 0.22, 5.4)
-                    self.attack_expr_timer = 16.0
-                    self.state_timer = 44
-
+            self.x += ux * self.speed * 0.72 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.72 * phase_spd * move_scale * dt
         elif self.style in ("angel", "demon", "caster", "ghost"):
             orbit_x = ux * self.speed * 0.76 * phase_spd - uy * 1.05
             orbit_y = uy * self.speed * 0.76 * phase_spd + ux * 1.05
-            self.x += orbit_x * dt
-            self.y += orbit_y * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 4
-                if self.attack_cycle == 0:
-                    diag = (self.phase >= 2 and self.boss_key in ("uriel", "gabriel", "pale_seraph", "satan", "adversary"))
-                    self._begin_windup("beam_x" if diag else "beam_plus", 20, ux, uy, "beam", diag=diag)
-                elif self.attack_cycle == 1:
-                    self._begin_windup("homing", 16, ux, uy, "ring")
-                elif self.attack_cycle == 2:
-                    self._begin_windup("dash", 16, ux, uy, "dash")
-                else:
-                    self._begin_windup("spiral", 16, ux, uy, "ring")
-
+            self.x += orbit_x * move_scale * dt
+            self.y += orbit_y * move_scale * dt
         elif self.style in ("bullet_hell", "delirium"):
-            self.x += ux * self.speed * 0.62 * phase_spd * dt
-            self.y += uy * self.speed * 0.62 * phase_spd * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 5
-                if self.attack_cycle == 0:
-                    self._begin_windup("spiral", 14, ux, uy, "ring")
-                elif self.attack_cycle == 1:
-                    self._begin_windup("beam_plus", 18, ux, uy, "beam", diag=False)
-                elif self.attack_cycle == 2:
-                    self._begin_windup("mortar", 16, ux, uy, "ring")
-                elif self.attack_cycle == 3:
-                    self._begin_windup("beam_x", 18, ux, uy, "beam", diag=True)
-                else:
-                    self._begin_windup("dash" if self.style == "delirium" else "homing", 16, ux, uy, "dash" if self.style == "delirium" else "ring")
-
+            self.x += ux * self.speed * 0.62 * phase_spd * move_scale * dt
+            self.y += uy * self.speed * 0.62 * phase_spd * move_scale * dt
         else:
             if abs(self.vx) < 0.2 and abs(self.vy) < 0.2:
                 ang = random.uniform(0, math.pi * 2)
                 self.vx = math.cos(ang) * self.speed * phase_spd
                 self.vy = math.sin(ang) * self.speed * phase_spd
-            self.x += self.vx * dt
-            self.y += self.vy * dt
-            if self.state_timer <= 0:
-                self.attack_cycle = (self.attack_cycle + 1) % 3
-                if self.attack_cycle == 0:
-                    if self.combat_role == "cardinal":
-                        self._begin_windup("beam_plus", 18, ux, uy, "beam", diag=False)
-                    elif self.combat_role == "thrower":
-                        self._begin_windup("mortar", 15, ux, uy, "ring")
-                    else:
-                        self._begin_windup("dash", 16, ux, uy, "dash")
-                elif self.attack_cycle == 1:
-                    self._begin_windup("mortar", 16, ux, uy, "ring")
-                else:
-                    if self.combat_role == "cardinal":
-                        self._begin_windup("beam_x", 18, ux, uy, "beam", diag=True)
-                    else:
-                        self._begin_windup("predictive", 14, ux, uy, "ring")
+            self.x += self.vx * move_scale * dt
+            self.y += self.vy * move_scale * dt
 
         # Update dynamic facial expression from current state
         if self.hit_flash > 2.5:
@@ -1493,6 +1484,71 @@ class BossBase:
 
         self._clamp_arena()
 
+    def draw_floor_telegraph(self, screen):
+        if not self.alive:
+            return
+        if self.scheduler.is_telegraphing():
+            prog = self.scheduler.telegraph_progress()
+            shape = self.scheduler.telegraph_shape()
+            lum = int(156 + 96 * prog)
+            col = (lum, lum, lum)
+            ang = self.telegraph_angle
+            ux, uy = math.cos(ang), math.sin(ang)
+            px, py = -uy, ux
+
+            if shape == "dash":
+                length = 185.0
+                w = max(12.0, self.radius * 0.45)
+                p1 = (self.x + px * w, self.y + py * w)
+                p2 = (self.x - px * w, self.y - py * w)
+                p3 = (self.x + ux * length - px * w, self.y + uy * length - py * w)
+                p4 = (self.x + ux * length + px * w, self.y + uy * length + py * w)
+                pygame.draw.aalines(screen, col, True, [p1, p2, p3, p4])
+                fill_len = length * prog
+                pygame.draw.line(
+                    screen,
+                    (246, 246, 246),
+                    (int(self.x), int(self.y)),
+                    (int(self.x + ux * fill_len), int(self.y + uy * fill_len)),
+                    3,
+                )
+            elif shape == "beam":
+                diag = self.scheduler.active_skill is not None and self.scheduler.active_skill.skill_id == "beam_x"
+                angles = [math.pi * 0.25 + i * (math.pi * 0.5) for i in range(4)] if diag else [i * (math.pi * 0.5) for i in range(4)]
+                for a in angles:
+                    ex = self.x + math.cos(a) * 320.0
+                    ey = self.y + math.sin(a) * 320.0
+                    pygame.draw.line(screen, (14, 14, 14), (int(self.x), int(self.y)), (int(ex), int(ey)), 5)
+                    pygame.draw.line(screen, col, (int(self.x), int(self.y)), (int(ex), int(ey)), 2)
+            elif shape == "circle":
+                tx, ty = self.telegraph_target if self.telegraph_target is not None else (self.x, self.y)
+                rad = int(max(44, self.radius * 1.45))
+                draw_aa_ring(screen, col, int(tx), int(ty), rad, 2)
+                inner_r = max(8, int(rad * (1.0 - 0.72 * prog)))
+                draw_aa_ring(screen, (246, 246, 246), int(tx), int(ty), inner_r, 1)
+                pygame.draw.aaline(screen, (148, 148, 148), (self.x, self.y), (tx, ty))
+            elif shape == "line":
+                pygame.draw.line(
+                    screen,
+                    col,
+                    (int(self.x), int(self.y)),
+                    (int(self.x + ux * 260.0), int(self.y + uy * 260.0)),
+                    2,
+                )
+            else:
+                rad = int(self.radius + 18 + 34 * prog)
+                draw_aa_ring(screen, col, int(self.x), int(self.y), rad, 2)
+        elif self.scheduler.is_vulnerable():
+            rv = int(self.radius + 14)
+            draw_aa_ring(screen, (244, 244, 244), int(self.x), int(self.y + 6), rv, 2)
+            pts = [
+                (self.x, self.y + 6 - rv - 5),
+                (self.x + rv + 5, self.y + 6),
+                (self.x, self.y + 6 + rv + 5),
+                (self.x - rv - 5, self.y + 6),
+            ]
+            pygame.draw.aalines(screen, (176, 176, 176), True, pts)
+
     def draw(self, screen, light_sources=None):
         if not self.alive:
             return
@@ -1507,7 +1563,11 @@ class BossBase:
             air_z=self.air_z,
             alpha=82 if self.airborne else 136,
         )
-        wp = 1.0 - (self.windup_timer / max(1.0, self.windup_max)) if self.windup_timer > 0 else 0.0
+        wp = (
+            self.scheduler.telegraph_progress()
+            if self.scheduler.is_telegraphing()
+            else (1.0 - (self.windup_timer / max(1.0, self.windup_max)) if self.windup_timer > 0 else 0.0)
+        )
         draw_boss_visual(
             screen,
             self.boss_key,
@@ -1533,6 +1593,8 @@ class BossBase:
             windup_progress=wp,
             telegraph_lines=self.telegraph_lines,
         )
+        if self.shield_linked_timer > 0.0:
+            draw_aa_ring(screen, (242, 242, 242), int(self.x), int(self.y - self.air_z), r + 8, 2)
 
     def _raycast_beam_end(self, ox, oy, ang, max_len=1150.0, room=None):
         ca, sa = math.cos(ang), math.sin(ang)
@@ -1767,6 +1829,8 @@ class BossBase:
         if sig_id in ("volcano_leap", "seismic_stomp"):
             self._fire_shockwave_ring(enemy_projectiles, 10 + self.phase * 2, 4.9)
             self._fire_mortar_barrage(enemy_projectiles, player, count=2 + self.phase, blast_radius=54.0)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("ash_ember", self.x, self.y, radius=56.0, ttl=180.0, active_delay=12.0))
         elif sig_id in ("swarm_cough", "shell_burst"):
             self._fire_ring(enemy_projectiles, 8 + self.phase * 2, 4.3, offset=self.age)
             if len(enemies_list) < 5:
@@ -1788,21 +1852,33 @@ class BossBase:
         elif sig_id in ("slick_skid", "mire_charge", "mire_spiral"):
             self._fire_spiral(enemy_projectiles, arms=5 + self.phase, waves=2, spd=3.9)
             self._fire_mortar_barrage(enemy_projectiles, player, count=2, blast_radius=46.0)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("acid_pool", self.x, self.y, radius=48.0, ttl=190.0, active_delay=14.0))
         elif sig_id in ("void_orbs", "abyss_pits", "orbital_shields"):
             self._fire_homing_orbs(enemy_projectiles, count=2 + self.phase, spd=3.5)
             self._fire_ring(enemy_projectiles, 8, 4.4, offset=self.age)
+            if self.phase >= 2 and room is not None and hasattr(room, "add_combat_totem"):
+                tx = clamp(self.x + random.uniform(-64.0, 64.0), PLAYABLE_LEFT + 44.0, PLAYABLE_RIGHT - 44.0)
+                ty = clamp(self.y + random.uniform(-64.0, 64.0), PLAYABLE_TOP + 44.0, PLAYABLE_BOTTOM - 44.0)
+                room.add_combat_totem(CombatTotem("shield_link", tx, ty, hp=18.0 + self.floor_level * 4.0, link_radius=260.0))
         elif sig_id in ("ghost_barrage", "bone_ring_beam", "skeletal_beam"):
             self.spawn_beam_pattern(player, "quad_spin" if self.phase >= 2 else "cross", room=room)
             self._fire_cardinal_salvo(enemy_projectiles, diag=False, spd=5.2)
         elif sig_id in ("web_snare", "silk_barrage"):
             self._fire_ring(enemy_projectiles, 10, 4.8, offset=0.0)
             self._fire_predictive(enemy_projectiles, player, 4, 0.22, 5.5)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("web_snare", player.x, player.y, radius=46.0, ttl=220.0, active_delay=18.0))
         elif sig_id in ("ambush_erupt", "sinkhole_erupt", "tentacle_ambush"):
             self._safe_blink(player)
             self._fire_shockwave_ring(enemy_projectiles, 10 + self.phase * 2, 4.8)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("gravity_vortex", self.x, self.y, radius=82.0, ttl=155.0, active_delay=14.0, pull_force=1.2))
         elif sig_id in ("plague_wake", "blight_mortar", "toxic_spores"):
             self._fire_mortar_barrage(enemy_projectiles, player, count=3 + self.phase, blast_radius=56.0)
             self._fire_ring(enemy_projectiles, 8, 3.6, offset=self.age)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("acid_pool", player.x, player.y, radius=48.0, ttl=210.0, active_delay=20.0))
         elif self.combat_role == "cardinal" and sig_id in ("swarm_cough", "twin_orbit_nova", "flame_helix"):
             self._fire_cardinal_salvo(enemy_projectiles, diag=(self.phase >= 2), spd=5.4)
             self._fire_ring(enemy_projectiles, 8, 4.2, offset=self.age)
@@ -1813,6 +1889,8 @@ class BossBase:
             self.spawn_arena_walls(room, player, self.profile.get("wall_pattern", "fortress"))
             self._fire_shockwave_ring(enemy_projectiles, 10, 4.7)
             self._fire_mortar_barrage(enemy_projectiles, player, count=2 + self.phase, blast_radius=50.0)
+            if self.phase >= 2 and room is not None and hasattr(room, "add_combat_totem"):
+                room.add_combat_totem(CombatTotem("haste_beacon", self.x, self.y, hp=18.0 + self.floor_level * 4.0, link_radius=250.0))
         elif sig_id in ("flame_helix", "heartbeat_hell", "continuum_veil"):
             self._fire_spiral(enemy_projectiles, arms=6 + self.phase, waves=2, spd=4.5)
             self._fire_ring(enemy_projectiles, 10, 3.8, offset=self.age + 0.35)
@@ -1839,6 +1917,8 @@ class BossBase:
             if len(self.spawned_walls) < 4:
                 self.spawn_arena_walls(room, player, self.profile.get("wall_pattern", "ring"))
             self._fire_spiral(enemy_projectiles, arms=6, waves=2, spd=4.7)
+            if self.phase >= 2 and room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("seal_sigil", player.x, player.y, radius=48.0, ttl=175.0, active_delay=20.0))
         else:
             self._fire_shockwave_ring(enemy_projectiles, 10, 4.6)
 

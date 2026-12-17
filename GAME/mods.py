@@ -38,6 +38,7 @@ from settings import (
     get_user_data_dir,
     get_view_width,
     get_world_offset_x,
+    register_render_cache,
     render_text_cached,
     safe_read_json,
 )
@@ -185,7 +186,7 @@ _TOKEN_RE = re.compile(
     r'(#.*$)|(""".*?"""|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b'
 )
 
-_MONO_FONT_CACHE = {}
+_MONO_FONT_CACHE = register_render_cache({}, text_cache=True)
 
 
 def _get_mono_font(size=14):
@@ -193,6 +194,7 @@ def _get_mono_font(size=14):
     cached = _MONO_FONT_CACHE.get(key)
     if cached is not None:
         return cached
+    settings._prune_cache(_MONO_FONT_CACHE, 24)
     font = None
     try:
         font = pygame.font.SysFont("dejavusansmono,liberationmono,consolas,couriernew,monospace", key)

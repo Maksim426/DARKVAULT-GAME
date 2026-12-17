@@ -22,10 +22,11 @@ import pygame
 from accounts import AccountManager, DAILY_REWARD_TABLE, EMBLEM_NAMES_EN, EMBLEM_NAMES_RU
 from achievements import ACHIEVEMENT_CATEGORIES, ACHIEVEMENT_DEFS, AchievementManager, TIER_LUM
 from bosses import PLAYABLE_BOSS_KEYS, draw_boss_visual, pick_floor_boss_key, spawn_boss_for_room
-from bullet import EnemyProjectile, LightningArcParticle, RingParticle, SplashParticle, Projectile
+from bullet import DamageNumberParticle, EnemyProjectile, LightningArcParticle, RingParticle, SplashParticle, Projectile
 from codex import ChronicleScreen, CodexScreen, HERO_EXTRA_EN
 from console import DevConsole, RoomEditor
-from cutscene import BossCutscene, draw_hero_portrait
+from companion_ai import apply_companion_command
+from cutscene import BossCutscene, CutsceneManager, draw_hero_portrait
 from dungeon import DungeonGenerator, MAX_ARTIFACTS_PER_FLOOR, spawn_devil_deal_room
 from enemy import REGULAR_ENEMY_TYPES, create_enemy, draw_enemy_visual
 from enemy_visuals import draw_death_shatters, spawn_death_shatter
@@ -36,6 +37,7 @@ from items import ItemPedestal, Pickup, draw_item_icon, get_item_by_id, get_rand
 from lan_coop import DEFAULT_TCP_PORT, LanClient, LanHost, get_local_ip, parse_host_port, scan_lan_servers
 from lighting import LightingSystem
 from mods import ModBrowserScreen, mod_manager
+from oaths import OathManager
 from quests import QuestManager
 from player import Player, draw_network_hero_character
 from room import (
@@ -104,6 +106,7 @@ from settings import (
     get_view_width,
     get_world_offset_x,
     gray,
+    install_global_exception_hooks,
     is_android,
     is_key_bound_to_any,
     is_phone_layout,
@@ -797,7 +800,7 @@ class Game:
         self._render_loading(1.0, "loading_init")
         self._drain_clock()
 
-        self.state = "MENU"
+        self.state = "AUTH_GATE" if self.account_manager.needs_auth_gate() else "MENU"
         self.prev_state = "MENU"
         self.touch_edit_return_state = "SETTINGS"
         self._touch_edit_mouse_down = False
@@ -836,6 +839,7 @@ class Game:
         self.hover_seed_btn = False
         self.hover_seed_roll_btn = False
         self.hover_daily_btn = False
+        self.hover_menu_acc_btn = False
         self.hover_preview_tab = -1
         self.hover_hide_ui = False
         self.hover_pause_btn = -1
@@ -853,6 +857,9 @@ class Game:
         self.dialogue_scene = DialogueScene()
         self.shop_chat = ShopChatScene()
         self.lan_chat = LanChatOverlay()
+        self.oath_manager = OathManager()
+        self._last_oath_coins = None
+        self._cutscene_world_buf = None
         self.lan_ip_input = get_local_ip()
         self.lan_nick_input = str(GAME_SETTINGS.get("lan_nickname", "") or "")[:16]
         self.lan_active_field = "ip"
@@ -889,6 +896,7 @@ class Game:
         self._last_error_ts = 0.0
         self._safe_boot_active = False
         self._error_overlay = None
+        self._error_dim_surf = None
 
         self.draft_options = []
         self.draft_idx = 0
@@ -909,6 +917,27 @@ class Game:
         self.acc_status_timer = 0.0
         self.acc_emblem_pick = 0
         self.hover_acc_btn = ""
+        self.auth_tab = 0 if self.account_manager.has_registered_accounts() else 1
+        self.auth_bind_guest = False
+        self.auth_return_to_menu = False
+        self.auth_active_field = "login" if self.auth_tab == 0 else "reg_user"
+        self.auth_fields = {
+            "login": "",
+            "password": "",
+            "reg_user": "",
+            "reg_email": "",
+            "reg_pass": "",
+            "reg_pass2": "",
+        }
+        self.auth_error = ""
+        self.auth_notice = ""
+        self.hover_auth_btn = ""
+        self.hover_nav_grid = -1
+        self.hover_modes_idx = -1
+        self.hover_modes_btn = ""
+        self.lb_sort_key = "score"
+        self.lb_scroll = 0
+        self.hover_lb_btn = ""
 
         self.floor_level = 1
         self.floor_pedestals_spawned = 0
@@ -1529,6 +1558,8 @@ class Game:
             req = get_hero_unlock_text(hero_id, lang)
             self.menu_notice = f"{tr('menu_hero_locked')}: {req}" if req else tr("menu_hero_locked")
             self.menu_notice_timer = 180.0
+            if self.state == "AUTH_GATE":
+                self.state = "MENU"
             return
 
         if is_android() and not (self.lan_host.running and self.lan_host.client_connected):
@@ -1541,6 +1572,8 @@ class Game:
                 req2 = get_hero_unlock_text(p2_hid_check, lang)
                 self.menu_notice = f"[P2] {tr('menu_hero_locked')}: {req2}" if req2 else f"[P2] {tr('menu_hero_locked')}"
                 self.menu_notice_timer = 180.0
+                if self.state == "AUTH_GATE":
+                    self.state = "MENU"
                 return
 
         self.seed_input_active = False
@@ -1551,6 +1584,8 @@ class Game:
         self._render_loading(0.05, "loading_prepare")
         self.touch.reset()
         self.quest_manager.reset()
+        self.oath_manager.reset()
+        self._last_oath_coins = None
         self.game_mode = GAME_MODES[self.selected_mode_idx]
         custom_s = self.custom_seed.strip()
         if custom_s:
@@ -1764,6 +1799,8 @@ class Game:
             for prev_rm in self.rooms.values():
                 if hasattr(prev_rm, "release_baked_bg"):
                     prev_rm.release_baked_bg()
+        if getattr(self, "lighting", None) is not None and hasattr(self.lighting, "_silhouette_cache"):
+            self.lighting._silhouette_cache.clear()
         self.floor_level = int(level)
         floor_seed = f"{self.active_seed}:F{self.floor_level}" if self.active_seed else None
         if floor_seed:
@@ -1893,6 +1930,8 @@ class Game:
         for cp in (self.player, self.player2):
             if cp is not None:
                 cp.reset_for_new_room()
+        if getattr(self, "lighting", None) is not None and hasattr(self.lighting, "_silhouette_cache"):
+            self.lighting._silhouette_cache.clear()
         self.fade_alpha = 210.0
 
         cx = (PLAYABLE_LEFT + PLAYABLE_RIGHT) // 2
@@ -1937,7 +1976,12 @@ class Game:
         alive_bosses = [b for b in self.current_room.bosses if b.alive]
         if alive_bosses and self.current_room.room_type == "boss":
             self.boss_for_cutscene = alive_bosses[0].boss_key
-            self.cutscene = BossCutscene(self.player.hero_id, self.boss_for_cutscene)
+            self.cutscene = BossCutscene(
+                self.player.hero_id,
+                self.boss_for_cutscene,
+                focus_pos=(alive_bosses[0].x, alive_bosses[0].y),
+                player_pos=(self.player.x, self.player.y),
+            )
             self.state = "CUTSCENE"
             play_sound("boss")
         elif self.current_room.room_type != "normal":
@@ -2006,7 +2050,7 @@ class Game:
             return str(getattr(self.player, "hero_name", "P1") or "P1")[:16]
         return "P1"
 
-    def _find_nearest_interactable(self, player, max_dist=74.0, click_pos=None):
+    def _find_nearest_interactable(self, player, max_dist=74.0, click_pos=None, include_terminal=False):
         room = self.current_room
         if room is None or player is None:
             return None
@@ -2023,12 +2067,20 @@ class Game:
         for sk in getattr(room, "shopkeepers", ()):
             if getattr(sk, "alive", False):
                 candidates.append(("shopkeeper", sk))
+        for mon in getattr(room, "monoliths", ()):
+            if getattr(mon, "alive", False):
+                candidates.append(("monolith", mon))
         for npc in getattr(room, "mystical_npcs", ()):
             if getattr(npc, "alive", False):
                 candidates.append(("npc", npc))
         for beg in getattr(room, "beggars", ()):
             if getattr(beg, "alive", False):
                 candidates.append(("beggar", beg))
+        for mac in getattr(room, "machines", ()):
+            if getattr(mac, "alive", False):
+                if getattr(mac, "kind", "") == "computer_terminal" and not include_terminal:
+                    continue
+                candidates.append(("machine", mac))
 
         best = None
         best_score = 1e9
@@ -2046,10 +2098,10 @@ class Game:
                     best = (kind, obj)
         return best
 
-    def _try_room_interact(self, player, click_pos=None):
+    def _try_room_interact(self, player, click_pos=None, allow_terminal=False):
         if self.current_room is None or player is None or player.is_dead():
             return False
-        found = self._find_nearest_interactable(player, max_dist=74.0, click_pos=click_pos)
+        found = self._find_nearest_interactable(player, max_dist=74.0, click_pos=click_pos, include_terminal=allow_terminal)
         if found is None:
             return False
         kind, obj = found
@@ -2094,22 +2146,98 @@ class Game:
                 return True
             return False
         if kind == "shopkeeper":
-            self.shop_chat.open(obj, self.current_room)
+            self.dialogue_scene.open("shopkeeper", obj, self.floor_level, player=player, oath_manager=self.oath_manager, room=self.current_room)
+            play_sound("chat_ping")
+            return True
+        if kind == "monolith":
+            if not getattr(obj, "_monolith_counted", False):
+                obj._monolith_counted = True
+                self.account_manager.record_stat("monoliths_activated", 1)
+                self.quest_manager.trigger(self, "secret_or_lore", 1)
+                self.achievement_manager.evaluate()
+            self.dialogue_scene.open("lore_monolith", obj, self.floor_level, player=player, oath_manager=self.oath_manager, room=self.current_room)
+            play_sound("chat_ping")
+            return True
+        if kind == "machine":
+            mac_kind = str(getattr(obj, "kind", "slot_machine") or "slot_machine")
+            self.dialogue_scene.open(mac_kind, obj, self.floor_level, player=player, oath_manager=self.oath_manager, room=self.current_room)
             play_sound("chat_ping")
             return True
         if kind in ("npc", "beggar"):
             npc_key = str(getattr(obj, "kind", "pale_wanderer") or "pale_wanderer")
-            self.dialogue_scene.open(npc_key, obj, self.floor_level)
+            self.dialogue_scene.open(npc_key, obj, self.floor_level, player=player, oath_manager=self.oath_manager, room=self.current_room)
             play_sound("chat_ping")
             return True
         return False
+
+    def _trigger_oath_violation(self, event_name, cp):
+        if cp is None or getattr(self, "oath_manager", None) is None:
+            return
+        lang = GAME_SETTINGS.get("language", "ru")
+        broken = self.oath_manager.check_violation(event_name, cp, room=self.current_room, floor_level=self.floor_level, lang=lang)
+        if broken and self.oath_manager.last_violation_banner:
+            hdr, sub = self.oath_manager.last_violation_banner
+            self.oath_manager.last_violation_banner = None
+            self.ui.show_banner(hdr, sub, duration=150.0)
+            self._trigger_shake(7.0, 16.0)
+
+    def _sync_oath_player_modifiers(self):
+        if getattr(self, "oath_manager", None) is None or self.player is None:
+            return
+        lang = GAME_SETTINGS.get("language", "ru")
+        for cp in self._get_active_players():
+            mods = self.oath_manager.get_modifiers(cp)
+            cp._oath_crit_bonus = float(mods["crit_bonus"])
+            cp._oath_ap_bonus = float(mods["armor_pierce"])
+            cp._oath_fd_mult = float(mods["fire_delay_mult"])
+            cp._oath_coin_dmg = float(mods["coin_dmg_bonus"])
+            cp._oath_dmg_penalty = float(mods["dmg_penalty"])
+            cp._oath_res_mult = float(mods["resonance_mult"])
+            cp._oath_combo_floor = int(mods["combo_floor"])
+            pend = getattr(cp, "_pending_oath_events", None)
+            if pend:
+                ev_list = list(pend)
+                pend.clear()
+                for evn in ev_list:
+                    self._trigger_oath_violation(evn, cp)
+        cur_coins = int(getattr(self.player, "coins", 0))
+        if self._last_oath_coins is not None and cur_coins < self._last_oath_coins:
+            self._trigger_oath_violation("coins_update", self.player)
+        self._last_oath_coins = cur_coins
+
+    def _handle_dialogue_post_actions(self):
+        if self.dialogue_scene.pending_oath_events:
+            evs = list(self.dialogue_scene.pending_oath_events)
+            self.dialogue_scene.pending_oath_events.clear()
+            for evn in evs:
+                self._trigger_oath_violation(evn, self.player)
+        self._sync_oath_player_modifiers()
+        if self.dialogue_scene.request_open_shop is not None:
+            sk = self.dialogue_scene.request_open_shop
+            self.dialogue_scene.request_open_shop = None
+            self.shop_chat.open(sk, self.current_room)
+            play_sound("chat_ping")
+        if self.dialogue_scene.pending_oath_cutscene is not None:
+            oid, npc_key, tgt = self.dialogue_scene.pending_oath_cutscene
+            self.dialogue_scene.pending_oath_cutscene = None
+            fpos = (float(tgt.x), float(tgt.y)) if tgt is not None else None
+            ppos = (float(self.player.x), float(self.player.y)) if self.player is not None else None
+            self.cutscene = CutsceneManager(
+                kind="oath_ceremony",
+                hero_id=self.player.hero_id if self.player is not None else "isaac",
+                npc_key=npc_key,
+                oath_id=oid,
+                focus_pos=fpos,
+                player_pos=ppos,
+            )
+            self.state = "CUTSCENE"
 
     def _draw_interact_prompts(self, screen, world_ox=0, ix=0, iy=0):
         if self.dialogue_scene.active or self.shop_chat.active or self.pending_pedestal_prompt is not None:
             return
         if self.player is None or self.player.is_dead() or self.current_room is None:
             return
-        found = self._find_nearest_interactable(self.player, max_dist=84.0)
+        found = self._find_nearest_interactable(self.player, max_dist=84.0, include_terminal=False)
         if found is None:
             return
         kind, obj = found
@@ -2128,7 +2256,11 @@ class Game:
             in_combat = any(getattr(e, "alive", False) for e in getattr(self.current_room, "enemies", ()))
             lbl = ("[E] Рывок сил" if in_combat else "[E] Передохнуть") if ru else ("[E] Adrenaline" if in_combat else "[E] Rest")
         elif kind == "shopkeeper":
-            lbl = "[E] Лавка и торг" if ru else "[E] Shop & Haggle"
+            lbl = "[E] Поговорить с купцом" if ru else "[E] Speak to Merchant"
+        elif kind == "monolith":
+            lbl = "[E] Коснуться монолита" if ru else "[E] Touch Monolith"
+        elif kind == "machine":
+            lbl = "[E] Осмотреть механизм" if ru else "[E] Inspect Device"
         else:
             lbl = "[E] Поговорить" if ru else "[E] Talk"
         surf = render_text_cached(self.ui.font_tiny, lbl, (246, 246, 246))
@@ -2194,14 +2326,30 @@ class Game:
 
         for e in self.current_room.enemies:
             if e.alive and math.hypot(e.x - bx, e.y - by) <= blast_r:
-                e.take_damage(42.0)
+                hp_b = float(getattr(e, "hp", 0.0))
+                try:
+                    e.take_damage(42.0, armor_pierce=1.0)
+                except TypeError:
+                    e.take_damage(42.0)
+                dealt_b = max(1.0, hp_b - float(getattr(e, "hp", hp_b))) if hp_b > 0 else 42.0
+                self.particles.append(DamageNumberParticle(e.x, e.y - getattr(e, "radius", 14.0), dealt_b, is_armor_pierce=True))
                 if not e.alive:
                     self.account_manager.record_stat("explosion_kills", 1)
         for b in self.current_room.bosses:
             if b.alive and math.hypot(b.x - bx, b.y - by) <= blast_r + b.radius:
-                b.take_damage(42.0)
+                hp_b = float(getattr(b, "hp", 0.0))
+                try:
+                    b.take_damage(42.0, armor_pierce=1.0)
+                except TypeError:
+                    b.take_damage(42.0)
+                dealt_b = max(1.0, hp_b - float(getattr(b, "hp", hp_b))) if hp_b > 0 else 42.0
+                self.particles.append(DamageNumberParticle(b.x, b.y - getattr(b, "radius", 24.0), dealt_b, is_armor_pierce=True))
                 if not b.alive:
                     self.account_manager.record_stat("explosion_kills", 1)
+        for tt in getattr(self.current_room, "combat_totems", ()):
+            if getattr(tt, "alive", False) and math.hypot(tt.x - bx, tt.y - by) <= blast_r + tt.radius:
+                tt.take_damage(42.0)
+                self.particles.append(DamageNumberParticle(tt.x, tt.y - 14.0, 42.0, is_armor_pierce=True))
         self.quest_manager.trigger(self, "explosion_hit")
 
         for cp in self._get_active_players():
@@ -2282,6 +2430,7 @@ class Game:
             spd = random.uniform(1.4, 4.2)
             self.particles.append(SplashParticle(bx, by, math.cos(ang) * spd, math.sin(ang) * spd, (232, 232, 232), 3, 16))
         dmg = max(2.0, t_obj.get_effective_damage() * 0.85)
+        ap_shot = float(getattr(t_obj, "armor_pierce", 0.0))
         for tgt in all_targets:
             if tgt.alive and math.hypot(tgt.x - bx, tgt.y - by) <= br + tgt.radius:
                 was_alive_t = tgt.alive
@@ -2289,9 +2438,19 @@ class Game:
                 dy = tgt.y - by
                 dist = math.hypot(dx, dy) or 1.0
                 kb = 5.0 if getattr(t_obj, "shockwave", False) else 2.6
-                tgt.take_damage(dmg, (dx / dist) * kb, (dy / dist) * kb)
+                hp_b = float(getattr(tgt, "hp", 0.0))
+                try:
+                    tgt.take_damage(dmg, (dx / dist) * kb, (dy / dist) * kb, armor_pierce=ap_shot)
+                except TypeError:
+                    tgt.take_damage(dmg, (dx / dist) * kb, (dy / dist) * kb)
+                dealt_d = max(0.5, hp_b - float(getattr(tgt, "hp", hp_b))) if hp_b > 0 else dmg
+                self.particles.append(DamageNumberParticle(tgt.x, tgt.y - getattr(tgt, "radius", 14.0), dealt_d, is_armor_pierce=(ap_shot > 0.05)))
                 if not tgt.alive and was_alive_t:
                     self.account_manager.record_stat("explosion_kills", 1)
+        for tt in getattr(self.current_room, "combat_totems", ()):
+            if getattr(tt, "alive", False) and math.hypot(tt.x - bx, tt.y - by) <= br + tt.radius:
+                tt.take_damage(dmg)
+                self.particles.append(DamageNumberParticle(tt.x, tt.y - 14.0, dmg))
         self.quest_manager.trigger(self, "explosion_hit")
 
     def _tick_enemy_statuses(self, tgt, sim_dt):
@@ -2312,6 +2471,52 @@ class Game:
             return sim_dt * 0.35
         return sim_dt
 
+    def _apply_player_hit_feedback(
+        self,
+        owner,
+        tx,
+        ty,
+        trad,
+        dmg_dealt,
+        all_targets,
+        is_crit=False,
+        is_counter=False,
+        is_armor_pierce=False,
+        register_combo=True,
+    ):
+        if owner is not None and hasattr(owner, "combo"):
+            if register_combo:
+                owner.combo.register_hit(1)
+            self.particles.append(
+                DamageNumberParticle(
+                    tx,
+                    ty - float(trad),
+                    dmg_dealt,
+                    is_crit=bool(is_crit),
+                    is_counter=bool(is_counter),
+                    is_armor_pierce=bool(is_armor_pierce),
+                )
+            )
+            if is_counter or is_crit:
+                self._trigger_shake(3.4 if is_counter else 2.8, 7.0)
+            if owner.combo.can_trigger_shockwave():
+                owner.combo.consume_shockwave()
+                self.particles.append(RingParticle(tx, ty, 118, (250, 250, 250), 16, 2))
+                self._trigger_shake(4.5, 8.0)
+                sw_dmg = max(2.0, owner.get_effective_damage() * 0.85)
+                for nt in all_targets:
+                    if not getattr(nt, "alive", False):
+                        continue
+                    nr = float(getattr(nt, "radius", 14.0))
+                    if math.hypot(nt.x - tx, nt.y - ty) <= 118.0 + nr:
+                        hp_b = float(getattr(nt, "hp", 0.0))
+                        try:
+                            nt.take_damage(sw_dmg, armor_pierce=0.65)
+                        except TypeError:
+                            nt.take_damage(sw_dmg)
+                        dealt_sw = max(0.5, hp_b - float(getattr(nt, "hp", hp_b))) if hp_b > 0 else sw_dmg
+                        self.particles.append(DamageNumberParticle(nt.x, nt.y - nr, dealt_sw, is_shockwave=True))
+
     def _trigger_active_item(self, cp=None):
         target_p = cp if cp is not None else self.player
         if target_p is None or self.current_room is None:
@@ -2323,6 +2528,8 @@ class Game:
             self.particles,
         )
         if ok:
+            if any(getattr(e, "alive", False) for e in getattr(self.current_room, "enemies", ()) + getattr(self.current_room, "bosses", ())):
+                self._trigger_oath_violation("active_used_combat", target_p)
             self.account_manager.record_stat("active_uses", 1)
             self.achievement_manager.evaluate()
             it = target_p.active_item
@@ -2333,6 +2540,9 @@ class Game:
         it = target_p.active_item
         if code == "no_charge" and it is not None:
             self.ui.show_banner(tr("relic_no_charge"), f"{tr_item_name(it)} ({extra})", duration=55.0)
+        elif code == "sealed":
+            unit = "с" if GAME_SETTINGS.get("language", "ru") == "ru" else "s"
+            self.ui.show_banner(tr("relic_sealed"), f"{tr_item_name(it) if it else ''} ({extra}{unit})", duration=55.0)
         elif code == "no_pedestals":
             self.ui.show_banner(tr("relic_no_pedestals"), tr_item_name(it) if it else "", duration=55.0)
         elif code == "hp_full":
@@ -2349,6 +2559,28 @@ class Game:
         res = cp.try_melee(aim_x, aim_y, self.current_room, targets, self.enemy_projectiles, self.particles, shots=self.shots)
         if not res.get("hit"):
             return False
+        melee_events = list(getattr(cp, "melee_hit_events", ()))
+        if hasattr(cp, "melee_hit_events"):
+            cp.melee_hit_events.clear()
+        for ev in melee_events:
+            self._apply_player_hit_feedback(
+                cp,
+                ev["x"],
+                ev["y"],
+                14.0,
+                ev["damage"],
+                targets,
+                is_crit=ev.get("is_crit", False),
+                is_counter=ev.get("is_counter", False),
+                is_armor_pierce=ev.get("is_armor_pierce", False),
+                register_combo=False,
+            )
+        # Allow melee cleave to shatter active CombatTotem structures too
+        for tt in getattr(self.current_room, "combat_totems", ()):
+            if getattr(tt, "alive", False) and math.hypot(tt.x - cp.x, tt.y - cp.y) <= 104.0 + tt.radius:
+                tt_dmg = max(3.0, cp.get_effective_damage() * 1.45)
+                tt.take_damage(tt_dmg)
+                self._apply_player_hit_feedback(cp, tt.x, tt.y, tt.radius, tt_dmg, targets, is_armor_pierce=True, register_combo=True)
         if res["enemies_hit"] > 0 or res["obstacles_broken"] > 0 or res["deflected"] > 0:
             self._trigger_shake(5.2 if res.get("finisher") else 4.0, 10.0 if res.get("finisher") else 8.0)
         if res["enemies_hit"] > 0:
@@ -2601,6 +2833,8 @@ class Game:
 
     def _add_resonance(self, amount, player=None):
         mult = float(getattr(player, "resonance_gain_mult", 1.0)) if player is not None else 1.0
+        if player is not None:
+            mult *= float(getattr(player, "_oath_res_mult", 1.0))
         if self.game_mode == "eclipse_curse" and mult < 2.0:
             mult *= 2.2
         self.resonance = clamp(float(getattr(self, "resonance", 0.0)) + float(amount) * mult, 0.0, 100.0)
@@ -2682,7 +2916,10 @@ class Game:
             return
         if self.dialogue_scene.active:
             self.dialogue_scene.update(dt)
+            self._handle_dialogue_post_actions()
             return
+        self._handle_dialogue_post_actions()
+        self._sync_oath_player_modifiers()
         if self.shop_chat.active:
             self.shop_chat.update(dt)
             return
@@ -2754,6 +2991,8 @@ class Game:
                 if self.touch.dash_pressed and not self.editor.active:
                     if self.player.try_dash(mx, my, self.particles, shots=self.shots, enemies=all_targets_dash):
                         self.account_manager.record_stat("dashes_used", 1)
+                        if all_targets_dash:
+                            self._trigger_oath_violation("combat_dash", self.player)
                 t_actions = self.touch.consume_actions()
                 if t_actions.get("pause"):
                     self.touch.reset()
@@ -2773,12 +3012,13 @@ class Game:
                     self.player.trigger_bomb_cd()
                     self.bombs.append(ActiveBomb(self.player.x, self.player.y, self.player.has_sad_bombs, owner=self.player))
                     self.account_manager.record_stat("bombs_used", 1)
+                    self._trigger_oath_violation("place_bomb", self.player)
                 if t_actions.get("relic"):
                     self._trigger_active_item(self.player)
                 if t_actions.get("eclipse") and not self.editor.active and self.resonance >= 100.0:
                     self.trigger_eclipse_nova()
                 if t_actions.get("interact") and not self.editor.active:
-                    used_prop = self._try_room_interact(self.player)
+                    used_prop = self._try_room_interact(self.player, allow_terminal=False)
                     if not used_prop:
                         used_t = self._interact_computer_terminal(self.current_room, self.player)
                         if not used_t and self.resonance >= 100.0:
@@ -2792,6 +3032,8 @@ class Game:
             if p1_alive and p1_dash_keys and not self.editor.active:
                 if self.player.try_dash(mx, my, self.particles, shots=self.shots, enemies=all_targets_dash):
                     self.account_manager.record_stat("dashes_used", 1)
+                    if all_targets_dash:
+                        self._trigger_oath_violation("combat_dash", self.player)
 
             if p2_active:
                 p2_mx = (1 if self._key_pressed(keys, pygame.K_l) else 0) - (1 if self._key_pressed(keys, pygame.K_j) else 0)
@@ -2835,6 +3077,7 @@ class Game:
                             self.player2.trigger_bomb_cd()
                             self.bombs.append(ActiveBomb(self.player2.x, self.player2.y, self.player2.has_sad_bombs, owner=self.player2))
                             self.account_manager.record_stat("bombs_used", 1)
+                            self._trigger_oath_violation("place_bomb", self.player2)
                         if net_in.get("relic"):
                             self._trigger_active_item(self.player2)
                         if net_in.get("cycle_relic"):
@@ -2890,10 +3133,21 @@ class Game:
                         was_alive_t = tgt.alive
                         dx_s, dy_s = tgt.x - sx, tgt.y - sy
                         d_s = math.hypot(dx_s, dy_s) or 1.0
-                        tgt.take_damage(s_dmg, (dx_s / d_s) * 4.5, (dy_s / d_s) * 4.5)
+                        hp_b = float(getattr(tgt, "hp", 0.0))
+                        is_v = bool(getattr(tgt, "is_vulnerable", lambda: False)())
+                        try:
+                            tgt.take_damage(s_dmg, (dx_s / d_s) * 4.5, (dy_s / d_s) * 4.5, armor_pierce=0.5)
+                        except TypeError:
+                            tgt.take_damage(s_dmg, (dx_s / d_s) * 4.5, (dy_s / d_s) * 4.5)
+                        dealt_s = max(0.5, hp_b - float(getattr(tgt, "hp", hp_b))) if hp_b > 0 else s_dmg
+                        self._apply_player_hit_feedback(cp, tgt.x, tgt.y, tgt.radius, dealt_s, all_targets_dash, is_counter=is_v, is_armor_pierce=True, register_combo=True)
                         self.quest_manager.trigger(self, "jump_slam")
                         if not tgt.alive and was_alive_t:
                             self.account_manager.record_stat("slam_kills", 1)
+                for tt in getattr(self.current_room, "combat_totems", ()):
+                    if getattr(tt, "alive", False) and math.hypot(tt.x - sx, tt.y - sy) <= s_rad + tt.radius:
+                        tt.take_damage(s_dmg)
+                        self.particles.append(DamageNumberParticle(tt.x, tt.y - tt.radius, s_dmg))
 
         mod_manager.dispatch_update(self, sim_dt)
 
@@ -2965,7 +3219,19 @@ class Game:
                     if cp.hp + cp.soul_hp + cp.black_hp > 1:
                         cp.take_damage(1, ignore_invuln=True)
 
-        was_alive = {id(obs) for obs in self.current_room.obstacles if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock", "broken_wall", "crate")}
+        check_shatter = bool(
+            self.bombs
+            or any(getattr(t, "explosive", False) or getattr(t, "explode_on_death", False) for t in self.shots)
+        )
+        was_alive = (
+            {
+                id(obs)
+                for obs in self.current_room.obstacles
+                if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock", "broken_wall", "crate")
+            }
+            if check_shatter
+            else None
+        )
 
         for b_obj in self.bombs:
             b_obj.update(sim_dt)
@@ -2995,9 +3261,14 @@ class Game:
                 if t_obj._holy_cd <= 0.0:
                     t_obj._holy_cd = 10.0
                     aura_dmg = max(0.8, t_obj.get_effective_damage() * 0.28)
+                    aura_pad = t_obj.radius + 28.0
                     for tgt in all_targets:
-                        if tgt.alive and math.hypot(tgt.x - t_obj.x, tgt.y - t_obj.y) <= t_obj.radius + 28.0 + tgt.radius:
-                            tgt.take_damage(aura_dmg)
+                        if tgt.alive:
+                            adx = tgt.x - t_obj.x
+                            ady = tgt.y - t_obj.y
+                            ar = aura_pad + tgt.radius
+                            if adx * adx + ady * ady <= ar * ar:
+                                tgt.take_damage(aura_dmg)
             if not t_obj.alive:
                 if t_obj.splitting:
                     t_obj.splitting = False
@@ -3014,7 +3285,10 @@ class Game:
                     if cp.noclip or cp.air_z > 16.0:
                         continue
                     eff_r = cp.get_effective_radius() if hasattr(cp, "get_effective_radius") else cp.radius
-                    if math.hypot(cp.x - t_obj.x, cp.y - t_obj.y) <= eff_r + t_obj.radius * 0.85:
+                    sdx = cp.x - t_obj.x
+                    sdy = cp.y - t_obj.y
+                    sr = eff_r + t_obj.radius * 0.85
+                    if sdx * sdx + sdy * sdy <= sr * sr:
                         if cp.take_damage(1):
                             self._trigger_shake(4.8, 10.0)
                             self.floor_took_damage = True
@@ -3028,10 +3302,30 @@ class Game:
                         break
                 if hit_self:
                     continue
+            for tt in getattr(self.current_room, "combat_totems", ()):
+                if not getattr(tt, "alive", False) or id(tt) in t_obj.hit_ids:
+                    continue
+                tdx = tt.x - t_obj.x
+                tdy = tt.y - t_obj.y
+                tr_sum = tt.radius + t_obj.radius
+                if tdx * tdx + tdy * tdy <= tr_sum * tr_sum:
+                    t_obj.hit_ids.add(id(tt))
+                    tt_dmg = t_obj.get_effective_damage()
+                    tt.take_damage(tt_dmg)
+                    self._apply_player_hit_feedback(primary_p, tt.x, tt.y, tt.radius, tt_dmg, all_targets, register_combo=True)
+                    play_sound("hit")
+                    if not t_obj.piercing:
+                        t_obj.alive = False
+                        break
+            if not t_obj.alive:
+                continue
             for tgt in all_targets:
                 if not tgt.alive or id(tgt) in t_obj.hit_ids:
                     continue
-                if math.hypot(tgt.x - t_obj.x, tgt.y - t_obj.y) <= tgt.radius + t_obj.radius:
+                tdx = tgt.x - t_obj.x
+                tdy = tgt.y - t_obj.y
+                tr_sum = tgt.radius + t_obj.radius
+                if tdx * tdx + tdy * tdy <= tr_sum * tr_sum:
                     t_obj.hit_ids.add(id(tgt))
                     dmg = t_obj.get_effective_damage()
                     ap_val = float(getattr(t_obj, "armor_pierce", 0.0))
@@ -3042,19 +3336,39 @@ class Game:
                     is_boss_tgt = hasattr(tgt, "boss_key")
                     if is_boss_tgt:
                         dmg *= float(getattr(primary_p, "boss_dmg_mult", 1.0))
-                    crit_ch = float(getattr(primary_p, "crit_chance", 0.0))
-                    if float(getattr(primary_p, "dash_crit_timer", 0.0)) > 0.0:
-                        crit_ch = min(0.92, crit_ch + 0.18)
-                    is_crit_hit = crit_ch > 0.0 and random.random() < crit_ch
-                    if is_crit_hit:
-                        dmg *= 1.55
+                    is_crit_hit = bool(getattr(t_obj, "is_crit", False))
+                    if not is_crit_hit:
+                        crit_ch = float(getattr(primary_p, "crit_chance", 0.0))
+                        if float(getattr(primary_p, "dash_crit_timer", 0.0)) > 0.0:
+                            crit_ch = min(0.92, crit_ch + 0.18)
+                        if crit_ch > 0.0 and random.random() < crit_ch:
+                            is_crit_hit = True
+                            dmg *= 1.55
                     kb_mult = (
                         0.25
                         * float(getattr(primary_p, "recoil_force_mult", 1.0))
                         * float(getattr(t_obj, "knockback_mult", 1.0))
                     )
                     was_alive_t = tgt.alive
-                    tgt.take_damage(dmg, t_obj.vx * kb_mult, t_obj.vy * kb_mult)
+                    is_vuln = bool(getattr(tgt, "is_vulnerable", lambda: False)())
+                    hp_before = float(getattr(tgt, "hp", 0.0))
+                    try:
+                        tgt.take_damage(dmg, t_obj.vx * kb_mult, t_obj.vy * kb_mult, armor_pierce=ap_val)
+                    except TypeError:
+                        tgt.take_damage(dmg, t_obj.vx * kb_mult, t_obj.vy * kb_mult)
+                    dealt = max(0.5, hp_before - float(getattr(tgt, "hp", hp_before))) if hp_before > 0 else dmg
+                    self._apply_player_hit_feedback(
+                        primary_p,
+                        tgt.x,
+                        tgt.y,
+                        float(getattr(tgt, "radius", 14.0)),
+                        dealt,
+                        all_targets,
+                        is_crit=is_crit_hit,
+                        is_counter=is_vuln,
+                        is_armor_pierce=(ap_val > 0.05),
+                        register_combo=True,
+                    )
                     if not tgt.alive and was_alive_t and getattr(t_obj, "ambush", False):
                         self.account_manager.record_stat("ambush_kills", 1)
                     if t_obj.poison:
@@ -3064,8 +3378,12 @@ class Game:
                         for tgt2 in all_targets:
                             if tgt2 is tgt or not tgt2.alive or id(tgt2) in t_obj.hit_ids:
                                 continue
-                            if math.hypot(tgt2.x - tgt.x, tgt2.y - tgt.y) <= 160.0:
-                                tgt2.take_damage(max(1.2, dmg * 0.48))
+                            cdx = tgt2.x - tgt.x
+                            cdy = tgt2.y - tgt.y
+                            if cdx * cdx + cdy * cdy <= 25600.0:
+                                chain_d = max(1.2, dmg * 0.48)
+                                tgt2.take_damage(chain_d)
+                                self.particles.append(DamageNumberParticle(tgt2.x, tgt2.y - getattr(tgt2, "radius", 14.0), chain_d))
                                 self.particles.append(LightningArcParticle(tgt.x, tgt.y, tgt2.x, tgt2.y, 10))
                                 arcs += 1
                                 if arcs >= 2:
@@ -3095,15 +3413,17 @@ class Game:
         if len(self.shots) > 160:
             self.shots = self.shots[-140:]
 
-        for obs in self.current_room.obstacles:
-            if not obs.alive and id(obs) in was_alive:
-                self._on_obstacle_shattered(obs)
+        if was_alive:
+            for obs in self.current_room.obstacles:
+                if not obs.alive and id(obs) in was_alive:
+                    self._on_obstacle_shattered(obs)
 
         orb_pts = []
         wisp_pts = []
         for cp in alive_players:
             orb_pts.extend(cp.get_orbital_positions())
             wisp_pts.extend(cp.get_wisp_positions())
+        def_pts = orb_pts + wisp_pts
         ai_frozen = self.editor.active and self.editor.freeze_ai
         any_slow_proj = any(cp.slow_projectiles for cp in alive_players)
         proj_dt = 0.0 if ai_frozen else (sim_dt * 0.56 if any_slow_proj else sim_dt)
@@ -3120,28 +3440,40 @@ class Game:
                         self.particles.append(RingParticle(pr.x, pr.y, int(getattr(pr, "blast_radius", 52)), (236, 236, 236), 14, width=2))
                         br_p = float(getattr(pr, "blast_radius", 52.0))
                         for cp in alive_players:
-                            if cp.air_z <= 8.0 and math.hypot(cp.x - pr.x, cp.y - pr.y) <= br_p + cp.radius * 0.6:
-                                if cp.take_damage(pr.damage):
-                                    self._trigger_shake(5.0, 12.0)
-                                    self.floor_took_damage = True
-                                    self.room_took_damage = True
+                            if cp.air_z <= 8.0:
+                                bdx = cp.x - pr.x
+                                bdy = cp.y - pr.y
+                                b_lim = br_p + cp.radius * 0.6
+                                if bdx * bdx + bdy * bdy <= b_lim * b_lim:
+                                    if cp.take_damage(pr.damage):
+                                        self._trigger_shake(5.0, 12.0)
+                                        self.floor_took_damage = True
+                                        self.room_took_damage = True
                     continue
                 blocked = False
-                for ox, oy in orb_pts + wisp_pts:
-                    if math.hypot(pr.x - ox, pr.y - oy) <= pr.radius + 9.0:
+                block_r = pr.radius + 9.0
+                block_r2 = block_r * block_r
+                for ox, oy in def_pts:
+                    pdx = pr.x - ox
+                    pdy = pr.y - oy
+                    if pdx * pdx + pdy * pdy <= block_r2:
                         pr.alive = False
                         blocked = True
                         break
                 if blocked:
                     continue
                 for cp in alive_players:
-                    if cp.air_z <= 8.0 and math.hypot(pr.x - cp.x, pr.y - cp.y) <= pr.radius + cp.radius - 2:
-                        if cp.take_damage(pr.damage):
-                            self._trigger_shake(5.5, 12.0)
-                            self.floor_took_damage = True
-                            self.room_took_damage = True
-                        pr.alive = False
-                        break
+                    if cp.air_z <= 8.0:
+                        cdx = pr.x - cp.x
+                        cdy = pr.y - cp.y
+                        cr = pr.radius + cp.radius - 2.0
+                        if cr > 0.0 and cdx * cdx + cdy * cdy <= cr * cr:
+                            if cp.take_damage(pr.damage):
+                                self._trigger_shake(5.5, 12.0)
+                                self.floor_took_damage = True
+                                self.room_took_damage = True
+                            pr.alive = False
+                            break
         self.enemy_projectiles = [pr for pr in self.enemy_projectiles if pr.alive]
         if len(self.enemy_projectiles) > 120:
             self.enemy_projectiles = self.enemy_projectiles[-100:]
@@ -3150,6 +3482,11 @@ class Game:
             for ally in cp.allies:
                 ally.update(cp, all_targets, sim_dt)
             cp.allies = [a for a in cp.allies if a.alive]
+            for comp in getattr(cp, "companions", ()):
+                if getattr(comp, "alive", False):
+                    comp.update(cp, self.current_room, all_targets, self.enemy_projectiles, self.shots, self.particles, sim_dt)
+            if hasattr(cp, "companions"):
+                cp.companions = [c for c in cp.companions if getattr(c, "alive", False)]
 
         if not ai_frozen:
             for e in self.current_room.enemies:
@@ -3167,14 +3504,19 @@ class Game:
                     self._trigger_shake(5.5, 12.0)
                     self.particles.append(RingParticle(sx, sy, int(s_r), (236, 236, 236), 16, width=2))
                     for cp in alive_players:
-                        if cp.air_z <= 8.0 and math.hypot(cp.x - sx, cp.y - sy) <= s_r + cp.radius * 0.5:
-                            if cp.take_damage(s_dmg):
-                                self.floor_took_damage = True
-                                self.room_took_damage = True
+                        if cp.air_z <= 8.0:
+                            sdx = cp.x - sx
+                            sdy = cp.y - sy
+                            slim = s_r + cp.radius * 0.5
+                            if sdx * sdx + sdy * sdy <= slim * slim:
+                                if cp.take_damage(s_dmg):
+                                    self.floor_took_damage = True
+                                    self.room_took_damage = True
                 pe = getattr(e, "pending_explosion", None)
                 if pe is not None:
                     e.pending_explosion = None
                     ex, ey, er = pe[0], pe[1], pe[2]
+                    er2 = er * er
                     self._trigger_shake(7.0, 14.0)
                     self.particles.append(RingParticle(ex, ey, int(er), (244, 244, 244), 18, width=3))
                     for _ in range(12):
@@ -3182,11 +3524,17 @@ class Game:
                         spd = random.uniform(1.6, 4.8)
                         self.particles.append(SplashParticle(ex, ey, math.cos(ang) * spd, math.sin(ang) * spd, (226, 226, 226), 3, 18))
                     for obs in self.current_room.obstacles:
-                        if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock") and math.hypot(obs.rect.centerx - ex, obs.rect.centery - ey) <= er:
-                            if obs.explode():
-                                self._on_obstacle_shattered(obs)
+                        if obs.alive and obs.kind in ("poop", "urn", "barrier", "turret", "rock"):
+                            odx = obs.rect.centerx - ex
+                            ody = obs.rect.centery - ey
+                            if odx * odx + ody * ody <= er2:
+                                if obs.explode():
+                                    self._on_obstacle_shattered(obs)
                     for cp in alive_players:
-                        if math.hypot(cp.x - ex, cp.y - ey) <= er + cp.radius * 0.5:
+                        edx = cp.x - ex
+                        edy = cp.y - ey
+                        elim = er + cp.radius * 0.5
+                        if edx * edx + edy * edy <= elim * elim:
                             if cp.take_damage(1):
                                 self.floor_took_damage = True
                                 self.room_took_damage = True
@@ -3196,24 +3544,36 @@ class Game:
                     wx, wy, wr = pw[0], pw[1], pw[2]
                     self.particles.append(RingParticle(wx, wy, int(wr), (220, 220, 220), 16, width=2))
                     for cp in alive_players:
-                        if cp.air_z <= 8.0 and math.hypot(cp.x - wx, cp.y - wy) <= wr + cp.radius * 0.5:
-                            if cp.take_damage(1):
-                                self._trigger_shake(4.5, 10.0)
-                                self.floor_took_damage = True
-                                self.room_took_damage = True
+                        if cp.air_z <= 8.0:
+                            wdx = cp.x - wx
+                            wdy = cp.y - wy
+                            wlim = wr + cp.radius * 0.5
+                            if wdx * wdx + wdy * wdy <= wlim * wlim:
+                                if cp.take_damage(1):
+                                    self._trigger_shake(4.5, 10.0)
+                                    self.floor_took_damage = True
+                                    self.room_took_damage = True
 
                 if not e.alive:
                     continue
                 for cp in alive_players:
-                    if cp.air_z <= 8.0 and math.hypot(e.x - cp.x, e.y - cp.y) <= e.radius + cp.radius - 2:
-                        if cp.take_damage(1):
-                            self._trigger_shake(5.0, 12.0)
-                            self.floor_took_damage = True
-                            self.room_took_damage = True
+                    if cp.air_z <= 8.0:
+                        cdx = e.x - cp.x
+                        cdy = e.y - cp.y
+                        cr = e.radius + cp.radius - 2.0
+                        if cr > 0.0 and cdx * cdx + cdy * cdy <= cr * cr:
+                            if cp.take_damage(1):
+                                self._trigger_shake(5.0, 12.0)
+                                self.floor_took_damage = True
+                                self.room_took_damage = True
                 orb_dmg = 4.0 if any(cp.eclipse_aura for cp in alive_players) else 2.5
-                if getattr(e, "orbital_hit_cd", 0.0) <= 0:
+                if getattr(e, "orbital_hit_cd", 0.0) <= 0 and orb_pts:
+                    or_r = e.radius + 9.0
+                    or_r2 = or_r * or_r
                     for ox, oy in orb_pts:
-                        if math.hypot(e.x - ox, e.y - oy) <= e.radius + 9.0:
+                        odx = e.x - ox
+                        ody = e.y - oy
+                        if odx * odx + ody * ody <= or_r2:
                             e.take_damage(orb_dmg)
                             e.orbital_hit_cd = 12.0
                             break
@@ -3312,6 +3672,32 @@ class Game:
                                 self.room_took_damage = True
             new_bosses.append(b)
         self.current_room.bosses = new_bosses
+
+        if not ai_frozen:
+            if getattr(self.current_room, "floor_hazards", None):
+                kept_hz = []
+                for hz in self.current_room.floor_hazards:
+                    events = hz.update(alive_players, sim_dt, room=self.current_room)
+                    for ev_kind, ev_obj in events:
+                        if ev_kind == "player_damaged":
+                            self._trigger_shake(4.5, 9.0)
+                            self.floor_took_damage = True
+                            self.room_took_damage = True
+                        elif ev_kind == "mortar_blast":
+                            self.particles.append(RingParticle(ev_obj.x, ev_obj.y, int(ev_obj.radius), (236, 236, 236), 14, width=2))
+                    if hz.alive:
+                        kept_hz.append(hz)
+                self.current_room.floor_hazards = kept_hz
+            if getattr(self.current_room, "combat_totems", None):
+                live_units = [e for e in self.current_room.enemies if e.alive] + [b for b in self.current_room.bosses if b.alive]
+                kept_tt = []
+                for tt in self.current_room.combat_totems:
+                    tt.update(live_units, sim_dt)
+                    if tt.alive:
+                        kept_tt.append(tt)
+                    else:
+                        self.particles.append(RingParticle(tt.x, tt.y, 28, (242, 242, 242), 12, 2))
+                self.current_room.combat_totems = kept_tt
 
         if self.game_mode == "endless_abyss" and not self.editor.active:
             if not self.current_room.enemies and not self.current_room.bosses:
@@ -3510,48 +3896,7 @@ class Game:
                 break
         self.current_room.pedestals = [p for p in self.current_room.pedestals if p.alive]
 
-        for mon in self.current_room.monoliths:
-            if mon.alive:
-                for cp in alive_players:
-                    if math.hypot(mon.x - cp.x, mon.y - cp.y) <= cp.radius + mon.radius:
-                        res = mon.interact(cp)
-                        if res:
-                            self.account_manager.record_stat("monoliths_activated", 1)
-                            self.quest_manager.trigger(self, "secret_or_lore", 1)
-                            self.achievement_manager.evaluate()
-                            play_sound("pickup")
-                            self.ui.show_banner(res[0], res[1], 140.0)
-                            break
-
-        for npc in self.current_room.mystical_npcs:
-            if npc.alive:
-                for cp in alive_players:
-                    if math.hypot(npc.x - cp.x, npc.y - cp.y) <= cp.radius + npc.radius:
-                        res = npc.interact(cp, self.current_room)
-                        if res:
-                            play_sound("item")
-                            self.ui.show_banner(res[0], res[1], 140.0)
-                            break
-
-        for beg in self.current_room.beggars:
-            if beg.alive:
-                for cp in alive_players:
-                    if math.hypot(beg.x - cp.x, beg.y - cp.y) <= cp.radius + beg.radius:
-                        res = beg.interact(cp, self.current_room)
-                        if res:
-                            self.account_manager.record_stat("beggar_uses", 1)
-                            self.achievement_manager.evaluate()
-                            play_sound("beggar")
-                            break
-
-        for mac in self.current_room.machines:
-            if mac.alive:
-                for cp in alive_players:
-                    if math.hypot(mac.x - cp.x, mac.y - cp.y) <= cp.radius + mac.radius:
-                        if mac.interact(cp, self.current_room):
-                            self.account_manager.record_stat("machine_uses", 1)
-                            self.achievement_manager.evaluate()
-                        break
+        # Alpha 2.2: Monoliths, Mystical NPCs, Beggars, and Machines open rich interactive DialogueScene via [E]/[G]/[Enter]/click instead of silent bump triggers.
 
         if self.current_room.sacrifice_spike is not None:
             sp = self.current_room.sacrifice_spike
@@ -3720,7 +4065,41 @@ class Game:
                 ls = ent.get_light_source()
                 if ls is not None:
                     extras.append(ls)
+        for cp in self._get_active_players():
+            for comp in getattr(cp, "companions", ()):
+                if getattr(comp, "alive", False) and hasattr(comp, "get_light_source"):
+                    ls = comp.get_light_source()
+                    if ls is not None:
+                        extras.append(ls)
         return extras
+
+    def _render_cutscene_world_surface(self):
+        if self.current_room is None or self.player is None:
+            return None
+        vw = get_view_width()
+        if self._cutscene_world_buf is None or self._cutscene_world_buf.get_width() != vw:
+            self._cutscene_world_buf = pygame.Surface((vw, SCREEN_HEIGHT))
+        surf = self._cutscene_world_buf
+        surf.fill((5, 5, 5))
+        world_ox = get_world_offset_x()
+        w_surf = self._world_surf if world_ox > 0 else surf
+        focus_p = self._primary_alive_player() or self.player
+        light_srcs = self.lighting.build_light_sources(focus_p.x, focus_p.y, self.current_room, aim_dir=focus_p.facing, extra_lights=self._collect_lights(self.current_room))
+        if hasattr(self.current_room, "draw_floor") and hasattr(self.current_room, "draw_objects"):
+            self.current_room.draw_floor(w_surf, self.time_acc)
+            self.current_room.draw_objects(w_surf, self.time_acc, light_sources=light_srcs)
+        else:
+            self.current_room.draw(w_surf, self.time_acc, light_sources=light_srcs)
+        for b in self.current_room.bosses:
+            b.draw(w_surf, light_sources=light_srcs)
+        for cp in self._get_active_players():
+            for comp in getattr(cp, "companions", ()):
+                if getattr(comp, "alive", False):
+                    comp.draw(w_surf)
+            cp.draw(w_surf, light_sources=light_srcs)
+        if world_ox > 0:
+            surf.blit(w_surf, (world_ox, 0))
+        return surf
 
     def _draw_playing(self):
         if self.current_room is None:
@@ -3758,6 +4137,8 @@ class Game:
                 time_acc=self.time_acc,
                 lantern_fuel=fuel,
             )
+            if hasattr(self.current_room, "draw_floor_tactical"):
+                self.current_room.draw_floor_tactical(world, self.time_acc)
             self.current_room.draw_objects(world, self.time_acc, light_sources=light_srcs)
             shadows_on_floor = True
         else:
@@ -3769,14 +4150,23 @@ class Game:
             p.draw(world, self.ui.font_tiny, has_sale)
         for ped in self.current_room.pedestals:
             ped.draw(world, self.ui.font_tiny, has_sale)
+        for tt in getattr(self.current_room, "combat_totems", ()):
+            tt.draw(world)
         for b_obj in self.bombs:
             b_obj.draw(world)
         for e in self.current_room.enemies:
+            if e.alive and hasattr(e, "draw_floor_telegraph"):
+                e.draw_floor_telegraph(world)
             e.draw(world, light_sources=light_srcs)
         for b in self.current_room.bosses:
+            if b.alive and hasattr(b, "draw_floor_telegraph"):
+                b.draw_floor_telegraph(world)
             b.draw(world, light_sources=light_srcs)
         draw_death_shatters(world, dt=float(getattr(self, "_last_dt", 1.0)))
         for cp in active_pls:
+            for comp in getattr(cp, "companions", ()):
+                if getattr(comp, "alive", False):
+                    comp.draw(world)
             cp.draw(world, light_sources=light_srcs)
         if self.coop_enabled or self.lan_host.running:
             for cp in active_pls:
@@ -3822,6 +4212,14 @@ class Game:
             extra_lights=extra_lights,
             skip_shadows=shadows_on_floor,
         )
+        if getattr(focus_p, "blind_timer", 0.0) > 0.0:
+            veil = getattr(self, "_blind_veil", None)
+            if veil is None or veil.get_size() != world.get_size():
+                veil = pygame.Surface(world.get_size(), pygame.SRCALPHA)
+                veil.fill((6, 6, 6, 255))
+                self._blind_veil = veil
+            veil.set_alpha(int(min(155, focus_p.blind_timer * 1.45)))
+            world.blit(veil, (0, 0))
         for b in self.current_room.bosses:
             if hasattr(b, "draw_post_light"):
                 b.draw_post_light(world, self.ui.font_tiny)
@@ -3853,6 +4251,7 @@ class Game:
             p2=self.player2 if self.coop_enabled else None,
             computer_hint=comp_hint,
             resonance=self.resonance,
+            oath_manager=self.oath_manager,
         )
         if self.state == "PLAYING" and not self.editor.active and not self.console.open:
             self.touch.draw(self.screen, self.player, self.ui, near_terminal=interact_ready, resonance=self.resonance)
@@ -3966,12 +4365,542 @@ class Game:
             return (pygame.Rect(mx + 16, my + 228, bw, 32), pygame.Rect(mx + 16 + bw + gap, my + 228, bw, 32))
         return (pygame.Rect(mx + 26, my + 262, 194, 34), pygame.Rect(mx + 230, my + 262, 194, 34))
 
+    def _menu_nav_grid_rects(self):
+        vw = get_view_width()
+        if self.coop_enabled:
+            panel_rect = pygame.Rect(vw // 2 - 568, 632, 1136, 30)
+            cw = (panel_rect.w - 12 - 24) // 4
+            cards = [pygame.Rect(panel_rect.x + 6 + i * (cw + 8), panel_rect.y + 3, cw, 24) for i in range(4)]
+            return panel_rect, cards
+        hx, mx, _, hero_w, _ = self._menu_card_metrics()
+        gx0 = hx + hero_w + 10
+        gx1 = mx - 10
+        gw = max(180, gx1 - gx0)
+        panel_rect = pygame.Rect(gx0, 248, gw, 218)
+        pad = 8
+        top_off = 26
+        gap = 8
+        cw = (gw - pad * 2 - gap) // 2
+        ch = (panel_rect.h - top_off - pad - gap) // 2
+        cards = []
+        for idx in range(4):
+            r = idx // 2
+            c = idx % 2
+            cards.append(pygame.Rect(panel_rect.x + pad + c * (cw + gap), panel_rect.y + top_off + r * (ch + gap), cw, ch))
+        return panel_rect, cards
+
+    def _activate_nav_grid_item(self, idx):
+        self.hover_nav_grid = idx
+        if idx == 0:
+            self.prev_state = "MENU"
+            self.hover_modes_idx = self.selected_mode_idx
+            self.hover_modes_btn = ""
+            self.state = "GAME_MODES"
+            self.fade_alpha = 180.0
+        elif idx == 1:
+            self.prev_state = "MENU"
+            self.acc_tab = 2
+            self.acc_input_mode = ""
+            self.acc_input_buf = ""
+            self.acc_status = ""
+            self.state = "ACCOUNTS"
+            self.fade_alpha = 180.0
+        elif idx == 2:
+            self.prev_state = "MENU"
+            self.hover_lb_btn = ""
+            self.lb_scroll = 0
+            self.state = "LEADERBOARD"
+            self.fade_alpha = 180.0
+        elif idx == 3:
+            self.prev_state = "MENU"
+            self.mod_browser.on_enter()
+            self.state = "MODS"
+            self.fade_alpha = 180.0
+        else:
+            return False
+        return True
+
+    def _game_modes_rects(self):
+        vw = get_view_width()
+        pw, ph = min(1140, vw - 48), 634
+        px, py = vw // 2 - pw // 2, 42
+        cols = 2
+        gap_x, gap_y = 14, 10
+        cw = (pw - 56 - gap_x) // cols
+        ch = 72
+        cards = []
+        for idx in range(len(GAME_MODES)):
+            r = idx // cols
+            c = idx % cols
+            cards.append(pygame.Rect(px + 28 + c * (cw + gap_x), py + 84 + r * (ch + gap_y), cw, ch))
+        play_rc = pygame.Rect(px + 28, py + ph - 54, 240, 38)
+        back_rc = pygame.Rect(px + pw - 190, py + ph - 54, 162, 38)
+        return {
+            "panel": pygame.Rect(px, py, pw, ph),
+            "cards": cards,
+            "play": play_rc,
+            "back": back_rc,
+        }
+
+    def _draw_game_modes_hub(self):
+        lang = GAME_SETTINGS.get("language", "ru")
+        self.ui.sync_font_scale(is_phone_layout(self.touch.is_active()))
+        self.screen.fill((5, 5, 5))
+        grc = self._game_modes_rects()
+        panel_rc = grc["panel"]
+        panel = get_panel_surf(panel_rc.w, panel_rc.h, 14, 244, 114, 12)
+        self.screen.blit(panel, panel_rc.topleft)
+
+        title = fit_text_surf(self.ui.font_big, tr("modes_hub_title"), PALETTE["text_main"], panel_rc.w - 56, max_h=28, min_scale=0.58)
+        self.screen.blit(title, (panel_rc.x + 28, panel_rc.y + 14))
+        sub = fit_text_surf(self.ui.font_tiny, tr("modes_hub_sub"), PALETTE["text_muted"], panel_rc.w - 56, max_h=16, min_scale=0.56)
+        self.screen.blit(sub, (panel_rc.x + 28, panel_rc.y + 46))
+        pygame.draw.line(self.screen, (64, 64, 64), (panel_rc.x + 28, panel_rc.y + 70), (panel_rc.right - 28, panel_rc.y + 70), 1)
+
+        for idx, (mkey, card_rc) in enumerate(zip(GAME_MODES, grc["cards"])):
+            active = idx == self.selected_mode_idx
+            hov = idx == self.hover_modes_idx
+            fill = (238, 238, 238) if active else ((42, 42, 42) if hov else (20, 20, 20))
+            border = (254, 254, 254) if active else ((166, 166, 166) if hov else (70, 70, 70))
+            pygame.draw.rect(self.screen, fill, card_rc, border_radius=8)
+            pygame.draw.rect(self.screen, border, card_rc, 2 if active else 1, border_radius=8)
+            fg = (12, 12, 12) if active else PALETTE["text_main"]
+            fg_sub = (36, 36, 36) if active else PALETTE["text_muted"]
+            badge_txt = tr("modes_hub_active") if active else tr("modes_hub_select")
+            badge_w = 88
+            name_s = fit_text_surf(self.ui.font_med, f"{idx + 1}. {tr_mode(mkey).upper()}", fg, card_rc.w - badge_w - 34, max_h=20, min_scale=0.54)
+            self.screen.blit(name_s, (card_rc.x + 14, card_rc.y + 8))
+            b_rc = pygame.Rect(card_rc.right - badge_w - 10, card_rc.y + 8, badge_w, 20)
+            pygame.draw.rect(self.screen, (14, 14, 14) if active else (32, 32, 32), b_rc, border_radius=4)
+            pygame.draw.rect(self.screen, (14, 14, 14) if active else (106, 106, 106), b_rc, 1, border_radius=4)
+            blit_text_fitted(self.screen, b_rc, self.ui.font_tiny, badge_txt, (248, 248, 248) if active else PALETTE["text_main"], pad_x=4)
+            desc_s = fit_text_surf(self.ui.font_tiny, tr_mode_desc(mkey), fg_sub, card_rc.w - 28, max_h=30, min_scale=0.52)
+            self.screen.blit(desc_s, (card_rc.x + 14, card_rc.y + 34))
+
+        seed_txt = f"{tr('menu_seed_btn')}: {self.custom_seed or ('RANDOM' if lang == 'en' else 'СЛУЧАЙНЫЙ')}"
+        seed_s = fit_text_surf(self.ui.font_tiny, seed_txt, PALETTE["text_muted"], panel_rc.w - 460, max_h=18, min_scale=0.54)
+        self.screen.blit(seed_s, (grc["play"].right + 20, grc["play"].centery - seed_s.get_height() // 2))
+
+        for bk, lbl in (("play", tr("modes_hub_play")), ("back", tr("mods_back"))):
+            rc = grc[bk]
+            hov = self.hover_modes_btn == bk
+            is_play = bk == "play"
+            fill = (244, 244, 244) if (hov or is_play) else (26, 26, 26)
+            border = (255, 255, 255) if (hov or is_play) else (110, 110, 110)
+            pygame.draw.rect(self.screen, fill, rc, border_radius=7)
+            pygame.draw.rect(self.screen, border, rc, 1, border_radius=7)
+            blit_text_fitted(self.screen, rc, self.ui.font_small, lbl, (12, 12, 12) if (hov or is_play) else PALETTE["text_main"], pad_x=10)
+
+    def _leaderboard_rects(self):
+        vw = get_view_width()
+        pw, ph = min(1040, vw - 48), 634
+        px, py = vw // 2 - pw // 2, 42
+        sort_keys = ("score", "wins", "floor", "kills", "wave")
+        bw = 132
+        sort_rects = {sk: pygame.Rect(px + 28 + i * (bw + 10), py + 76, bw, 32) for i, sk in enumerate(sort_keys)}
+        rows = [pygame.Rect(px + 28, py + 146 + i * 68, pw - 56, 60) for i in range(6)]
+        back_rc = pygame.Rect(px + pw - 190, py + ph - 52, 162, 36)
+        return {
+            "panel": pygame.Rect(px, py, pw, ph),
+            "sorts": sort_rects,
+            "rows": rows,
+            "back": back_rc,
+        }
+
+    def _draw_leaderboard(self):
+        lang = GAME_SETTINGS.get("language", "ru")
+        self.ui.sync_font_scale(is_phone_layout(self.touch.is_active()))
+        self.screen.fill((5, 5, 5))
+        lrc = self._leaderboard_rects()
+        panel_rc = lrc["panel"]
+        panel = get_panel_surf(panel_rc.w, panel_rc.h, 14, 244, 114, 12)
+        self.screen.blit(panel, panel_rc.topleft)
+
+        self.screen.blit(fit_text_surf(self.ui.font_big, tr("lb_title"), PALETTE["text_main"], panel_rc.w - 56, max_h=28, min_scale=0.58), (panel_rc.x + 28, panel_rc.y + 12))
+        self.screen.blit(fit_text_surf(self.ui.font_tiny, tr("lb_sub"), PALETTE["text_muted"], panel_rc.w - 56, max_h=16, min_scale=0.56), (panel_rc.x + 28, panel_rc.y + 44))
+
+        for sk, s_rc in lrc["sorts"].items():
+            sel = self.lb_sort_key == sk
+            hov = self.hover_lb_btn == f"sort_{sk}"
+            fill = (238, 238, 238) if sel else ((48, 48, 48) if hov else (24, 24, 24))
+            border = (252, 252, 252) if sel else ((140, 140, 140) if hov else (74, 74, 74))
+            pygame.draw.rect(self.screen, fill, s_rc, border_radius=6)
+            pygame.draw.rect(self.screen, border, s_rc, 1, border_radius=6)
+            blit_text_fitted(self.screen, s_rc, self.ui.font_tiny, tr(f"lb_sort_{sk}"), (12, 12, 12) if sel else PALETTE["text_main"], pad_x=8)
+
+        hdr_y = panel_rc.y + 122
+        pygame.draw.line(self.screen, (68, 68, 68), (panel_rc.x + 28, hdr_y + 18), (panel_rc.right - 28, hdr_y + 18), 1)
+        self.screen.blit(fit_text_surf(self.ui.font_tiny, tr("lb_col_rank"), PALETTE["text_dim"], 40, max_h=14), (panel_rc.x + 42, hdr_y))
+        self.screen.blit(fit_text_surf(self.ui.font_tiny, tr("lb_col_player"), PALETTE["text_dim"], 320, max_h=14), (panel_rc.x + 88, hdr_y))
+        best_s = fit_text_surf(self.ui.font_tiny, tr("lb_col_best"), PALETTE["text_dim"], 240, max_h=14)
+        self.screen.blit(best_s, (panel_rc.right - 44 - best_s.get_width(), hdr_y))
+
+        board = self.account_manager.get_leaderboard(sort_by=self.lb_sort_key)
+        max_sc = max(0, len(board) - 6)
+        self.lb_scroll = int(clamp(self.lb_scroll, 0, max_sc))
+        emb_names = EMBLEM_NAMES_EN if lang == "en" else EMBLEM_NAMES_RU
+        if not board:
+            em_s = fit_text_surf(self.ui.font_med, tr("lb_empty"), PALETTE["text_muted"], panel_rc.w - 80, max_h=24)
+            self.screen.blit(em_s, (panel_rc.centerx - em_s.get_width() // 2, panel_rc.centery))
+        else:
+            for i, row_rc in enumerate(lrc["rows"]):
+                idx = self.lb_scroll + i
+                if idx >= len(board):
+                    break
+                entry = board[idx]
+                is_act = bool(entry.get("is_active"))
+                pygame.draw.rect(self.screen, (28, 28, 28) if is_act else (18, 18, 18), row_rc, border_radius=8)
+                pygame.draw.rect(self.screen, (244, 244, 244) if is_act else (68, 68, 68), row_rc, 2 if is_act else 1, border_radius=8)
+                rk_s = fit_text_surf(self.ui.font_big, f"#{entry['rank']}", (250, 250, 250) if entry["rank"] == 1 else PALETTE["text_muted"], 44, max_h=24)
+                self.screen.blit(rk_s, (row_rc.x + 14, row_rc.centery - rk_s.get_height() // 2))
+                emb_lbl = emb_names[entry["emblem"] % len(emb_names)]
+                nm_txt = f"[{entry['tag']}] {entry['name']} · {emb_lbl}" + (f" [{tr('acc_active_badge')}]" if is_act else "")
+                sub_txt = (
+                    f"Побед {entry['wins']} · Ярус {entry['best_floor']} · Волна {entry['best_wave']} · Убийств {entry['kills']} · Достиж. {entry['achievements_count']}"
+                    if lang == "ru"
+                    else f"Wins {entry['wins']} · Floor {entry['best_floor']} · Wave {entry['best_wave']} · Kills {entry['kills']} · Ach {entry['achievements_count']}"
+                )
+                self.screen.blit(fit_text_surf(self.ui.font_med, nm_txt, PALETTE["text_main"], row_rc.w - 260, max_h=20, min_scale=0.54), (row_rc.x + 62, row_rc.y + 8))
+                self.screen.blit(fit_text_surf(self.ui.font_tiny, sub_txt, PALETTE["text_muted"], row_rc.w - 260, max_h=16, min_scale=0.52), (row_rc.x + 62, row_rc.y + 34))
+                score_val = f"{entry['score']} PTS" if self.lb_sort_key == "score" else f"{entry.get(self.lb_sort_key if self.lb_sort_key not in ('floor', 'wave') else ('best_' + self.lb_sort_key), entry['score'])}"
+                sc_s = fit_text_surf(self.ui.font_big, str(score_val), (250, 250, 250), 170, max_h=24)
+                self.screen.blit(sc_s, (row_rc.right - 16 - sc_s.get_width(), row_rc.centery - sc_s.get_height() // 2))
+
+        hov_bk = self.hover_lb_btn == "back"
+        pygame.draw.rect(self.screen, (238, 238, 238) if hov_bk else (28, 28, 28), lrc["back"], border_radius=7)
+        pygame.draw.rect(self.screen, (252, 252, 252) if hov_bk else (112, 112, 112), lrc["back"], 1, border_radius=7)
+        blit_text_fitted(self.screen, lrc["back"], self.ui.font_small, tr("mods_back"), (12, 12, 12) if hov_bk else PALETTE["text_main"], pad_x=10)
+
     def _menu_console_rect(self):
         vw = get_view_width()
         return pygame.Rect(vw - 166, 20, 140, 34)
 
     def _menu_daily_rect(self):
         return pygame.Rect(20, 20, 276, 46)
+
+    def _menu_account_badge_rect(self):
+        _, mx, _, _, menu_w = self._menu_card_metrics()
+        my = 114
+        if self.coop_enabled:
+            vw = get_view_width()
+            return pygame.Rect(vw - 270, 62, 244, 30)
+        return pygame.Rect(mx + 26, my + 306, menu_w - 52, 34)
+
+    def _open_auth_gate(self, tab=None, bind_guest=False, return_to_menu=False):
+        self.auth_bind_guest = bool(bind_guest)
+        self.auth_return_to_menu = bool(return_to_menu)
+        if tab is not None:
+            self.auth_tab = int(tab) % 3
+        elif bind_guest or not self.account_manager.has_registered_accounts():
+            self.auth_tab = 1
+        else:
+            self.auth_tab = 0
+        self.auth_error = ""
+        self.auth_notice = ""
+        self.auth_active_field = "login" if self.auth_tab == 0 else ("reg_user" if self.auth_tab == 1 else "")
+        try:
+            if self.auth_active_field:
+                pygame.key.start_text_input()
+            else:
+                pygame.key.stop_text_input()
+        except Exception:
+            pass
+        self.state = "AUTH_GATE"
+        self.fade_alpha = 140.0
+
+    def _auth_gate_rects(self):
+        vw = get_view_width()
+        pw, ph = min(760, vw - 48), 560
+        px, py = vw // 2 - pw // 2, (SCREEN_HEIGHT - ph) // 2
+        tab_w = (pw - 72 - 16) // 3
+        tabs = [pygame.Rect(px + 36 + i * (tab_w + 8), py + 92, tab_w, 36) for i in range(3)]
+        half_w = (pw - 86) // 2
+        fields = {
+            "login": pygame.Rect(px + 36, py + 168, pw - 72, 42),
+            "password": pygame.Rect(px + 36, py + 242, pw - 72, 42),
+            "reg_user": pygame.Rect(px + 36, py + 166, half_w, 40),
+            "reg_email": pygame.Rect(px + 36 + half_w + 14, py + 166, half_w, 40),
+            "reg_pass": pygame.Rect(px + 36, py + 236, half_w, 40),
+            "reg_pass2": pygame.Rect(px + 36 + half_w + 14, py + 236, half_w, 40),
+        }
+        reg_accounts = self.account_manager.get_registered_accounts()[:3]
+        pick_w = max(140, (pw - 72 - 16) // max(1, len(reg_accounts)))
+        quick_picks = [
+            (acc, pygame.Rect(px + 36 + i * (pick_w + 8), py + 312, pick_w, 34))
+            for i, acc in enumerate(reg_accounts)
+        ]
+        submit_rc = pygame.Rect(px + 36, py + 378, pw - 72, 46)
+        guest_quick_rc = pygame.Rect(px + 36, py + 436, pw - 72, 40)
+        guest_main_rc = pygame.Rect(px + 36, py + 332, pw - 72, 52)
+        cancel_rc = pygame.Rect(px + pw - 166, py + 18, 134, 30)
+        lang_rc = pygame.Rect(px + 36, py + 18, 86, 30)
+        return {
+            "panel": pygame.Rect(px, py, pw, ph),
+            "tabs": tabs,
+            "fields": fields,
+            "quick_picks": quick_picks,
+            "submit": submit_rc,
+            "guest_quick": guest_quick_rc,
+            "guest_main": guest_main_rc,
+            "cancel": cancel_rc,
+            "lang": lang_rc,
+        }
+
+    def _submit_auth_gate(self, force_guest=False):
+        lang = GAME_SETTINGS.get("language", "ru")
+        if force_guest or self.auth_tab == 2:
+            self.account_manager.enter_guest_mode(lang=lang)
+            self.auth_error = ""
+            self.auth_fields["password"] = ""
+            self.auth_fields["reg_pass"] = ""
+            self.auth_fields["reg_pass2"] = ""
+            self.auth_bind_guest = False
+            try:
+                pygame.key.stop_text_input()
+            except Exception:
+                pass
+            self.state = "MENU"
+            self.fade_alpha = 180.0
+            self.menu_notice = tr("auth_guest_badge")
+            self.menu_notice_timer = 180.0
+            play_sound("pickup")
+            return True
+
+        if self.auth_tab == 0:
+            res = self.account_manager.login_account(
+                self.auth_fields.get("login", ""),
+                self.auth_fields.get("password", ""),
+                lang=lang,
+                remember=True,
+            )
+            if not res.get("ok"):
+                self.auth_error = res.get("error", "Auth failed")
+                f = res.get("field", "")
+                if f in ("login", "password"):
+                    self.auth_active_field = f
+                play_sound("hurt")
+                return False
+            self.auth_error = ""
+            self.auth_fields["password"] = ""
+            self.auth_bind_guest = False
+            try:
+                pygame.key.stop_text_input()
+            except Exception:
+                pass
+            self.state = "MENU"
+            self.fade_alpha = 180.0
+            acc = res["account"]
+            self.menu_notice = f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')} · {tr('auth_sync_badge')}"
+            self.menu_notice_timer = 180.0
+            play_sound("item")
+            return True
+
+        # Tab 1: Register (or bind existing guest progress)
+        if self.auth_bind_guest:
+            res = self.account_manager.bind_guest_to_registered(
+                self.auth_fields.get("reg_user", ""),
+                self.auth_fields.get("reg_email", ""),
+                self.auth_fields.get("reg_pass", ""),
+                confirm_password=self.auth_fields.get("reg_pass2", ""),
+                lang=lang,
+                remember=True,
+            )
+        else:
+            res = self.account_manager.register_account(
+                self.auth_fields.get("reg_user", ""),
+                self.auth_fields.get("reg_email", ""),
+                self.auth_fields.get("reg_pass", ""),
+                confirm_password=self.auth_fields.get("reg_pass2", ""),
+                lang=lang,
+                remember=True,
+            )
+        if not res.get("ok"):
+            self.auth_error = res.get("error", "Registration failed")
+            f_map = {"username": "reg_user", "email": "reg_email", "password": "reg_pass", "confirm": "reg_pass2"}
+            if res.get("field") in f_map:
+                self.auth_active_field = f_map[res["field"]]
+            play_sound("hurt")
+            return False
+
+        self.auth_error = ""
+        self.auth_fields["reg_pass"] = ""
+        self.auth_fields["reg_pass2"] = ""
+        self.auth_bind_guest = False
+        try:
+            pygame.key.stop_text_input()
+        except Exception:
+            pass
+        self.state = "MENU"
+        self.fade_alpha = 180.0
+        acc = res["account"]
+        self.menu_notice = f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')} · {tr('auth_sync_badge')}"
+        self.menu_notice_timer = 180.0
+        play_sound("item")
+        return True
+
+    def _draw_auth_gate(self):
+        lang = GAME_SETTINGS.get("language", "ru")
+        self.ui.sync_font_scale(is_phone_layout(self.touch.is_active()))
+        low_pwr = bool(is_android() or is_phone_layout(self.touch.is_active()))
+        dim_baked = self.preview.draw(
+            self.screen,
+            self.lighting,
+            font=self.ui.font_tiny,
+            world_surf=self._world_surf,
+            low_power=low_pwr,
+            menu_dimmed=True,
+        )
+        if not dim_baked:
+            self.screen.blit(self._menu_dim, (0, 0))
+
+        arc = self._auth_gate_rects()
+        prc = arc["panel"]
+        panel = get_panel_surf(prc.w, prc.h, 28, 250, 156, 14)
+        self.screen.blit(panel, prc.topleft)
+
+        # Language switcher top-left of card
+        l_rc = arc["lang"]
+        l_hov = self.hover_auth_btn == "lang"
+        pygame.draw.rect(self.screen, (238, 238, 238) if l_hov else (26, 26, 26), l_rc, border_radius=6)
+        pygame.draw.rect(self.screen, (252, 252, 252) if l_hov else (98, 98, 98), l_rc, 1, border_radius=6)
+        blit_text_fitted(self.screen, l_rc, self.ui.font_tiny, f"LANG: {lang.upper()}", (12, 12, 12) if l_hov else PALETTE["text_main"], pad_x=6)
+
+        # Back/Cancel button when opened from inside Menu/Accounts
+        if getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest:
+            c_rc = arc["cancel"]
+            c_hov = self.hover_auth_btn == "cancel"
+            pygame.draw.rect(self.screen, (238, 238, 238) if c_hov else (26, 26, 26), c_rc, border_radius=6)
+            pygame.draw.rect(self.screen, (252, 252, 252) if c_hov else (98, 98, 98), c_rc, 1, border_radius=6)
+            blit_text_fitted(self.screen, c_rc, self.ui.font_tiny, tr("mods_back"), (12, 12, 12) if c_hov else PALETTE["text_main"], pad_x=6)
+
+        title_s = fit_text_surf(self.ui.font_big, tr("auth_title"), PALETTE["text_main"], prc.w - 220, max_h=28, min_scale=0.56)
+        self.screen.blit(title_s, (prc.centerx - title_s.get_width() // 2, prc.y + 18))
+        sub_txt = tr("auth_bind_note") if self.auth_bind_guest else tr("auth_sub")
+        sub_s = fit_text_surf(self.ui.font_tiny, sub_txt, PALETTE["text_muted"], prc.w - 72, max_h=18, min_scale=0.52)
+        self.screen.blit(sub_s, (prc.centerx - sub_s.get_width() // 2, prc.y + 56))
+
+        tab_keys = ("auth_tab_login", "auth_tab_register", "auth_tab_guest")
+        for i, (tk, trc) in enumerate(zip(tab_keys, arc["tabs"])):
+            sel = i == self.auth_tab
+            hov = self.hover_auth_btn == f"tab_{i}"
+            fill = (240, 240, 240) if sel else ((48, 48, 48) if hov else (24, 24, 24))
+            border = (255, 255, 255) if sel else ((146, 146, 146) if hov else (78, 78, 78))
+            pygame.draw.rect(self.screen, fill, trc, border_radius=7)
+            pygame.draw.rect(self.screen, border, trc, 1, border_radius=7)
+            blit_text_fitted(self.screen, trc, self.ui.font_tiny, tr(tk), (12, 12, 12) if sel else PALETTE["text_main"], pad_x=8, min_scale=0.52)
+
+        blink = "_" if (int(self.time_acc // 22) % 2 == 0) else ""
+
+        def _draw_input_box(field_key, label_txt, masked=False):
+            frc = arc["fields"][field_key]
+            active = self.auth_active_field == field_key
+            lbl_s = fit_text_surf(self.ui.font_tiny, label_txt, PALETTE["text_muted"], frc.w, max_h=15, min_scale=0.54)
+            self.screen.blit(lbl_s, (frc.x, frc.y - 19))
+            pygame.draw.rect(self.screen, (28, 28, 28) if active else (18, 18, 18), frc, border_radius=7)
+            pygame.draw.rect(self.screen, (246, 246, 246) if active else (86, 86, 86), frc, 2 if active else 1, border_radius=7)
+            val = self.auth_fields.get(field_key, "")
+            shown = ("•" * len(val)) if masked else val
+            disp = f"{shown}{blink if active else ''}"
+            if not disp and not active:
+                disp = "..."
+                col = (98, 98, 98)
+            else:
+                col = PALETTE["text_main"]
+            blit_text_fitted(self.screen, frc, self.ui.font_small, disp, col, align="left", pad_x=12, min_scale=0.54)
+
+        if self.auth_tab == 0:
+            _draw_input_box("login", tr("auth_login_lbl"), masked=False)
+            _draw_input_box("password", tr("auth_password_lbl"), masked=True)
+            if arc["quick_picks"]:
+                qp_lbl = ("БЫСТРЫЙ ВЫБОР АККАУНТА:" if lang == "ru" else "SAVED ACCOUNTS:")
+                self.screen.blit(fit_text_surf(self.ui.font_tiny, qp_lbl, PALETTE["text_dim"], prc.w - 72, max_h=14), (prc.x + 36, prc.y + 294))
+                for idx_qp, (acc_qp, qp_rc) in enumerate(arc["quick_picks"]):
+                    hov_qp = self.hover_auth_btn == f"qp_{idx_qp}"
+                    pygame.draw.rect(self.screen, (236, 236, 236) if hov_qp else (24, 24, 24), qp_rc, border_radius=6)
+                    pygame.draw.rect(self.screen, (250, 250, 250) if hov_qp else (90, 90, 90), qp_rc, 1, border_radius=6)
+                    blit_text_fitted(
+                        self.screen,
+                        qp_rc,
+                        self.ui.font_tiny,
+                        f"[{acc_qp.get('tag', 'DV')}] {acc_qp.get('username') or acc_qp.get('name', '')}",
+                        (12, 12, 12) if hov_qp else PALETTE["text_main"],
+                        pad_x=8,
+                        min_scale=0.50,
+                    )
+            s_rc = arc["submit"]
+            s_hov = self.hover_auth_btn == "submit"
+            pygame.draw.rect(self.screen, (248, 248, 248) if s_hov else (232, 232, 232), s_rc, border_radius=8)
+            pygame.draw.rect(self.screen, (255, 255, 255), s_rc, 1, border_radius=8)
+            blit_text_fitted(self.screen, s_rc, self.ui.font_med, tr("auth_btn_login"), (12, 12, 12), pad_x=12)
+
+            gq_rc = arc["guest_quick"]
+            gq_hov = self.hover_auth_btn == "guest_quick"
+            pygame.draw.rect(self.screen, (236, 236, 236) if gq_hov else (24, 24, 24), gq_rc, border_radius=7)
+            pygame.draw.rect(self.screen, (252, 252, 252) if gq_hov else (102, 102, 102), gq_rc, 1, border_radius=7)
+            blit_text_fitted(self.screen, gq_rc, self.ui.font_small, tr("auth_btn_guest"), (12, 12, 12) if gq_hov else PALETTE["text_main"], pad_x=10)
+
+        elif self.auth_tab == 1:
+            _draw_input_box("reg_user", tr("auth_username_lbl"), masked=False)
+            _draw_input_box("reg_email", tr("auth_email_lbl"), masked=False)
+            _draw_input_box("reg_pass", tr("auth_password_lbl"), masked=True)
+            _draw_input_box("reg_pass2", tr("auth_confirm_lbl"), masked=True)
+            rule_txt = (
+                "Логин 3–24 симв. · Корректный Email · Пароль от 6 симв. (хэш scrypt)"
+                if lang == "ru"
+                else "Username 3–24 chars · Valid Email · Password 6+ chars (scrypt hash)"
+            )
+            r_s = fit_text_surf(self.ui.font_tiny, rule_txt, PALETTE["text_dim"], prc.w - 72, max_h=16, min_scale=0.52)
+            self.screen.blit(r_s, (prc.x + 36, prc.y + 300))
+
+            s_rc = arc["submit"]
+            s_hov = self.hover_auth_btn == "submit"
+            pygame.draw.rect(self.screen, (248, 248, 248) if s_hov else (232, 232, 232), s_rc, border_radius=8)
+            pygame.draw.rect(self.screen, (255, 255, 255), s_rc, 1, border_radius=8)
+            sub_lbl = tr("auth_btn_bind_guest") if self.auth_bind_guest else tr("auth_btn_register")
+            blit_text_fitted(self.screen, s_rc, self.ui.font_med, sub_lbl, (12, 12, 12), pad_x=12)
+
+            gq_rc = arc["guest_quick"]
+            gq_hov = self.hover_auth_btn == "guest_quick"
+            pygame.draw.rect(self.screen, (236, 236, 236) if gq_hov else (24, 24, 24), gq_rc, border_radius=7)
+            pygame.draw.rect(self.screen, (252, 252, 252) if gq_hov else (102, 102, 102), gq_rc, 1, border_radius=7)
+            blit_text_fitted(self.screen, gq_rc, self.ui.font_small, tr("auth_btn_guest"), (12, 12, 12) if gq_hov else PALETTE["text_main"], pad_x=10)
+
+        else:
+            info_rc = pygame.Rect(prc.x + 36, prc.y + 156, prc.w - 72, 148)
+            pygame.draw.rect(self.screen, (18, 18, 18), info_rc, border_radius=9)
+            pygame.draw.rect(self.screen, (88, 88, 88), info_rc, 1, border_radius=9)
+            g_hdr = fit_text_surf(self.ui.font_med, tr("auth_guest_badge"), (246, 246, 246), info_rc.w - 32, max_h=22, min_scale=0.56)
+            self.screen.blit(g_hdr, (info_rc.x + 18, info_rc.y + 18))
+            words = tr("auth_guest_note").split()
+            lines, cur_l = [], ""
+            for w in words:
+                cand = f"{cur_l} {w}".strip()
+                if self.ui.font_small.size(cand)[0] > info_rc.w - 36:
+                    if cur_l:
+                        lines.append(cur_l)
+                    cur_l = w
+                else:
+                    cur_l = cand
+            if cur_l:
+                lines.append(cur_l)
+            for li, ln in enumerate(lines[:3]):
+                ls = fit_text_surf(self.ui.font_small, ln, PALETTE["text_muted"], info_rc.w - 36, max_h=20, min_scale=0.54)
+                self.screen.blit(ls, (info_rc.x + 18, info_rc.y + 52 + li * 24))
+
+            gm_rc = arc["guest_main"]
+            gm_hov = self.hover_auth_btn == "guest_main"
+            pygame.draw.rect(self.screen, (248, 248, 248) if gm_hov else (232, 232, 232), gm_rc, border_radius=8)
+            pygame.draw.rect(self.screen, (255, 255, 255), gm_rc, 1, border_radius=8)
+            blit_text_fitted(self.screen, gm_rc, self.ui.font_med, tr("auth_btn_guest"), (12, 12, 12), pad_x=12)
+
+        if self.auth_error:
+            err_rc = pygame.Rect(prc.x + 36, prc.bottom - 74, prc.w - 72, 34)
+            pygame.draw.rect(self.screen, (36, 18, 18), err_rc, border_radius=6)
+            pygame.draw.rect(self.screen, (226, 152, 152), err_rc, 1, border_radius=6)
+            blit_text_fitted(self.screen, err_rc, self.ui.font_small, self.auth_error, (245, 190, 190), pad_x=10, min_scale=0.52)
+        else:
+            h_s = fit_text_surf(self.ui.font_tiny, tr("auth_hint"), PALETTE["text_dim"], prc.w - 72, max_h=16, min_scale=0.52)
+            self.screen.blit(h_s, (prc.centerx - h_s.get_width() // 2, prc.bottom - 34))
 
     def _menu_mode_rects(self):
         vw = get_view_width()
@@ -4301,12 +5230,25 @@ class Game:
                     stage=self.menu_hero_stage_p2,
                     hover_open=self.hover_p2_open_btn,
                 )
-            else:
-                acc = self.account_manager.get_active()
-                un_cnt, tot_cnt = self.achievement_manager.summary()
-                acc_line = f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')}  ·  ★ {un_cnt}/{tot_cnt}"
-                acc_s = fit_text_surf(self.ui.font_tiny, acc_line, (182, 182, 182), menu_w - 28, min_scale=0.56)
-                self.screen.blit(acc_s, (m_center - acc_s.get_width() // 2, my + 314))
+            acc = self.account_manager.get_active()
+            un_cnt, tot_cnt = self.achievement_manager.summary()
+            is_g = self.account_manager.is_active_guest()
+            acc_badge_rc = self._menu_account_badge_rect()
+            a_hov = self.hover_menu_acc_btn
+            pygame.draw.rect(self.screen, (236, 236, 236) if a_hov else (22, 22, 22), acc_badge_rc, border_radius=7)
+            pygame.draw.rect(self.screen, (252, 252, 252) if a_hov else (86, 86, 86), acc_badge_rc, 1, border_radius=7)
+            mode_tag = tr("auth_guest_badge") if is_g else f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')}"
+            action_hint = ("ВОЙТИ / РЕГ." if lang == "ru" else "SIGN IN") if is_g else tr("auth_btn_switch")
+            acc_line = f"{mode_tag}  ·  ★ {un_cnt}/{tot_cnt}   [{action_hint}]"
+            blit_text_fitted(
+                self.screen,
+                acc_badge_rc,
+                self.ui.font_tiny,
+                acc_line,
+                (12, 12, 12) if a_hov else (210, 210, 210),
+                pad_x=8,
+                min_scale=0.50,
+            )
 
             if GAME_SETTINGS.get("console_enabled", False):
                 c_rc = self._menu_console_rect()
@@ -4365,13 +5307,42 @@ class Game:
 
             if self.menu_notice_timer > 0.0 and self.menu_notice:
                 nt_s = fit_text_surf(self.ui.font_small, self.menu_notice, (250, 250, 250), min(1040, vw - 80), max_h=18, min_scale=0.58)
-                nt_rc = pygame.Rect(vw // 2 - nt_s.get_width() // 2 - 16, 608, nt_s.get_width() + 32, 26)
+                nt_rc = pygame.Rect(vw // 2 - nt_s.get_width() // 2 - 16, 604, nt_s.get_width() + 32, 24)
                 pygame.draw.rect(self.screen, (24, 24, 24), nt_rc, border_radius=6)
                 pygame.draw.rect(self.screen, (226, 226, 226), nt_rc, 1, border_radius=6)
                 self.screen.blit(nt_s, (nt_rc.x + 16, nt_rc.centery - nt_s.get_height() // 2))
             else:
-                hint = fit_text_surf(self.ui.font_small, tr("menu_hint"), PALETTE["text_muted"], min(1140, vw - 48), max_h=18, min_scale=0.56)
-                self.screen.blit(hint, (vw // 2 - hint.get_width() // 2, 612))
+                hint = fit_text_surf(self.ui.font_small, tr("menu_hint"), PALETTE["text_muted"], min(1140, vw - 48), max_h=16, min_scale=0.56)
+                self.screen.blit(hint, (vw // 2 - hint.get_width() // 2, 608))
+
+            nav_panel_rc, nav_cards = self._menu_nav_grid_rects()
+            nav_defs = (
+                ("nav_modes", "nav_modes_sub"),
+                ("nav_profile_friends", "nav_profile_friends_sub"),
+                ("nav_leaderboard", "nav_leaderboard_sub"),
+                ("nav_workshop", "nav_workshop_sub"),
+            )
+            nav_panel = get_panel_surf(nav_panel_rc.w, nav_panel_rc.h, 10, 218, 92, 10)
+            self.screen.blit(nav_panel, nav_panel_rc.topleft)
+            if not self.coop_enabled:
+                nh_s = fit_text_surf(self.ui.font_tiny, tr("nav_hub_title"), PALETTE["text_muted"], nav_panel_rc.w - 16, max_h=14, min_scale=0.52)
+                self.screen.blit(nh_s, (nav_panel_rc.centerx - nh_s.get_width() // 2, nav_panel_rc.y + 6))
+                for idx, ((tk, sk), n_rc) in enumerate(zip(nav_defs, nav_cards)):
+                    hov = self.hover_nav_grid == idx
+                    pygame.draw.rect(self.screen, (238, 238, 238) if hov else (24, 24, 24), n_rc, border_radius=7)
+                    pygame.draw.rect(self.screen, (254, 254, 254) if hov else (86, 86, 86), n_rc, 1, border_radius=7)
+                    t_col = (12, 12, 12) if hov else PALETTE["text_main"]
+                    s_col = (44, 44, 44) if hov else PALETTE["text_dim"]
+                    t_s = fit_text_surf(self.ui.font_tiny, tr(tk), t_col, n_rc.w - 12, max_h=16, min_scale=0.50)
+                    s_s = fit_text_surf(self.ui.font_tiny, tr(sk), s_col, n_rc.w - 12, max_h=14, min_scale=0.48)
+                    self.screen.blit(t_s, (n_rc.centerx - t_s.get_width() // 2, n_rc.y + 18))
+                    self.screen.blit(s_s, (n_rc.centerx - s_s.get_width() // 2, n_rc.y + 44))
+            else:
+                for idx, ((tk, _), n_rc) in enumerate(zip(nav_defs, nav_cards)):
+                    hov = self.hover_nav_grid == idx
+                    pygame.draw.rect(self.screen, (238, 238, 238) if hov else (24, 24, 24), n_rc, border_radius=6)
+                    pygame.draw.rect(self.screen, (254, 254, 254) if hov else (86, 86, 86), n_rc, 1, border_radius=6)
+                    blit_text_fitted(self.screen, n_rc, self.ui.font_tiny, tr(tk), (12, 12, 12) if hov else PALETTE["text_main"], pad_x=6, min_scale=0.50)
 
         bar = get_panel_surf(820, 38, 10, 206, 86, 8)
         bx, by = vw // 2 - 410, SCREEN_HEIGHT - 54
@@ -6269,9 +7240,13 @@ class Game:
         vw = get_view_width()
         px, py = vw // 2 - 520, 42
         pw, ph = 1040, 634
-        tabs = [pygame.Rect(px + 28 + i * 490, py + 72, 480, 32) for i in range(2)]
+        tabs = [pygame.Rect(px + 28 + i * 332, py + 72, 320, 32) for i in range(3)]
         back_rc = pygame.Rect(px + pw - 190, py + ph - 52, 162, 36)
         return px, py, pw, ph, tabs, back_rc
+
+    def _accounts_friends_lan_rect(self):
+        px, py, pw, _, _, _ = self._accounts_layout()
+        return pygame.Rect(px + pw - 256, py + 16, 228, 30)
 
     def _accounts_filter_rects(self):
         px, py, pw, _, _, _ = self._accounts_layout()
@@ -6401,6 +7376,68 @@ class Game:
                         except Exception as exc:
                             self._set_acc_status(f"Merge error: {exc}")
                         return True
+        elif self.acc_tab == 2:
+            if self._accounts_friends_lan_rect().collidepoint(mx_pos, my_pos):
+                self._open_lan_lobby(prev_state="ACCOUNTS")
+                return True
+            if self.account_manager.is_active_guest():
+                bind_rc = pygame.Rect(px + 28, py + ph - 52, 270, 36)
+                if bind_rc.collidepoint(mx_pos, my_pos):
+                    self._open_auth_gate(tab=1, bind_guest=True, return_to_menu=True)
+                    return True
+            switch_rc = pygame.Rect(px + 312, py + ph - 52, 230, 36)
+            if switch_rc.collidepoint(mx_pos, my_pos):
+                self.account_manager.logout_to_gate()
+                self._open_auth_gate(tab=0 if self.account_manager.has_registered_accounts() else 1, bind_guest=False, return_to_menu=True)
+                return True
+            roster = self.account_manager.get_roster()
+            if roster:
+                self.acc_sel_idx = int(clamp(self.acc_sel_idx, 0, len(roster) - 1))
+            act_rects = {
+                "prof_new": pygame.Rect(px + 28, content_y, 240, 40),
+                "prof_switch": pygame.Rect(px + 280, content_y, 170, 40),
+                "prof_rename": pygame.Rect(px + 462, content_y, 180, 40),
+                "prof_emblem": pygame.Rect(px + 654, content_y, 180, 40),
+                "prof_delete": pygame.Rect(px + 846, content_y, 166, 40),
+            }
+            if act_rects["prof_new"].collidepoint(mx_pos, my_pos):
+                self.acc_input_mode = "new"
+                self.acc_input_buf = ""
+                return True
+            if roster and 0 <= self.acc_sel_idx < len(roster):
+                sel_acc = roster[self.acc_sel_idx]
+                if act_rects["prof_switch"].collidepoint(mx_pos, my_pos):
+                    if self.account_manager.set_active(sel_acc["id"]):
+                        self._set_acc_status(f"Active profile: {sel_acc['name']} [{sel_acc['tag']}]")
+                    return True
+                if act_rects["prof_rename"].collidepoint(mx_pos, my_pos):
+                    self.acc_input_mode = "rename"
+                    self.acc_input_buf = str(sel_acc.get("name", ""))[:20]
+                    return True
+                if act_rects["prof_emblem"].collidepoint(mx_pos, my_pos):
+                    new_idx = self.account_manager.cycle_emblem(sel_acc["id"], 1)
+                    if new_idx is not None:
+                        emb_names = EMBLEM_NAMES_EN if GAME_SETTINGS.get("language", "ru") == "en" else EMBLEM_NAMES_RU
+                        self._set_acc_status(f"{sel_acc['name']}: {emb_names[new_idx % len(emb_names)]}")
+                    return True
+                if act_rects["prof_delete"].collidepoint(mx_pos, my_pos):
+                    if self.account_manager.delete_account(sel_acc["id"]):
+                        self.acc_sel_idx = max(0, min(self.acc_sel_idx, len(self.account_manager.accounts) - 1))
+                        self._set_acc_status(f"Deleted profile: {sel_acc['name']}")
+                    else:
+                        self._set_acc_status("Cannot delete the last profile")
+                    return True
+            visible = roster[self.acc_roster_scroll : self.acc_roster_scroll + 5]
+            for row_i in range(len(visible)):
+                row_rc = pygame.Rect(px + 28, content_y + 56 + row_i * 68, pw - 56, 60)
+                if row_rc.collidepoint(mx_pos, my_pos):
+                    target_idx = self.acc_roster_scroll + row_i
+                    if target_idx == self.acc_sel_idx:
+                        self.account_manager.set_active(roster[target_idx]["id"])
+                        self._set_acc_status(f"Active profile: {roster[target_idx]['name']}")
+                    else:
+                        self.acc_sel_idx = target_idx
+                    return True
         return False
 
     def _draw_accounts(self):
@@ -6419,17 +7456,18 @@ class Game:
         un_cnt, tot_cnt = self.achievement_manager.summary()
         emb_names = EMBLEM_NAMES_EN if lang == "en" else EMBLEM_NAMES_RU
         emb_lbl = emb_names[active_acc.get("emblem", 0) % len(emb_names)]
+        sync_lbl = tr("auth_guest_badge") if self.account_manager.is_active_guest() else tr("auth_sync_badge")
         cur_s = fit_text_surf(
             self.ui.font_tiny,
-            f"[{active_acc.get('tag', 'DV-01')}] {active_acc.get('name', '')} · {emb_lbl} · ★ {un_cnt}/{tot_cnt}",
+            f"[{active_acc.get('tag', 'DV-01')}] {active_acc.get('name', '')} · {emb_lbl} · {sync_lbl} · ★ {un_cnt}/{tot_cnt}",
             (204, 204, 204),
-            pw - 56,
+            pw - 296,
             max_h=16,
-            min_scale=0.56,
+            min_scale=0.54,
         )
         self.screen.blit(cur_s, (px + 28, py + 44))
 
-        tab_keys = ("tab_achievements", "tab_backup")
+        tab_keys = ("tab_achievements", "tab_backup", "tab_profiles")
         for i, (tk, rc) in enumerate(zip(tab_keys, tabs)):
             sel = i == self.acc_tab
             hov = self.hover_acc_btn == f"tab_{i}"
@@ -6440,6 +7478,8 @@ class Game:
             lbl = tr(tk)
             if i == 0:
                 lbl = f"{lbl} ({un_cnt}/{tot_cnt})"
+            elif i == 2:
+                lbl = f"{lbl} ({len(self.account_manager.accounts)})"
             blit_text_fitted(self.screen, rc, self.ui.font_tiny, lbl, (12, 12, 12) if sel else PALETTE["text_main"], pad_x=10, min_scale=0.54)
 
         content_y = py + 148
@@ -6523,7 +7563,7 @@ class Game:
                 sc_s = fit_text_surf(self.ui.font_tiny, sc_txt, PALETTE["text_dim"], pw - 260, max_h=16, min_scale=0.56)
                 self.screen.blit(sc_s, (px + 28, py + ph - 44))
 
-        else:
+        elif self.acc_tab == 1:
             exp_rc = pygame.Rect(px + 28, content_y, 340, 40)
             hov_e = self.hover_acc_btn == "export"
             pygame.draw.rect(self.screen, (238, 238, 238) if hov_e else (32, 32, 32), exp_rc, border_radius=7)
@@ -6556,6 +7596,91 @@ class Game:
                     pygame.draw.rect(self.screen, (238, 238, 238) if hov else (28, 28, 28), brc, border_radius=7)
                     pygame.draw.rect(self.screen, (252, 252, 252) if hov else (104, 104, 104), brc, 1, border_radius=7)
                     blit_text_fitted(self.screen, brc, self.ui.font_tiny, tr(lbl_k), (12, 12, 12) if hov else PALETTE["text_main"], pad_x=10, min_scale=0.54)
+        else:
+            fl_rc = self._accounts_friends_lan_rect()
+            fl_hov = self.hover_acc_btn == "friends_lan"
+            fl_on = self.lan_host.running or self.lan_client.connected
+            pygame.draw.rect(self.screen, (238, 238, 238) if (fl_hov or fl_on) else (28, 28, 28), fl_rc, border_radius=6)
+            pygame.draw.rect(self.screen, (254, 254, 254) if (fl_hov or fl_on) else (112, 112, 112), fl_rc, 1, border_radius=6)
+            blit_text_fitted(self.screen, fl_rc, self.ui.font_tiny, tr("friends_lan_btn"), (12, 12, 12) if (fl_hov or fl_on) else PALETTE["text_main"], pad_x=8)
+            act_defs = (
+                ("prof_new", "btn_new_profile", pygame.Rect(px + 28, content_y, 240, 40)),
+                ("prof_switch", "btn_switch_profile", pygame.Rect(px + 280, content_y, 170, 40)),
+                ("prof_rename", "btn_rename_profile", pygame.Rect(px + 462, content_y, 180, 40)),
+                ("prof_emblem", "btn_emblem", pygame.Rect(px + 654, content_y, 180, 40)),
+                ("prof_delete", "btn_delete_profile", pygame.Rect(px + 846, content_y, 166, 40)),
+            )
+            for ak, lk, arc in act_defs:
+                hov = self.hover_acc_btn == ak
+                pygame.draw.rect(self.screen, (238, 238, 238) if hov else (30, 30, 30), arc, border_radius=7)
+                pygame.draw.rect(self.screen, (252, 252, 252) if hov else (112, 112, 112), arc, 1, border_radius=7)
+                blit_text_fitted(self.screen, arc, self.ui.font_tiny, tr(lk), (12, 12, 12) if hov else PALETTE["text_main"], pad_x=8, min_scale=0.52)
+
+            roster = self.account_manager.get_roster()
+            self.acc_sel_idx = int(clamp(self.acc_sel_idx, 0, max(0, len(roster) - 1)))
+            max_r_scroll = max(0, len(roster) - 5)
+            self.acc_roster_scroll = int(clamp(self.acc_roster_scroll, 0, max_r_scroll))
+            visible = roster[self.acc_roster_scroll : self.acc_roster_scroll + 5]
+            active_id = active_acc.get("id")
+            for row_i, acc_item in enumerate(visible):
+                abs_idx = self.acc_roster_scroll + row_i
+                sel = abs_idx == self.acc_sel_idx
+                is_act = acc_item.get("id") == active_id
+                rc = pygame.Rect(px + 28, content_y + 56 + row_i * 68, pw - 56, 60)
+                pygame.draw.rect(self.screen, (30, 30, 30) if sel else (18, 18, 18), rc, border_radius=8)
+                pygame.draw.rect(
+                    self.screen,
+                    (244, 244, 244) if is_act else ((184, 184, 184) if sel else (68, 68, 68)),
+                    rc,
+                    2 if (is_act or sel) else 1,
+                    border_radius=8,
+                )
+                summ = self.account_manager.get_account_summary(acc_item)
+                emb_txt = emb_names[summ["emblem"] % len(emb_names)]
+                kind_lbl = ("ГОСТЬ · ЛОК." if lang == "ru" else "GUEST · LOCAL") if summ.get("is_guest") else (
+                    ("АККАУНТ · СИНХР." if lang == "ru" else "ACCOUNT · SYNC") if summ.get("sync_enabled") else ("ЛОКАЛЬНЫЙ" if lang == "ru" else "LOCAL")
+                )
+                head_txt = f"[{summ['tag']}] {summ['name']}  ·  {emb_txt}  ·  {kind_lbl}"
+                if is_act:
+                    head_txt += f"  [{tr('acc_active_badge')}]"
+                stats_txt = (
+                    f"Ярус {summ['best_floor']} · Забегов {summ['runs']} (Побед {summ['wins']}) · "
+                    f"Врагов {summ['kills']} · Героев {len(summ['unlocked_heroes'])}/22 · Достиж. {summ['achievements_count']}"
+                    if lang == "ru"
+                    else f"Floor {summ['best_floor']} · Runs {summ['runs']} (Wins {summ['wins']}) · "
+                    f"Kills {summ['kills']} · Heroes {len(summ['unlocked_heroes'])}/22 · Ach {summ['achievements_count']}"
+                )
+                self.screen.blit(fit_text_surf(self.ui.font_small, head_txt, (248, 248, 248) if is_act else PALETTE["text_main"], rc.w - 28, max_h=20, min_scale=0.56), (rc.x + 14, rc.y + 8))
+                self.screen.blit(fit_text_surf(self.ui.font_tiny, stats_txt, PALETTE["text_muted"], rc.w - 28, max_h=16, min_scale=0.54), (rc.x + 14, rc.y + 34))
+
+            if self.account_manager.is_active_guest():
+                bind_rc = pygame.Rect(px + 28, py + ph - 52, 270, 36)
+                hov_bg = self.hover_acc_btn == "bind_guest"
+                pygame.draw.rect(self.screen, (238, 238, 238) if hov_bg else (32, 32, 32), bind_rc, border_radius=7)
+                pygame.draw.rect(self.screen, (254, 254, 254) if hov_bg else (130, 130, 130), bind_rc, 1, border_radius=7)
+                blit_text_fitted(self.screen, bind_rc, self.ui.font_tiny, tr("auth_btn_bind_guest"), (12, 12, 12) if hov_bg else PALETTE["text_main"], pad_x=8, min_scale=0.50)
+
+            sw_rc = pygame.Rect(px + 312, py + ph - 52, 230, 36)
+            hov_sw = self.hover_acc_btn == "auth_switch"
+            pygame.draw.rect(self.screen, (238, 238, 238) if hov_sw else (26, 26, 26), sw_rc, border_radius=7)
+            pygame.draw.rect(self.screen, (254, 254, 254) if hov_sw else (108, 108, 108), sw_rc, 1, border_radius=7)
+            blit_text_fitted(self.screen, sw_rc, self.ui.font_tiny, tr("auth_btn_switch"), (12, 12, 12) if hov_sw else PALETTE["text_main"], pad_x=8, min_scale=0.50)
+
+            if self.acc_input_mode in ("new", "rename"):
+                inp_rc = pygame.Rect(px + 28, py + ph - 104, pw - 56, 40)
+                pygame.draw.rect(self.screen, (26, 26, 26), inp_rc, border_radius=7)
+                pygame.draw.rect(self.screen, (240, 240, 240), inp_rc, 2, border_radius=7)
+                prompt_lbl = ("Имя нового профиля" if self.acc_input_mode == "new" else "Новое имя профиля") if lang == "ru" else ("New profile name" if self.acc_input_mode == "new" else "Rename profile")
+                cursor_ch = "_" if (int(time.time() * 2) % 2 == 0) else ""
+                blit_text_fitted(
+                    self.screen,
+                    inp_rc,
+                    self.ui.font_small,
+                    f"{prompt_lbl}: {self.acc_input_buf}{cursor_ch}   [Enter — OK / Esc]",
+                    (246, 246, 246),
+                    pad_x=12,
+                    min_scale=0.54,
+                )
 
         if self.acc_status_timer > 0 and self.acc_status:
             st_s = fit_text_surf(self.ui.font_small, self.acc_status, (244, 244, 244), pw - 260, max_h=18, min_scale=0.56)
@@ -6755,22 +7880,6 @@ class Game:
                     self._error_overlay = None
                     return True
             return True
-        if self._error_overlay is not None:
-            for ev in events:
-                if ev.type == pygame.QUIT:
-                    return False
-                if ev.type == pygame.KEYDOWN:
-                    if ev.key == pygame.K_m:
-                        self._error_overlay = None
-                        self._return_to_menu()
-                        return True
-                    if ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                        self._error_overlay = None
-                        return True
-                elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
-                    self._error_overlay = None
-                    return True
-            return True
 
         for event in events:
             if event.type == pygame.QUIT:
@@ -6842,7 +7951,15 @@ class Game:
                     elif self.state == "SETTINGS":
                         save_user_settings()
                         self.state = self.prev_state
-                    elif self.state in ("CODEX", "CHRONICLE", "SAVES", "ACCOUNTS", "LAN_LOBBY"):
+                    elif self.state == "AUTH_GATE":
+                        if getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest:
+                            try:
+                                pygame.key.stop_text_input()
+                            except Exception:
+                                pass
+                            self.auth_bind_guest = False
+                            self.state = "MENU"
+                    elif self.state in ("CODEX", "CHRONICLE", "SAVES", "ACCOUNTS", "LAN_LOBBY", "GAME_MODES", "LEADERBOARD"):
                         if self.state == "LAN_LOBBY":
                             try:
                                 pygame.key.stop_text_input()
@@ -6888,7 +8005,152 @@ class Game:
                 self.console.handle_event(ev_c, self)
                 continue
 
-            if self.state == "MENU":
+            if self.state == "AUTH_GATE":
+                if event.type == pygame.FINGERDOWN:
+                    event = self._make_synthetic_click(self._finger_pos(event))
+                elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP) and self._is_touch_mouse_event(event):
+                    continue
+                arc = self._auth_gate_rects()
+                field_order = ("login", "password") if self.auth_tab == 0 else (("reg_user", "reg_email", "reg_pass", "reg_pass2") if self.auth_tab == 1 else ())
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        if getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest:
+                            try:
+                                pygame.key.stop_text_input()
+                            except Exception:
+                                pass
+                            self.auth_bind_guest = False
+                            self.state = "MENU"
+                    elif event.key == pygame.K_TAB and field_order:
+                        mods_k = getattr(event, "mod", 0)
+                        step_f = -1 if (mods_k & pygame.KMOD_SHIFT) else 1
+                        cur_idx = field_order.index(self.auth_active_field) if self.auth_active_field in field_order else 0
+                        self.auth_active_field = field_order[(cur_idx + step_f) % len(field_order)]
+                        try:
+                            pygame.key.start_text_input()
+                        except Exception:
+                            pass
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        self._submit_auth_gate()
+                    elif event.key == pygame.K_BACKSPACE and self.auth_active_field in self.auth_fields:
+                        self.auth_fields[self.auth_active_field] = self.auth_fields[self.auth_active_field][:-1]
+                        self.auth_error = ""
+                    elif self.auth_active_field in self.auth_fields:
+                        ch = getattr(event, "unicode", "")
+                        if ch and ch >= " " and ch not in "\r\n\t":
+                            max_lens = {
+                                "login": 64,
+                                "password": 128,
+                                "reg_user": 24,
+                                "reg_email": 80,
+                                "reg_pass": 128,
+                                "reg_pass2": 128,
+                            }
+                            if len(self.auth_fields[self.auth_active_field]) < max_lens.get(self.auth_active_field, 64):
+                                self.auth_fields[self.auth_active_field] += ch
+                                self.auth_error = ""
+                elif event.type == pygame.MOUSEMOTION:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    self.hover_auth_btn = ""
+                    if arc["lang"].collidepoint(mx_pos, my_pos):
+                        self.hover_auth_btn = "lang"
+                    elif (getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest) and arc["cancel"].collidepoint(mx_pos, my_pos):
+                        self.hover_auth_btn = "cancel"
+                    else:
+                        for t_i, trc in enumerate(arc["tabs"]):
+                            if trc.collidepoint(mx_pos, my_pos):
+                                self.hover_auth_btn = f"tab_{t_i}"
+                                break
+                    if not self.hover_auth_btn:
+                        if self.auth_tab == 0:
+                            for qp_i, (_, qrc) in enumerate(arc["quick_picks"]):
+                                if qrc.collidepoint(mx_pos, my_pos):
+                                    self.hover_auth_btn = f"qp_{qp_i}"
+                                    break
+                            if not self.hover_auth_btn:
+                                if arc["submit"].collidepoint(mx_pos, my_pos):
+                                    self.hover_auth_btn = "submit"
+                                elif arc["guest_quick"].collidepoint(mx_pos, my_pos):
+                                    self.hover_auth_btn = "guest_quick"
+                        elif self.auth_tab == 1:
+                            if arc["submit"].collidepoint(mx_pos, my_pos):
+                                self.hover_auth_btn = "submit"
+                            elif arc["guest_quick"].collidepoint(mx_pos, my_pos):
+                                self.hover_auth_btn = "guest_quick"
+                        elif arc["guest_main"].collidepoint(mx_pos, my_pos):
+                            self.hover_auth_btn = "guest_main"
+                elif event.type == pygame.MOUSEBUTTONDOWN and getattr(event, "button", 0) == 1:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    if arc["lang"].collidepoint(mx_pos, my_pos):
+                        GAME_SETTINGS["language"] = "en" if GAME_SETTINGS.get("language", "ru") == "ru" else "ru"
+                        save_user_settings()
+                        self.auth_error = ""
+                        continue
+                    if (getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest) and arc["cancel"].collidepoint(mx_pos, my_pos):
+                        try:
+                            pygame.key.stop_text_input()
+                        except Exception:
+                            pass
+                        self.auth_bind_guest = False
+                        self.state = "MENU"
+                        continue
+                    tab_hit = False
+                    for t_i, trc in enumerate(arc["tabs"]):
+                        if trc.collidepoint(mx_pos, my_pos):
+                            self.auth_tab = t_i
+                            self.auth_error = ""
+                            self.auth_active_field = "login" if t_i == 0 else ("reg_user" if t_i == 1 else "")
+                            try:
+                                if self.auth_active_field:
+                                    pygame.key.start_text_input()
+                                else:
+                                    pygame.key.stop_text_input()
+                            except Exception:
+                                pass
+                            tab_hit = True
+                            break
+                    if tab_hit:
+                        continue
+                    field_hit = False
+                    for f_key in field_order:
+                        if arc["fields"][f_key].collidepoint(mx_pos, my_pos):
+                            self.auth_active_field = f_key
+                            try:
+                                pygame.key.start_text_input()
+                            except Exception:
+                                pass
+                            field_hit = True
+                            break
+                    if field_hit:
+                        continue
+                    if self.auth_tab == 0:
+                        qp_hit = False
+                        for acc_qp, qrc in arc["quick_picks"]:
+                            if qrc.collidepoint(mx_pos, my_pos):
+                                self.auth_fields["login"] = str(acc_qp.get("username") or acc_qp.get("name") or "")
+                                self.auth_active_field = "password"
+                                self.auth_error = ""
+                                try:
+                                    pygame.key.start_text_input()
+                                except Exception:
+                                    pass
+                                qp_hit = True
+                                break
+                        if qp_hit:
+                            continue
+                        if arc["submit"].collidepoint(mx_pos, my_pos):
+                            self._submit_auth_gate()
+                        elif arc["guest_quick"].collidepoint(mx_pos, my_pos):
+                            self._submit_auth_gate(force_guest=True)
+                    elif self.auth_tab == 1:
+                        if arc["submit"].collidepoint(mx_pos, my_pos):
+                            self._submit_auth_gate()
+                        elif arc["guest_quick"].collidepoint(mx_pos, my_pos):
+                            self._submit_auth_gate(force_guest=True)
+                    elif arc["guest_main"].collidepoint(mx_pos, my_pos):
+                        self._submit_auth_gate(force_guest=True)
+
+            elif self.state == "MENU":
                 if event.type == pygame.FINGERDOWN:
                     event = self._make_synthetic_click(self._finger_pos(event))
                 elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP) and self._is_touch_mouse_event(event):
@@ -6955,8 +8217,11 @@ class Game:
                     self.hover_seed_btn = False
                     self.hover_seed_roll_btn = False
                     self.hover_daily_btn = False
+                    self.hover_menu_acc_btn = False
+                    self.hover_nav_grid = -1
                     if not self.hide_menu_ui:
                         self.hover_daily_btn = self._menu_daily_rect().collidepoint(mx_pos, my_pos)
+                        self.hover_menu_acc_btn = self._menu_account_badge_rect().collidepoint(mx_pos, my_pos)
                         self.hover_hero_open_btn = False
                         self.hover_p2_open_btn = False
                         hero_box, left_arr, right_arr = self._menu_hero_rects()
@@ -6983,6 +8248,11 @@ class Game:
                         coop_rc, lan_rc = self._menu_coop_rects()
                         self.hover_coop_btn = bool(coop_rc is not None and coop_rc.collidepoint(mx_pos, my_pos))
                         self.hover_lan_btn = bool(lan_rc is not None and lan_rc.collidepoint(mx_pos, my_pos))
+                        _, nav_cards = self._menu_nav_grid_rects()
+                        for n_i, n_rc in enumerate(nav_cards):
+                            if n_rc.collidepoint(mx_pos, my_pos):
+                                self.hover_nav_grid = n_i
+                                break
                         for idx, rc in enumerate(self._menu_mode_rects()):
                             if rc.collidepoint(mx_pos, my_pos):
                                 self.hover_mode_pill = idx
@@ -7062,6 +8332,12 @@ class Game:
                                 self._toggle_coop_setting()
                             elif lan_rc is not None and lan_rc.collidepoint(mx_pos, my_pos):
                                 self._open_lan_lobby(prev_state="MENU")
+                            elif self._menu_account_badge_rect().collidepoint(mx_pos, my_pos):
+                                if self.account_manager.is_active_guest():
+                                    self._open_auth_gate(tab=1, bind_guest=True, return_to_menu=True)
+                                else:
+                                    self._open_auth_gate(tab=0, bind_guest=False, return_to_menu=True)
+                                continue
                             elif self._menu_seed_rect().collidepoint(mx_pos, my_pos):
                                 self.seed_input_active = True
                                 try:
@@ -7073,16 +8349,104 @@ class Game:
                                     self.custom_seed = ""
                                 elif self.shared_seeds:
                                     self.selected_seed_idx = (self.selected_seed_idx + 1) % len(self.shared_seeds)
-                            for idx, rc in enumerate(self._menu_mode_rects()):
-                                if rc.collidepoint(mx_pos, my_pos):
-                                    self.selected_mode_idx = idx
-                                    self.game_mode = GAME_MODES[idx]
+                            _, nav_cards = self._menu_nav_grid_rects()
+                            nav_hit = False
+                            for n_i, n_rc in enumerate(nav_cards):
+                                if n_rc.collidepoint(mx_pos, my_pos):
+                                    self._activate_nav_grid_item(n_i)
+                                    nav_hit = True
                                     break
-                            for i, rc in enumerate(self._menu_button_rects()):
-                                if rc.collidepoint(mx_pos, my_pos):
-                                    if not self._activate_menu_item(i):
-                                        return False
-                                    break
+                            if not nav_hit:
+                                for idx, rc in enumerate(self._menu_mode_rects()):
+                                    if rc.collidepoint(mx_pos, my_pos):
+                                        self.selected_mode_idx = idx
+                                        self.game_mode = GAME_MODES[idx]
+                                        break
+                                for i, rc in enumerate(self._menu_button_rects()):
+                                    if rc.collidepoint(mx_pos, my_pos):
+                                        if not self._activate_menu_item(i):
+                                            return False
+                                        break
+
+            elif self.state == "GAME_MODES":
+                if event.type == pygame.FINGERDOWN:
+                    event = self._make_synthetic_click(self._finger_pos(event))
+                elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP) and self._is_touch_mouse_event(event):
+                    continue
+                grc = self._game_modes_rects()
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        self.state = self.prev_state
+                    elif event.key in (pygame.K_LEFT, pygame.K_a):
+                        self.selected_mode_idx = (self.selected_mode_idx - 1) % len(GAME_MODES)
+                        self.game_mode = GAME_MODES[self.selected_mode_idx]
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                        self.selected_mode_idx = (self.selected_mode_idx + 1) % len(GAME_MODES)
+                        self.game_mode = GAME_MODES[self.selected_mode_idx]
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        self.selected_mode_idx = (self.selected_mode_idx - 2) % len(GAME_MODES)
+                        self.game_mode = GAME_MODES[self.selected_mode_idx]
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        self.selected_mode_idx = (self.selected_mode_idx + 2) % len(GAME_MODES)
+                        self.game_mode = GAME_MODES[self.selected_mode_idx]
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        self.start_new_run()
+                elif event.type == pygame.MOUSEMOTION:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    self.hover_modes_idx = next((i for i, rc in enumerate(grc["cards"]) if rc.collidepoint(mx_pos, my_pos)), -1)
+                    self.hover_modes_btn = "play" if grc["play"].collidepoint(mx_pos, my_pos) else ("back" if grc["back"].collidepoint(mx_pos, my_pos) else "")
+                elif event.type == pygame.MOUSEBUTTONDOWN and getattr(event, "button", 0) == 1:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    if grc["back"].collidepoint(mx_pos, my_pos):
+                        self.state = self.prev_state
+                    elif grc["play"].collidepoint(mx_pos, my_pos):
+                        self.start_new_run()
+                    else:
+                        for i, rc in enumerate(grc["cards"]):
+                            if rc.collidepoint(mx_pos, my_pos):
+                                self.selected_mode_idx = i
+                                self.game_mode = GAME_MODES[i]
+                                break
+
+            elif self.state == "LEADERBOARD":
+                if event.type == pygame.FINGERDOWN:
+                    event = self._make_synthetic_click(self._finger_pos(event))
+                elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP) and self._is_touch_mouse_event(event):
+                    continue
+                lrc = self._leaderboard_rects()
+                max_lb = max(0, len(self.account_manager.accounts) - 6)
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        self.state = self.prev_state
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        self.lb_scroll = max(0, self.lb_scroll - 1)
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        self.lb_scroll = min(max_lb, self.lb_scroll + 1)
+                    elif event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_TAB):
+                        keys_ord = ("score", "wins", "floor", "kills", "wave")
+                        step = -1 if event.key == pygame.K_LEFT else 1
+                        cur_i = keys_ord.index(self.lb_sort_key) if self.lb_sort_key in keys_ord else 0
+                        self.lb_sort_key = keys_ord[(cur_i + step) % len(keys_ord)]
+                elif event.type == pygame.MOUSEWHEEL:
+                    self.lb_scroll = int(clamp(self.lb_scroll - getattr(event, "y", 0), 0, max_lb))
+                elif event.type == pygame.MOUSEMOTION:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    self.hover_lb_btn = "back" if lrc["back"].collidepoint(mx_pos, my_pos) else ""
+                    if not self.hover_lb_btn:
+                        for sk, s_rc in lrc["sorts"].items():
+                            if s_rc.collidepoint(mx_pos, my_pos):
+                                self.hover_lb_btn = f"sort_{sk}"
+                                break
+                elif event.type == pygame.MOUSEBUTTONDOWN and getattr(event, "button", 0) == 1:
+                    mx_pos, my_pos = self._mouse_pos(event)
+                    if lrc["back"].collidepoint(mx_pos, my_pos):
+                        self.state = self.prev_state
+                    else:
+                        for sk, s_rc in lrc["sorts"].items():
+                            if s_rc.collidepoint(mx_pos, my_pos):
+                                self.lb_sort_key = sk
+                                self.lb_scroll = 0
+                                break
 
             elif self.state == "LAN_LOBBY":
                 if event.type == pygame.FINGERDOWN:
@@ -7424,7 +8788,8 @@ class Game:
                     continue
                 if self.dialogue_scene.active:
                     mpos = self._mouse_pos(event) if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION) else None
-                    if self.dialogue_scene.handle_event(event, self.player, self.current_room, mouse_pos=mpos):
+                    if self.dialogue_scene.handle_event(event, self.player, self.current_room, mouse_pos=mpos, oath_manager=self.oath_manager):
+                        self._handle_dialogue_post_actions()
                         continue
                 if self.shop_chat.active:
                     mpos = self._mouse_pos(event) if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION) else None
@@ -7490,9 +8855,18 @@ class Game:
                     elif (ev_key in (pygame.K_RETURN, pygame.K_KP_ENTER) or (ev_key == pygame.K_g and not is_key_bound_to_any(pygame.K_g))) and p1_alive:
                         used_term = self._interact_computer_terminal(self.current_room, self.player)
                         if not used_term:
-                            used_term = self._try_room_interact(self.player)
+                            used_term = self._try_room_interact(self.player, allow_terminal=False)
                         if not used_term and ev_key == pygame.K_g and self.resonance >= 100.0:
                             self.trigger_eclipse_nova()
+                    elif ev_key == pygame.K_z and not self.editor.active and not self.console.open and not is_key_bound_to_any(pygame.K_z) and p1_alive:
+                        lang_z = GAME_SETTINGS.get("language", "ru")
+                        get_mods_fn = getattr(pygame.key, "get_mods", None)
+                        mods_z = int(get_mods_fn()) if callable(get_mods_fn) else int(getattr(event, "mod", 0))
+                        cmd_z = "dismiss" if (mods_z & getattr(pygame, "KMOD_SHIFT", 1)) else "cycle"
+                        ok_z, msg_z = apply_companion_command(self.player, cmd_z, lang=lang_z)
+                        if ok_z:
+                            self.ui.show_banner("ОТРЯД" if lang_z == "ru" else "SQUAD", msg_z, duration=55.0)
+                            play_sound("chat_ping")
                     elif ev_key == get_keybind("quests") or (ev_key == pygame.K_q and not is_key_bound_to_any(pygame.K_q)) or (ev_key == pygame.K_j and not self.coop_enabled and not is_key_bound_to_any(pygame.K_j)):
                         self.quest_manager.log_open = not self.quest_manager.log_open
                     elif ev_key == get_keybind("jump") and not self.editor.active and p1_alive:
@@ -7503,13 +8877,14 @@ class Game:
                             self.account_manager.record_stat("stealth_uses", 1)
                     elif ev_key == get_keybind("melee") and not self.editor.active and p1_alive:
                         self._trigger_melee(self.player, cur_ax, cur_my if (cur_ax == 0 and cur_ay == 0 and (cur_mx != 0 or cur_my != 0)) else cur_ay)
-                    elif ev_key == pygame.K_e and p1_alive and self._try_room_interact(self.player):
+                    elif ev_key == pygame.K_e and p1_alive and self._try_room_interact(self.player, allow_terminal=True):
                         pass
                     elif ev_key == get_keybind("bomb") and p1_alive and self.player.can_place_bomb():
                         self.player.bombs -= 1
                         self.player.trigger_bomb_cd()
                         self.bombs.append(ActiveBomb(self.player.x, self.player.y, self.player.has_sad_bombs, owner=self.player))
                         self.account_manager.record_stat("bombs_used", 1)
+                        self._trigger_oath_violation("place_bomb", self.player)
                     elif self.coop_enabled and self.player2 is not None and not self.player2.is_dead():
                         p2_mx = (1 if self._key_pressed(keys, pygame.K_l) else 0) - (1 if self._key_pressed(keys, pygame.K_j) else 0)
                         p2_my = (1 if self._key_pressed(keys, pygame.K_k) else 0) - (1 if self._key_pressed(keys, pygame.K_i) else 0)
@@ -7566,7 +8941,7 @@ class Game:
                         continue
                     if p1_alive and not self.editor.active:
                         world_click = (mx_pos - get_world_offset_x(), my_pos)
-                        if self._try_room_interact(self.player, click_pos=world_click):
+                        if self._try_room_interact(self.player, click_pos=world_click, allow_terminal=True):
                             continue
                     if self.touch.is_active() and not self.touch.has_active_fingers() and self.touch.handle_finger_down(-1, (mx_pos, my_pos)):
                         continue
@@ -7735,17 +9110,26 @@ class Game:
                         self.state = self.prev_state
                     elif event.key == pygame.K_TAB or event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                         step = -1 if event.key == pygame.K_LEFT else 1
-                        self.acc_tab = (self.acc_tab + step) % 2
+                        self.acc_tab = (self.acc_tab + step) % 3
                     elif event.key in (pygame.K_w, pygame.K_UP):
                         if self.acc_tab == 0:
                             self.acc_scroll = max(0, self.acc_scroll - 1)
-                        else:
+                        elif self.acc_tab == 1:
                             self.acc_backup_idx = max(0, self.acc_backup_idx - 1)
+                        else:
+                            self.acc_sel_idx = max(0, self.acc_sel_idx - 1)
+                            if self.acc_sel_idx < self.acc_roster_scroll:
+                                self.acc_roster_scroll = self.acc_sel_idx
                     elif event.key in (pygame.K_s, pygame.K_DOWN):
                         if self.acc_tab == 0:
                             self.acc_scroll = min(max_scroll, self.acc_scroll + 1)
-                        else:
+                        elif self.acc_tab == 1:
                             self.acc_backup_idx = min(max(0, len(self.account_manager.list_backups()) - 1), self.acc_backup_idx + 1)
+                        else:
+                            max_sel = max(0, len(self.account_manager.accounts) - 1)
+                            self.acc_sel_idx = min(max_sel, self.acc_sel_idx + 1)
+                            if self.acc_sel_idx >= self.acc_roster_scroll + 5:
+                                self.acc_roster_scroll = self.acc_sel_idx - 4
                     elif event.key == pygame.K_PAGEUP and self.acc_tab == 0:
                         self.acc_scroll = max(0, self.acc_scroll - 6)
                     elif event.key == pygame.K_PAGEDOWN and self.acc_tab == 0:
@@ -7753,6 +9137,9 @@ class Game:
                 elif event.type == pygame.MOUSEWHEEL:
                     if self.acc_tab == 0:
                         self.acc_scroll = int(clamp(self.acc_scroll - getattr(event, "y", 0) * 2, 0, max_scroll))
+                    elif self.acc_tab == 2:
+                        max_r = max(0, len(self.account_manager.accounts) - 5)
+                        self.acc_roster_scroll = int(clamp(self.acc_roster_scroll - getattr(event, "y", 0), 0, max_r))
                 elif event.type == pygame.MOUSEMOTION:
                     mx_pos, my_pos = self._mouse_pos(event)
                     try:
@@ -7803,6 +9190,24 @@ class Game:
                             for act_k, x0 in (("restore", px + 28), ("merge", px + 248)):
                                 if pygame.Rect(x0, btn_y, 210, 38).collidepoint(mx_pos, my_pos):
                                     self.hover_acc_btn = act_k
+                                    break
+                    elif not self.hover_acc_btn and self.acc_tab == 2:
+                        if self._accounts_friends_lan_rect().collidepoint(mx_pos, my_pos):
+                            self.hover_acc_btn = "friends_lan"
+                        elif self.account_manager.is_active_guest() and pygame.Rect(px + 28, py + ph - 52, 270, 36).collidepoint(mx_pos, my_pos):
+                            self.hover_acc_btn = "bind_guest"
+                        elif pygame.Rect(px + 312, py + ph - 52, 230, 36).collidepoint(mx_pos, my_pos):
+                            self.hover_acc_btn = "auth_switch"
+                        else:
+                            for ak, arc in (
+                                ("prof_new", pygame.Rect(px + 28, content_y, 240, 40)),
+                                ("prof_switch", pygame.Rect(px + 280, content_y, 170, 40)),
+                                ("prof_rename", pygame.Rect(px + 462, content_y, 180, 40)),
+                                ("prof_emblem", pygame.Rect(px + 654, content_y, 180, 40)),
+                                ("prof_delete", pygame.Rect(px + 846, content_y, 166, 40)),
+                            ):
+                                if arc.collidepoint(mx_pos, my_pos):
+                                    self.hover_acc_btn = ak
                                     break
                 elif event.type == pygame.MOUSEBUTTONUP and getattr(event, "button", 0) == 1:
                     self._acc_mouse_drag = None
@@ -8176,7 +9581,7 @@ class Game:
                     update_music("cathedral")
                 else:
                     update_music("combat")
-        elif self.state in ("MENU", "SETTINGS", "ACCOUNTS", "SAVES", "MODS", "CODEX", "CHRONICLE", "TUTORIAL", "LAN_LOBBY", "PAUSED", "GAME_OVER", "VICTORY"):
+        elif self.state in ("AUTH_GATE", "MENU", "SETTINGS", "ACCOUNTS", "SAVES", "MODS", "CODEX", "CHRONICLE", "TUTORIAL", "LAN_LOBBY", "GAME_MODES", "LEADERBOARD", "PAUSED", "GAME_OVER", "VICTORY"):
             stop_computer_audio()
             update_music("menu")
         else:
@@ -8196,7 +9601,11 @@ class Game:
         self.achievement_manager.update(dt)
         self._sync_music()
 
-        if self.state == "MENU":
+        if self.state == "AUTH_GATE":
+            low_pwr = bool(is_android() or is_phone_layout(self.touch.is_active()))
+            self.preview.update(dt, low_power=low_pwr, menu_dimmed=True)
+            self._draw_auth_gate()
+        elif self.state == "MENU":
             if self.lan_host.running:
                 self.lan_host.update_lobby_meta(
                     host_hero_id=HERO_ROSTER[self.selected_hero_idx]["id"],
@@ -8265,7 +9674,8 @@ class Game:
                 self.state = "PLAYING"
             else:
                 self.cutscene.update(dt)
-                self.cutscene.draw(self.screen, self.ui.font_huge, self.ui.font_big, self.ui.font_med)
+                world_buf = self._render_cutscene_world_surface()
+                self.cutscene.draw(self.screen, self.ui.font_huge, self.ui.font_big, self.ui.font_med, world_surface=world_buf)
                 if self.cutscene.finished:
                     self.state = "PLAYING"
             if self.lan_host.running and self.lan_host.client_connected:
@@ -8281,6 +9691,10 @@ class Game:
                     self._push_lan_snapshot()
         elif self.state == "ACCOUNTS":
             self._draw_accounts()
+        elif self.state == "GAME_MODES":
+            self._draw_game_modes_hub()
+        elif self.state == "LEADERBOARD":
+            self._draw_leaderboard()
         elif self.state == "SAVES":
             self._draw_saves()
         elif self.state == "MODS":
@@ -8343,19 +9757,21 @@ class Game:
             return
         try:
             sw, sh = self.screen.get_size()
-            dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            dim.fill((6, 6, 8, 212))
-            self.screen.blit(dim, (0, 0))
+            if self._error_dim_surf is None or self._error_dim_surf.get_size() != (sw, sh):
+                dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                dim.fill((6, 6, 6, 214))
+                self._error_dim_surf = dim
+            self.screen.blit(self._error_dim_surf, (0, 0))
             bw, bh = min(760, sw - 48), min(360, sh - 64)
             bx, by = (sw - bw) // 2, (sh - bh) // 2
             box = pygame.Rect(bx, by, bw, bh)
-            pygame.draw.rect(self.screen, (18, 18, 22), box, border_radius=10)
-            pygame.draw.rect(self.screen, (226, 92, 92), box, 2, border_radius=10)
+            pygame.draw.rect(self.screen, (16, 16, 16), box, border_radius=10)
+            pygame.draw.rect(self.screen, (242, 242, 242), box, 2, border_radius=10)
             ru = (GAME_SETTINGS.get("language", "ru") == "ru")
             title = ("ВОССТАНОВЛЕНИЕ ПОСЛЕ ОШИБКИ" if ru else "RECOVERED FROM ERROR")
             f_title = getattr(self.ui, "font_med", None) or pygame.font.Font(None, 26)
             f_body = getattr(self.ui, "font_tiny", None) or pygame.font.Font(None, 18)
-            self.screen.blit(fit_text_surf(f_title, title, (248, 128, 128), bw - 40), (bx + 20, by + 18))
+            self.screen.blit(fit_text_surf(f_title, title, (250, 250, 250), bw - 40), (bx + 20, by + 18))
             meta = f"[{info.get('phase', 'frame')}] {info.get('summary', 'Error')}"
             self.screen.blit(fit_text_surf(f_body, meta, (244, 244, 244), bw - 40), (bx + 20, by + 56))
             y_cur = by + 88
@@ -8545,21 +9961,10 @@ def _show_fatal_error(exc: Exception):
             pass
 
 
-def _install_thread_excepthook():
-    if hasattr(threading, "excepthook"):
-        def _on_thread_exc(args):
-            try:
-                tb = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
-                append_crash_log(f"Thread error ({getattr(args.thread, 'name', 'worker')})", tb)
-            except Exception:
-                pass
-        threading.excepthook = _on_thread_exc
-
-
 if __name__ == "__main__":
+    install_global_exception_hooks()
     _enable_windows_dpi_awareness()
     _install_signal_handlers()
-    _install_thread_excepthook()
     atexit.register(_cleanup_sdl_resources)
     exit_code = 0
     unclean_prev = was_unclean_boot()

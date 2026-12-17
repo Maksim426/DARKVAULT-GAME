@@ -437,7 +437,7 @@ def _ensure_full_pygame_stub():
 
     if not hasattr(pg, "draw"):
         pg.draw = types.SimpleNamespace()
-    for dfn in ("rect", "line", "lines", "circle", "ellipse", "polygon", "arc"):
+    for dfn in ("rect", "line", "lines", "aaline", "aalines", "circle", "ellipse", "polygon", "arc"):
         if not hasattr(pg.draw, dfn):
             setattr(pg.draw, dfn, lambda *a, **k: None)
 

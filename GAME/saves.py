@@ -1,5 +1,6 @@
 import datetime
 import json
+import math
 import os
 import shutil
 import sys
@@ -30,6 +31,7 @@ from settings import (
     PLAYABLE_LEFT,
     PLAYABLE_RIGHT,
     PLAYABLE_TOP,
+    append_crash_log,
     get_user_data_dir,
     get_view_width,
     prewarm_common_render_caches,
@@ -37,6 +39,44 @@ from settings import (
 
 SAVE_SLOTS_COUNT = 3
 SAVE_FORMAT_VERSION = 1
+
+
+def _safe_float(val, default=0.0, lo=None, hi=None):
+    try:
+        f = float(val)
+        if not math.isfinite(f):
+            f = float(default)
+    except Exception:
+        f = float(default)
+    if lo is not None and f < lo:
+        f = float(lo)
+    if hi is not None and f > hi:
+        f = float(hi)
+    return f
+
+
+def _safe_int(val, default=0, lo=None, hi=None):
+    try:
+        if isinstance(val, bool):
+            n = int(val)
+        else:
+            f = float(val)
+            n = int(round(f)) if math.isfinite(f) else int(default)
+    except Exception:
+        n = int(default)
+    if lo is not None and n < lo:
+        n = int(lo)
+    if hi is not None and n > hi:
+        n = int(hi)
+    return n
+
+
+def _clamp_room_xy(x_val, y_val, pad=20.0):
+    cx = (PLAYABLE_LEFT + PLAYABLE_RIGHT) * 0.5
+    cy = (PLAYABLE_TOP + PLAYABLE_BOTTOM) * 0.5
+    x = _safe_float(x_val, cx, PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad)
+    y = _safe_float(y_val, cy, PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad)
+    return x, y
 
 
 def get_slot_path(slot_idx):
@@ -489,64 +529,69 @@ def _deserialize_room(data):
 
     for od in data.get("obstacles", []):
         try:
-            o = Obstacle(float(od.get("x", 0)), float(od.get("y", 0)), str(od.get("kind", "rock")), size=int(od.get("size", 48)))
-            o.hp = int(od.get("hp", o.hp))
-            o.max_hp = int(od.get("max_hp", getattr(o, "max_hp", o.hp)))
+            ox, oy = _clamp_room_xy(od.get("x", 0), od.get("y", 0), pad=4.0)
+            o = Obstacle(ox, oy, str(od.get("kind", "rock")), size=_safe_int(od.get("size", 48), 48, 16, 128))
+            o.max_hp = _safe_int(od.get("max_hp", getattr(o, "max_hp", o.hp)), 1, 1, 9999)
+            o.hp = _safe_int(od.get("hp", o.hp), 1, 0, o.max_hp)
             if "fire_cd" in od:
-                o.fire_cd = float(od.get("fire_cd", 0.0))
+                o.fire_cd = _safe_float(od.get("fire_cd", 0.0), 0.0, 0.0, 600.0)
             o.alive = bool(od.get("alive", True))
             rm.obstacles.append(o)
-        except Exception:
-            pass
+        except Exception as exc:
+            append_crash_log("Deserialize obstacle skipped", f"{type(exc).__name__}: {exc}")
 
     for pd in data.get("pickups", []):
         try:
-            p = Pickup(float(pd.get("x", 0)), float(pd.get("y", 0)), str(pd.get("kind", "coin")), price=int(pd.get("price", 0)))
+            px, py = _clamp_room_xy(pd.get("x", 0), pd.get("y", 0), pad=8.0)
+            p = Pickup(px, py, str(pd.get("kind", "coin")), price=_safe_int(pd.get("price", 0), 0, 0, 999))
             p.alive = bool(pd.get("alive", True))
             rm.pickups.append(p)
-        except Exception:
-            pass
+        except Exception as exc:
+            append_crash_log("Deserialize pickup skipped", f"{type(exc).__name__}: {exc}")
 
     for ped_d in data.get("pedestals", []):
         try:
+            px, py = _clamp_room_xy(ped_d.get("x", 0), ped_d.get("y", 0), pad=12.0)
             it = get_item_by_id(ped_d.get("item_id")) or get_random_item()
             ped = ItemPedestal(
-                float(ped_d.get("x", 0)),
-                float(ped_d.get("y", 0)),
+                px,
+                py,
                 it,
-                price=int(ped_d.get("price", 0)),
-                devil_cost=int(ped_d.get("devil_cost", 0)),
+                price=_safe_int(ped_d.get("price", 0), 0, 0, 999),
+                devil_cost=_safe_int(ped_d.get("devil_cost", 0), 0, 0, 24),
             )
             ped.alive = bool(ped_d.get("alive", True))
             rm.pedestals.append(ped)
-        except Exception:
-            pass
+        except Exception as exc:
+            append_crash_log("Deserialize pedestal skipped", f"{type(exc).__name__}: {exc}")
 
     for ed in data.get("enemies", []):
         try:
-            en = create_enemy(str(ed.get("enemy_type", "gaper")), float(ed.get("x", 0)), float(ed.get("y", 0)), rm.floor_level, rm.floor_modifier)
-            en.hp = float(ed.get("hp", en.hp))
-            en.max_hp = float(ed.get("max_hp", en.max_hp))
+            ex, ey = _clamp_room_xy(ed.get("x", 0), ed.get("y", 0), pad=12.0)
+            en = create_enemy(str(ed.get("enemy_type", "gaper")), ex, ey, rm.floor_level, rm.floor_modifier)
+            en.max_hp = _safe_float(ed.get("max_hp", en.max_hp), en.max_hp, 1.0, 100000.0)
+            en.hp = _safe_float(ed.get("hp", en.hp), en.max_hp, 0.5, en.max_hp)
             rm.enemies.append(en)
-        except Exception:
-            pass
+        except Exception as exc:
+            append_crash_log("Deserialize enemy skipped", f"{type(exc).__name__}: {exc}")
 
     for bd in data.get("bosses", []):
         try:
+            bx, by = _clamp_room_xy(bd.get("x", 0), bd.get("y", 0), pad=20.0)
             b = BossBase(
-                float(bd.get("x", 0)),
-                float(bd.get("y", 0)),
+                bx,
+                by,
                 str(bd.get("boss_key", "monstro")),
                 rm.floor_level,
                 radius_override=bd.get("radius"),
                 floor_modifier=rm.floor_modifier,
             )
-            b.hp = float(bd.get("hp", b.hp))
-            b.max_hp = float(bd.get("max_hp", b.max_hp))
-            b.phase = int(bd.get("phase", 1))
+            b.max_hp = _safe_float(bd.get("max_hp", b.max_hp), b.max_hp, 10.0, 500000.0)
+            b.hp = _safe_float(bd.get("hp", b.hp), b.max_hp, 1.0, b.max_hp)
+            b.phase = _safe_int(bd.get("phase", 1), 1, 1, 5)
             rm.bosses.append(b)
-        except Exception:
-            pass
+        except Exception as exc:
+            append_crash_log("Deserialize boss skipped", f"{type(exc).__name__}: {exc}")
 
     for bg in data.get("beggars", []):
         try:
@@ -779,6 +824,7 @@ def _serialize_player(player):
         "kills": int(getattr(player, "kills", 0)),
         "shots_fired": int(getattr(player, "shots_fired", 0)),
         "allies": allies,
+        "companions": [c.to_dict() for c in getattr(player, "companions", ()) if getattr(c, "alive", False) and hasattr(c, "to_dict")],
     }
 
 
@@ -786,7 +832,8 @@ def _deserialize_player(data):
     if not isinstance(data, dict):
         return Player(640.0, 360.0, "isaac")
     hero_id = data.get("hero_id", "isaac")
-    p = Player(float(data.get("x", 640.0)), float(data.get("y", 360.0)), hero_id)
+    px, py = _clamp_room_xy(data.get("x", 640.0), data.get("y", 360.0), pad=18.0)
+    p = Player(px, py, hero_id)
     p.active_items = []
     p.collected_items = []
     p.collected_ids = set()
@@ -795,8 +842,62 @@ def _deserialize_player(data):
             p.collected_ids.add(str(cid))
     p.allies = []
 
+    float_bounds = {
+        "speed": (1.0, 14.0),
+        "damage": (0.2, 250.0),
+        "fire_delay": (2.0, 120.0),
+        "shot_speed": (1.5, 28.0),
+        "shot_range": (60.0, 1600.0),
+        "radius": (6.0, 42.0),
+        "lantern_fuel": (0.0, 2.5),
+        "lantern_bonus": (0.5, 3.0),
+        "dodge_chance": (0.0, 0.85),
+        "dash_cd": (0.0, 600.0),
+        "dash_max_cd": (10.0, 600.0),
+        "jump_cd": (0.0, 600.0),
+        "jump_max_cd": (10.0, 600.0),
+        "bomb_cd": (0.0, 600.0),
+        "bomb_max_cd": (10.0, 600.0),
+        "melee_cd": (0.0, 600.0),
+        "melee_max_cd": (5.0, 600.0),
+        "invis_timer": (0.0, 600.0),
+        "invis_cd": (0.0, 1200.0),
+        "invis_max_cd": (30.0, 1200.0),
+        "ambush_mult": (1.0, 10.0),
+        "room_dmg_bonus": (-10.0, 200.0),
+    }
+    int_bounds = {
+        "max_hp": (2, 48),
+        "hp": (0, 48),
+        "soul_hp": (0, 48),
+        "black_hp": (0, 48),
+        "luck": (-20, 50),
+        "coins": (0, 999),
+        "bombs": (0, 999),
+        "keys": (0, 999),
+        "bloody_lust_stacks": (0, 50),
+        "dark_bum_counter": (0, 99),
+        "keeper_coin_counter": (0, 99),
+        "seraph_room_counter": (0, 99),
+        "multi_shot": (1, 12),
+        "orbitals": (0, 12),
+        "incubus_count": (0, 8),
+        "wisps": (0, 16),
+        "melee_hits": (0, 1000000),
+        "melee_kills": (0, 1000000),
+        "active_slot": (0, 32),
+        "inventory_page": (0, 64),
+        "selected_inv_idx": (0, 256),
+        "void_absorbed": (0, 999),
+        "room_extra_familiars": (0, 16),
+        "room_extra_orbitals": (0, 16),
+        "room_extra_wisps": (0, 16),
+        "kills": (0, 10000000),
+        "shots_fired": (0, 10000000),
+    }
+
     scalar_keys = (
-        "hp", "max_hp", "soul_hp", "black_hp", "speed", "damage", "fire_delay",
+        "max_hp", "hp", "soul_hp", "black_hp", "speed", "damage", "fire_delay",
         "shot_speed", "shot_range", "luck", "coins", "bombs", "keys", "radius",
         "has_flight", "has_piercing", "has_homing", "has_bouncing", "has_splitting",
         "has_spectral", "has_poison", "has_holy", "has_bone", "has_brimstone",
@@ -816,19 +917,31 @@ def _deserialize_player(data):
         "room_extra_familiars", "room_extra_orbitals", "room_extra_wisps", "kills", "shots_fired",
     )
     for k in scalar_keys:
-        if k in data:
-            try:
-                setattr(p, k, data[k])
-            except Exception:
-                pass
+        if k not in data:
+            continue
+        try:
+            if k in float_bounds:
+                lo, hi = float_bounds[k]
+                setattr(p, k, _safe_float(data[k], getattr(p, k, lo), lo, hi))
+            elif k in int_bounds:
+                lo, hi = int_bounds[k]
+                setattr(p, k, _safe_int(data[k], getattr(p, k, lo), lo, hi))
+            else:
+                setattr(p, k, bool(data[k]))
+        except Exception as exc:
+            append_crash_log(f"Deserialize player field {k}", f"{type(exc).__name__}: {exc}")
+
+    p.hp = min(p.hp, p.max_hp)
+    if p.hp <= 0 and p.soul_hp <= 0 and p.black_hp <= 0:
+        p.hp = 1
 
     for s_d in data.get("active_items", []):
         if not isinstance(s_d, dict):
             continue
         it = get_item_by_id(s_d.get("id"))
         if it:
-            mc = int(s_d.get("max_charge", it.get("max_charge", 4)))
-            chg = int(min(mc, max(0, s_d.get("charge", mc))))
+            mc = _safe_int(s_d.get("max_charge", it.get("max_charge", 4)), 4, 1, 24)
+            chg = _safe_int(s_d.get("charge", mc), mc, 0, mc)
             p.active_items.append({"item": it, "charge": chg, "max_charge": mc})
     if p.active_items:
         p.active_slot = max(0, min(p.active_slot, len(p.active_items) - 1))
@@ -842,17 +955,31 @@ def _deserialize_player(data):
             p.collected_ids.add(it["id"])
 
     p.active_effects = {}
-    for k, v in data.get("active_effects", {}).items():
+    for k, v in (data.get("active_effects") or {}).items():
         try:
-            p.active_effects[str(k)] = float(v)
+            fv = _safe_float(v, 0.0, 0.0, 36000.0)
+            if fv > 0.0:
+                p.active_effects[str(k)] = fv
         except Exception:
             pass
 
     for al in data.get("allies", []):
         try:
-            p.allies.append(BlueFly(float(al.get("x", p.x)), float(al.get("y", p.y)), float(al.get("damage", p.get_effective_damage()))))
+            ax, ay = _clamp_room_xy(al.get("x", p.x), al.get("y", p.y), pad=10.0)
+            admg = _safe_float(al.get("damage", p.get_effective_damage()), p.get_effective_damage(), 0.5, 250.0)
+            p.allies.append(BlueFly(ax, ay, admg))
         except Exception:
             pass
+    p.companions = []
+    raw_comps = data.get("companions", [])
+    if isinstance(raw_comps, list) and raw_comps:
+        from companion_ai import NpcCompanion
+        for cd in raw_comps:
+            if isinstance(cd, dict):
+                try:
+                    p.companions.append(NpcCompanion.from_dict(cd))
+                except Exception:
+                    pass
     p.cloak_nodes = [(p.x, p.y + i * 3.5) for i in range(7)]
     p.incubus_pos = (p.x - 32.0, p.y + 12.0)
     return p
@@ -960,6 +1087,7 @@ def save_run_to_slot(slot_idx, game):
                 "rooms": rooms_dict,
                 "devil_room": devil_rm,
                 "quests": quests_data,
+                "oaths": game.oath_manager.to_dict() if hasattr(game, "oath_manager") and game.oath_manager is not None else {},
             },
         }
 
@@ -1007,10 +1135,7 @@ def save_run_to_slot(slot_idx, game):
             p = get_slot_path(slot_idx)
             if os.path.exists(p + ".tmp"):
                 os.remove(p + ".tmp")
-            log_p = os.path.join(get_user_data_dir(), "save_crash.log")
-            with open(log_p, "a", encoding="utf-8") as lf:
-                lf.write(f"\n--- Save Error at {datetime.datetime.now()} ---\n")
-                lf.write(traceback.format_exc())
+            append_crash_log(f"Save slot {slot_idx} error: {exc}", traceback.format_exc())
         except Exception:
             pass
         return False, f"io_error: {exc}"
@@ -1074,6 +1199,11 @@ def load_run_from_slot(slot_idx, game):
                 game.quest_manager.deserialize(run["quests"])
             except Exception:
                 pass
+        if hasattr(game, "oath_manager") and game.oath_manager is not None:
+            try:
+                game.oath_manager.from_dict(run.get("oaths"))
+            except Exception:
+                game.oath_manager.reset()
 
         if game.current_coord == (99, 99) and run.get("devil_room"):
             game.current_room = _deserialize_room(run["devil_room"])
@@ -1114,10 +1244,7 @@ def load_run_from_slot(slot_idx, game):
         return True, "loaded"
     except Exception as exc:
         try:
-            log_p = os.path.join(get_user_data_dir(), "load_crash.log")
-            with open(log_p, "a", encoding="utf-8") as lf:
-                lf.write(f"\n--- Load Error at {datetime.datetime.now()} ---\n")
-                lf.write(traceback.format_exc())
+            append_crash_log(f"Load slot {slot_idx} error: {exc}", traceback.format_exc())
         except Exception:
             pass
         return False, "corrupt"

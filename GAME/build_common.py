@@ -14,10 +14,10 @@ ICON_PNG_PATH = os.path.join(GAME_DIR, "darkvault.png")
 
 APP_PUBLISHER = "WeaveNode Lab"
 APP_PRODUCT_NAME = "DarkVault"
-APP_VERSION_DISPLAY = "Alpha 2.0"
-APP_VERSION_SEMVER = "2.0.0"
-APP_VERSION_TAG = "2.0.0-alpha"
-APP_VERSION_TUPLE = (2, 0, 0, 0)
+APP_VERSION_DISPLAY = "Alpha 2.2"
+APP_VERSION_SEMVER = "2.2.0"
+APP_VERSION_TAG = "2.2.0-alpha"
+APP_VERSION_TUPLE = (2, 2, 0, 0)
 APP_COPYRIGHT = "© 2026 WeaveNode Lab. All rights reserved."
 
 GAME_MODULES = [
@@ -29,6 +29,8 @@ GAME_MODULES = [
     "bosses",
     "bullet",
     "codex",
+    "combat_core",
+    "companion_ai",
     "console",
     "cutscene",
     "dungeon",
@@ -43,6 +45,7 @@ GAME_MODULES = [
     "lighting",
     "mods",
     "npc_visuals",
+    "oaths",
     "player",
     "quests",
     "relic_overhaul",
@@ -131,7 +134,7 @@ def generate_windows_version_file(
     output_path: str,
     original_filename: str = "DarkVault.exe",
     internal_name: str = "DarkVault",
-    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.0)",
+    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.2)",
 ) -> str:
     """Create a PyInstaller VSVersionInfo resource embedding WeaveNode Lab publisher metadata."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -244,6 +247,9 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
     shared_seeds = os.path.join(GAME_DIR, "shared_seeds.json")
     if os.path.exists(shared_seeds):
         args.extend(["--add-data", f"{shared_seeds}{sep}."])
+    npc_dialogues_json = os.path.join(GAME_DIR, "npc_dialogues.json")
+    if os.path.exists(npc_dialogues_json):
+        args.extend(["--add-data", f"{npc_dialogues_json}{sep}."])
     community_mods = os.path.join(GAME_DIR, "community_mods")
     if os.path.isdir(community_mods):
         args.extend(["--add-data", f"{community_mods}{sep}community_mods"])

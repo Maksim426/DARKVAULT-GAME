@@ -84,6 +84,48 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlayerProgress(data, userId, profileId) {
+      return data is map
+        && data.keys().hasAll([
+          'uid', 'profileId', 'accountId', 'accountName', 'accountTag',
+          'emblem', 'bestFloor', 'bestWave', 'runs', 'wins', 'coopWins',
+          'kills', 'bossesKilled', 'unlockedHeroes', 'achievementsUnlocked',
+          'recentRunsSummary', 'activeBackupSha', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'profileId', 'accountId', 'accountName', 'accountTag',
+          'emblem', 'bestFloor', 'bestWave', 'runs', 'wins', 'coopWins',
+          'kills', 'bossesKilled', 'unlockedHeroes', 'achievementsUnlocked',
+          'recentRunsSummary', 'activeBackupSha', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isValidId(data.profileId)
+        && data.profileId == profileId
+        && profileId.size() <= 64
+        && isValidId(data.accountId)
+        && data.accountId.size() <= 32
+        && data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 40
+        && data.accountTag is string && data.accountTag.size() >= 1 && data.accountTag.size() <= 16
+        && data.emblem is int && data.emblem >= 0 && data.emblem <= 7
+        && data.bestFloor is int && data.bestFloor >= 1 && data.bestFloor <= 999
+        && data.bestWave is int && data.bestWave >= 0 && data.bestWave <= 9999
+        && data.runs is int && data.runs >= 0 && data.runs <= 999999
+        && data.wins is int && data.wins >= 0 && data.wins <= 999999
+        && data.coopWins is int && data.coopWins >= 0 && data.coopWins <= 999999
+        && data.kills is int && data.kills >= 0 && data.kills <= 99999999
+        && data.bossesKilled is int && data.bossesKilled >= 0 && data.bossesKilled <= 999999
+        && data.unlockedHeroes is list && data.unlockedHeroes.size() <= 32
+        && (data.unlockedHeroes.size() == 0 || (data.unlockedHeroes[0] is string && data.unlockedHeroes[0].size() >= 1 && data.unlockedHeroes[0].size() <= 32))
+        && data.achievementsUnlocked is list && data.achievementsUnlocked.size() <= 200
+        && (data.achievementsUnlocked.size() == 0 || (data.achievementsUnlocked[0] is string && data.achievementsUnlocked[0].size() >= 1 && data.achievementsUnlocked[0].size() <= 64))
+        && data.recentRunsSummary is list && data.recentRunsSummary.size() <= 12
+        && (data.recentRunsSummary.size() == 0 || (data.recentRunsSummary[0] is string && data.recentRunsSummary[0].size() >= 1 && data.recentRunsSummary[0].size() <= 120))
+        && data.activeBackupSha is string && data.activeBackupSha.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Connection probe document
     match /test/{docId} {
       allow get: if isValidId(docId);
@@ -126,6 +168,39 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(userId);
+
+      // Private cloud game progress & unlocked heroes/achievements
+      match /progress/{profileId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && (request.auth.uid == userId || isAdmin());
+
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && (request.auth.uid == userId || isBootstrapAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && request.auth.uid == userId
+          && isValidPlayerProgress(incoming(), userId, profileId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && request.auth.uid == userId
+          && isValidPlayerProgress(incoming(), userId, profileId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && (request.auth.uid == userId || isAdmin());
+      }
     }
 
     // Mod submissions for moderation & approved community catalog

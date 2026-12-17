@@ -230,6 +230,9 @@ COMMAND_NAMES = [
     "effect",
     "give",
     "stat",
+    "set_combo",
+    "companion_cmd",
+    "oath",
     "heal",
     "spawn",
     "room",
@@ -417,6 +420,20 @@ class DevConsole:
             candidates = ["on", "off"]
         elif cmd == "stat":
             candidates = ["hp", "max_hp", "soul", "black", "coins", "bombs", "keys", "dmg", "spd", "luck", "charge"]
+        elif cmd == "set_combo":
+            candidates = ["0", "5", "10", "20", "35", "50"]
+        elif cmd == "companion_cmd":
+            if len(parts) == 2:
+                candidates = ["follow", "guard", "hold", "dismiss", "list", "recruit"]
+            elif len(parts) == 3 and parts[1].lower() == "recruit":
+                from companion_ai import COMPANION_ARCHETYPES
+                candidates = sorted(COMPANION_ARCHETYPES.keys())
+        elif cmd == "oath":
+            if len(parts) == 2:
+                candidates = ["list", "pledge", "break", "cleanse"]
+            elif len(parts) == 3 and parts[1].lower() == "pledge":
+                from oaths import OATH_REGISTRY
+                candidates = sorted(OATH_REGISTRY.keys())
         elif cmd == "spawn":
             if len(parts) == 2:
                 candidates = ["enemy", "boss", "pickup", "pedestal", "npc", "machine", "beggar", "monolith"]
@@ -472,6 +489,9 @@ class DevConsole:
                 "spawn_boss": "/spawn_boss [key] — Призвать босса (например /spawn_boss monstro).",
                 "effect": "/effect give <id> [сек] | clear [id] | list | enemy <burn|poison|freeze> [сек]",
                 "stat": "/stat <hp|max_hp|soul|black|coins|bombs|keys|dmg|spd|luck|charge> <знач>",
+                "set_combo": "/set_combo <число> [p1|p2|all] — Задать множитель серии комбо игрока (пороги x5, x10, x20).",
+                "companion_cmd": "/companion_cmd <follow|guard|hold|dismiss|list|recruit [npc]> — Управление отрядом НПС.",
+                "oath": "/oath <list|pledge <id>|break|cleanse> — Управление присягами и проклятиями.",
                 "coins": "/coins <число|+число> — Установить или добавить монеты. Пример: /coins +25",
                 "bombs": "/bombs <число|+число> — Установить или добавить бомбы.",
                 "keys": "/keys <число|+число> — Установить или добавить ключи.",
@@ -516,6 +536,9 @@ class DevConsole:
                 "spawn_boss": "/spawn_boss [key] — Spawn a boss immediately (e.g. /spawn_boss monstro).",
                 "effect": "/effect give <id> [sec] | clear [id] | list | enemy <burn|poison|freeze> [sec]",
                 "stat": "/stat <hp|max_hp|soul|black|coins|bombs|keys|dmg|spd|luck|charge> <val>",
+                "set_combo": "/set_combo <count> [p1|p2|all] — Set player combo streak counter (thresholds x5, x10, x20).",
+                "companion_cmd": "/companion_cmd <follow|guard|hold|dismiss|list|recruit [npc]> — Control NPC squadmates.",
+                "oath": "/oath <list|pledge <id>|break|cleanse> — Manage active Oaths and Punisher curses.",
                 "coins": "/coins <n|+n> — Set or add coins. Example: /coins +25",
                 "bombs": "/bombs <n|+n> — Set or add bombs.",
                 "keys": "/keys <n|+n> — Set or add keys.",
@@ -556,7 +579,7 @@ class DevConsole:
                 if page == "1":
                     self.log("--- СПРАВКА 1/3 (Игрок и Ресурсы) ---  [/help 2 | /help <команда>]" if is_ru else "--- HELP 1/3 (Player & Loot) ---  [/help 2 | /help <cmd>]", 242)
                     self.log("  /gamemode  /god  /heal  /hearts  /soul  /damage  /speed  /luck  /charge", 210)
-                    self.log("  /coins  /bombs  /keys  /give  /effect  /stat  /hero  /fly  /noclip", 210)
+                    self.log("  /coins  /bombs  /keys  /give  /effect  /stat  /set_combo  /hero  /fly", 210)
                     self.log("  Пример: /gamemode creative | /coins +50 | /give random 2" if is_ru else "  Example: /gamemode creative | /coins +50 | /give random 2", 168)
                 elif page == "2":
                     self.log("--- СПРАВКА 2/3 (Мир, Бой и Свет) ---  [/help 3 | /help <команда>]" if is_ru else "--- HELP 2/3 (World, Combat & Light) ---  [/help 3 | /help <cmd>]", 242)
@@ -888,6 +911,113 @@ class DevConsole:
                 self.log(f"Unknown stat '{key}'.", 160)
                 return
             self.log(f"Set {key} -> {val}.", 236)
+            return
+
+        if cmd == "set_combo":
+            if not args:
+                cur_c = player.combo.count if hasattr(player, "combo") else 0
+                self.log(f"Usage: /set_combo <0..999> [p1|p2|all] (current: x{cur_c})", 185)
+                return
+            try:
+                cval = int(clamp(int(args[0]), 0, 999))
+            except ValueError:
+                self.log("Usage: /set_combo <0..999> [p1|p2|all]", 165)
+                return
+            who = args[1].lower() if len(args) >= 2 else "p1"
+            targets = []
+            if who in ("p2", "all") and getattr(game, "player2", None) is not None:
+                targets.append(("P2", game.player2))
+            if who != "p2" or not targets:
+                targets.insert(0, ("P1", player))
+            for lbl, tp in targets:
+                if hasattr(tp, "combo"):
+                    tp.combo.set_value(cval)
+                    cb = tp.combo.get_buffs()
+                    self.log(
+                        f"{lbl} Combo -> x{tp.combo.count} (mult x{cb['damage_mult']:.2f}, tier {cb['tier']})",
+                        244,
+                    )
+            return
+
+        if cmd == "companion_cmd":
+            from companion_ai import COMPANION_ARCHETYPES, apply_companion_command, recruit_npc_companion
+            if player is None:
+                self.log("No active player.", 165)
+                return
+            sub = args[0].lower() if args else "list"
+            lang = "en" if not is_ru else "ru"
+            if sub == "list":
+                comps = [c for c in getattr(player, "companions", ()) if getattr(c, "alive", False)]
+                if not comps:
+                    self.log("Squad is empty. Use /companion_cmd recruit <npc_key>" if not is_ru else "Отряд пуст. Пример: /companion_cmd recruit pale_wanderer", 185)
+                else:
+                    for idx_c, c in enumerate(comps):
+                        self.log(f"[{idx_c}] {c.npc_key} ({c.display_name(lang)}) · cmd={c.command}", 236)
+                return
+            if sub == "recruit":
+                npc_k = args[1].lower() if len(args) >= 2 else "pale_wanderer"
+                if npc_k not in COMPANION_ARCHETYPES:
+                    self.log("Available: " + ", ".join(sorted(COMPANION_ARCHETYPES.keys())), 176)
+                    return
+                comp = recruit_npc_companion(player, npc_k, room=room)
+                self.log(f"Recruited companion: {comp.npc_key} ({comp.display_name(lang)})", 244)
+                return
+            idx_arg = None
+            if len(args) >= 2:
+                try:
+                    idx_arg = int(args[1])
+                except ValueError:
+                    idx_arg = None
+            ok_c, msg_c = apply_companion_command(player, sub, target_idx=idx_arg, lang=lang)
+            self.log(msg_c, 242 if ok_c else 165)
+            return
+
+        if cmd == "oath":
+            from oaths import OATH_REGISTRY, OathManager
+            if player is None:
+                self.log("No active player.", 165)
+                return
+            om = getattr(game, "oath_manager", None)
+            if om is None:
+                om = OathManager()
+                game.oath_manager = om
+            sub = args[0].lower() if args else "list"
+            lang = "en" if not is_ru else "ru"
+            if sub == "list":
+                self.log("Oaths: " + ", ".join(sorted(OATH_REGISTRY.keys())), 220)
+                for st_kind, line in om.get_summary_lines(lang):
+                    self.log(f"[{st_kind.upper()}] {line}", 244 if st_kind == "active" else 170)
+                return
+            if sub == "pledge":
+                oid = args[1].lower() if len(args) >= 2 else "ash_blade"
+                if oid not in OATH_REGISTRY:
+                    self.log("Unknown oath id. Options: " + ", ".join(sorted(OATH_REGISTRY.keys())), 165)
+                    return
+                ok_o, nm_o = om.pledge(oid, player, lang=lang)
+                self.log(f"Oath pledged: {nm_o}" if ok_o else f"Cannot pledge {oid} (already active/broken).", 244 if ok_o else 170)
+                return
+            if sub == "break":
+                if not om.active_oaths:
+                    self.log("No active oaths to break.", 170)
+                    return
+                ev_map = {
+                    "ash_blade": "heal_red",
+                    "silent_step": "place_bomb",
+                    "gilded_scale": "coins_update",
+                    "iron_resolve": "combat_dash",
+                    "unbroken_streak": "active_used_combat",
+                }
+                first_oid = sorted(om.active_oaths)[0]
+                if first_oid == "gilded_scale":
+                    player.coins = min(player.coins, 5)
+                broken = om.check_violation(ev_map[first_oid], player, room=room, floor_level=getattr(game, "floor_level", 1), lang=lang)
+                self.log(f"Broken oaths & summoned Punisher: {broken}", 242)
+                return
+            if sub == "cleanse":
+                ok_cl, msg_cl = om.cleanse_curses(player, lang=lang)
+                self.log(msg_cl if ok_cl else "No Oathbreaker curses active.", 242 if ok_cl else 185)
+                return
+            self.log("Usage: /oath <list|pledge <id>|break|cleanse>", 176)
             return
 
         if cmd == "heal":

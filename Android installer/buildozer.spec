@@ -8,8 +8,8 @@ source.dir = ../GAME
 source.include_exts = py,png,jpg,txt,json,ttf,otf,wav,ogg
 source.exclude_dirs = __pycache__,.build_venv,.build_venv_win,.build_venv_linux,.build_venv_android,.pyinstaller_build,.pyinstaller_spec
 
-version = 2.0.0
-android.numeric_version = 20000
+version = 2.2.0
+android.numeric_version = 22000
 
 requirements = python3,pygame
 

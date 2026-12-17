@@ -21,8 +21,8 @@ SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
 APP_AUTHOR = "WeaveNode Lab"
-GAME_VERSION_SEMVER = "2.0.0"
-GAME_VERSION = "Alpha 2.0"
+GAME_VERSION_SEMVER = "2.2.0"
+GAME_VERSION = "Alpha 2.2"
 TITLE = f"Подземелье Тьмы · DarkVault {GAME_VERSION}"
 
 _VIEW_WIDTH = BASE_WIDTH
@@ -413,6 +413,67 @@ def append_crash_log(title, details):
         return log_path
     except Exception:
         return ""
+
+
+_CRASH_HOOKS_INSTALLED = False
+_PREV_SYS_EXCEPTHOOK = None
+_FAULTHANDLER_FH = None
+
+
+def install_global_exception_hooks(force: bool = False):
+    """Install global sys.excepthook, threading.excepthook, and faulthandler crash dump."""
+    global _CRASH_HOOKS_INSTALLED, _PREV_SYS_EXCEPTHOOK, _FAULTHANDLER_FH
+    if _CRASH_HOOKS_INSTALLED and not force:
+        return
+    import traceback as _tb
+
+    if _PREV_SYS_EXCEPTHOOK is None:
+        _PREV_SYS_EXCEPTHOOK = sys.excepthook
+
+    def _on_uncaught_exc(exc_type, exc_value, exc_tb):
+        if isinstance(exc_value, (KeyboardInterrupt, SystemExit)) or issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+            if callable(_PREV_SYS_EXCEPTHOOK):
+                _PREV_SYS_EXCEPTHOOK(exc_type, exc_value, exc_tb)
+            return
+        try:
+            tb_txt = "".join(_tb.format_exception(exc_type, exc_value, exc_tb))
+            append_crash_log(f"Unhandled {getattr(exc_type, '__name__', 'Exception')}: {exc_value}", tb_txt)
+        except Exception:
+            pass
+        if callable(_PREV_SYS_EXCEPTHOOK) and _PREV_SYS_EXCEPTHOOK is not _on_uncaught_exc:
+            try:
+                _PREV_SYS_EXCEPTHOOK(exc_type, exc_value, exc_tb)
+            except Exception:
+                pass
+
+    sys.excepthook = _on_uncaught_exc
+
+    if hasattr(threading, "excepthook"):
+        def _on_thread_exc(args):
+            try:
+                tb_txt = "".join(_tb.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+                append_crash_log(f"Thread error ({getattr(args.thread, 'name', 'worker')})", tb_txt)
+            except Exception:
+                pass
+
+        threading.excepthook = _on_thread_exc
+
+    try:
+        import faulthandler as _fh
+
+        if _FAULTHANDLER_FH is None:
+            fh_path = os.path.join(get_user_data_dir(), "faulthandler.log")
+            if os.path.isfile(fh_path) and os.path.getsize(fh_path) > 131072:
+                try:
+                    os.replace(fh_path, fh_path + ".old")
+                except Exception:
+                    pass
+            _FAULTHANDLER_FH = open(fh_path, "a", encoding="utf-8")
+            _fh.enable(file=_FAULTHANDLER_FH, all_threads=True)
+    except Exception:
+        pass
+
+    _CRASH_HOOKS_INSTALLED = True
 
 
 def _boot_marker_path():
@@ -1109,10 +1170,24 @@ _VIGNETTE_CACHE = {}
 _TEXT_CACHE = {}
 
 
+_EXTERNAL_RENDER_CACHES = []
+
+
+def register_render_cache(cache_dict, text_cache: bool = False):
+    """Register an external module surface/font cache so clear_render_caches() cleans it."""
+    if not isinstance(cache_dict, dict):
+        return cache_dict
+    entry = (cache_dict, bool(text_cache))
+    if not any(c is cache_dict for c, _ in _EXTERNAL_RENDER_CACHES):
+        _EXTERNAL_RENDER_CACHES.append(entry)
+    return cache_dict
+
+
 def _prune_cache(cache, max_size):
     cap = max(8, int(max_size // 2)) if is_android() else int(max_size)
-    if len(cache) >= cap:
-        drop = max(1, cap // 4)
+    cur_len = len(cache)
+    if cur_len >= cap:
+        drop = max(1, cur_len - cap + max(1, cap // 4))
         for k in list(cache.keys())[:drop]:
             cache.pop(k, None)
 
@@ -1127,8 +1202,12 @@ def clear_render_caches(include_text=False):
         _PARTICLE_CACHE,
         _PANEL_CACHE,
         _VIGNETTE_CACHE,
+        _STONE_GRAIN_CACHE,
     ):
         c.clear()
+    for ext_c, is_text in _EXTERNAL_RENDER_CACHES:
+        if not is_text or include_text:
+            ext_c.clear()
     if include_text:
         _TEXT_CACHE.clear()
 
@@ -1140,8 +1219,9 @@ def render_text_cached(font, text, color, antialias=True):
     else:
         ckey = (244, 244, 244)
     key = (id(font), s, ckey, bool(antialias))
-    surf = _TEXT_CACHE.get(key)
+    surf = _TEXT_CACHE.pop(key, None)
     if surf is not None:
+        _TEXT_CACHE[key] = surf
         return surf
     _prune_cache(_TEXT_CACHE, 2048)
     try:

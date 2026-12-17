@@ -1152,6 +1152,173 @@
       0%, 100% { opacity: 1; }
       50% { opacity: 0; }
     }
+    .acc-grid-top {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .acc-stat-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .acc-heroes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .acc-hero-tile {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 8px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .acc-hero-tile.unlocked {
+      background: #1b1b1e;
+      color: #f4f4f4;
+      border: 1px solid #52525a;
+    }
+    .acc-hero-tile.unlocked:hover {
+      background: #242429;
+      border-color: #ffffff;
+    }
+    .acc-hero-tile.locked {
+      background: #101012;
+      color: #7c7c84;
+      border: 1px solid #25252a;
+    }
+    .acc-hero-tile.locked:hover {
+      border-color: #4b4b54;
+      color: #b4b4bc;
+    }
+    .acc-hero-name {
+      font-weight: 700;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+    .acc-hero-state {
+      flex-shrink: 0;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      opacity: 0.85;
+    }
+    .acc-readiness-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .acc-run-row {
+      font-size: 12.5px;
+      color: var(--muted);
+      padding: 6px 10px;
+      background: #111114;
+      border: 1px solid #242429;
+      border-radius: 6px;
+    }
+    @media (max-width: 960px) {
+      .acc-readiness-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .acc-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .acc-heroes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .acc-readiness-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 4px;
+      background: #0b0b0d;
+      border: 1px solid #2b2b30;
+      border-radius: 9px;
+      margin-bottom: 6px;
+    }
+    .auth-tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .auth-tab-btn:hover {
+      color: #f4f4f4;
+      background: #18181b;
+    }
+    .auth-tab-btn[aria-selected="true"] {
+      background: #f0f0f0;
+      color: #0b0b0c;
+      border-color: #ffffff;
+    }
+    .auth-field-err {
+      min-height: 15px;
+      font-size: 11.5px;
+      color: var(--err);
+      line-height: 1.3;
+    }
+    .auth-guest-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid #484850;
+      background: #161619;
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: #e4e4e7;
+    }
+    .auth-guest-banner[hidden] { display: none; }
+    .auth-guest-card {
+      background: #141417;
+      border: 1px solid #323238;
+      border-radius: 9px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .auth-check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .auth-check-row input[type="checkbox"] {
+      accent-color: #f2f2f2;
+      width: 15px;
+      height: 15px;
+    }
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .auth-form[hidden] {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -1209,7 +1376,7 @@
           <a class="btn btn-secondary btn-sm" href="https://trashbox.ru/topics/227824/darkvault-podzemele-tmy-procedurnyj-monohromnyj-nuar-rogalik-na-python-pygame" target="_blank" rel="noopener noreferrer">Trashbox</a>
           <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
-        <div class="meta" id="apk-meta">Версия: Alpha 2.0 · Автор: WeaveNode Lab · Релизы: GitHub Latest (Android .APK · Windows .EXE · Linux AppImage / .deb / Setup.sh / .tar.gz / Бинарник)</div>
+        <div class="meta" id="apk-meta">Версия: Alpha 2.2 · Автор: WeaveNode Lab · Релизы: GitHub Latest (Android .APK · Windows .EXE · Linux AppImage / .deb / Setup.sh / .tar.gz / Бинарник)</div>
       </div>
     </section>
 
@@ -1221,6 +1388,7 @@
           <span class="meta" id="mod-status-text">Активных модов: 10 / 10</span>
         </div>
         <div class="header-controls">
+          <button type="button" id="btn-header-account" class="btn btn-secondary btn-sm">Профиль</button>
           <button type="button" id="btn-open-help" class="btn btn-secondary btn-sm">Справка API</button>
         </div>
       </div>
@@ -1229,6 +1397,7 @@
         <button type="button" role="tab" id="tab-btn-editor" class="tab-btn" aria-selected="true" aria-controls="panel-editor">Редактор модов</button>
         <button type="button" role="tab" id="tab-btn-codex" class="tab-btn" aria-selected="false" aria-controls="panel-codex">Энциклопедия</button>
         <button type="button" role="tab" id="tab-btn-chronicle" class="tab-btn" aria-selected="false" aria-controls="panel-chronicle">Хроника</button>
+        <button type="button" role="tab" id="tab-btn-account" class="tab-btn" aria-selected="false" aria-controls="panel-account">Аккаунт и Прогресс</button>
         <button type="button" role="tab" id="tab-btn-my" class="tab-btn" aria-selected="false" aria-controls="panel-my">Анкеты модов (0)</button>
         <button type="button" role="tab" id="tab-btn-approved" class="tab-btn" aria-selected="false" aria-controls="panel-approved">Каталог для игры (0)</button>
       </div>
@@ -1410,6 +1579,110 @@
         </div>
         <div class="mod-list" id="approved-mods-list" data-testid="approved-mods-list"></div>
       </div>
+
+      <div id="panel-account" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-account" hidden>
+        <div class="acc-grid-top">
+          <div class="card" style="padding:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+              <div>
+                <h2 style="font-size:15px;">Учётная запись игрока</h2>
+                <p id="acc-auth-status" class="meta" style="margin-top:4px;">Локальный профиль: автосохранение в браузере и .dvbackup</p>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="btn-acc-open-auth" class="btn btn-primary btn-sm">Регистрация / Вход</button>
+                <button type="button" id="btn-acc-guest-mode" class="btn btn-secondary btn-sm">Гостевой режим</button>
+                <button type="button" id="btn-account-signin" class="btn btn-secondary btn-sm">Войти через Google</button>
+                <button type="button" id="btn-account-sync" class="btn btn-secondary btn-sm" disabled>Синхронизировать</button>
+                <button type="button" id="btn-portal-signout" class="btn btn-danger btn-sm" hidden>Выйти из аккаунта</button>
+                <button type="button" id="btn-account-signout" class="btn btn-danger btn-sm" hidden>Выйти</button>
+              </div>
+            </div>
+
+            <div id="acc-guest-banner" class="auth-guest-banner" hidden>
+              <div>
+                <strong>Гостевой режим (только локально)</strong>
+                <div class="meta">Синхронизация с сервером и облаком отключена. Прогресс и .dvbackup сохраняются только в этом браузере.</div>
+              </div>
+              <button type="button" id="btn-acc-bind-guest" class="btn btn-primary btn-sm">Привязать к аккаунту</button>
+            </div>
+
+            <div class="form-grid-2" style="margin-top:10px;">
+              <div class="field-group">
+                <label for="acc-name-input" class="field-label">Имя скитальца</label>
+                <input type="text" id="acc-name-input" class="field-input" maxlength="20" value="Скиталец" />
+              </div>
+              <div class="field-group">
+                <label for="acc-tag-input" class="field-label">Тег профиля</label>
+                <input type="text" id="acc-tag-input" class="field-input" maxlength="10" value="DV-01" />
+              </div>
+            </div>
+
+            <div class="form-grid-2" style="align-items:end;">
+              <div class="field-group">
+                <label for="acc-emblem-select" class="field-label">Эмблема</label>
+                <select id="acc-emblem-select" class="field-input"></select>
+              </div>
+              <button type="button" id="btn-acc-save-profile" class="btn btn-primary btn-sm">Сохранить профиль</button>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; align-items:center;">
+              <button type="button" id="btn-acc-export-backup" class="btn btn-secondary btn-sm">Экспорт .dvbackup (для игры)</button>
+              <label for="acc-import-backup-input" class="btn btn-secondary btn-sm" style="margin:0;">
+                Импорт .dvbackup / accounts.json
+                <input type="file" id="acc-import-backup-input" accept=".dvbackup,.json" class="sr-only" />
+              </label>
+            </div>
+            <div id="acc-action-status" class="meta" aria-live="polite" style="min-height:18px;"></div>
+          </div>
+
+          <div class="card" style="padding:16px;">
+            <h2 style="font-size:15px;">Прогресс и статистика</h2>
+            <div class="acc-stat-row">
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-floor">Ярус 1</span>
+                <span class="stat-lbl">Лучший ярус</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-wave">0</span>
+                <span class="stat-lbl">Макс. волна</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-runs">0 / 0</span>
+                <span class="stat-lbl">Спуски / Победы</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-kills">0 / 0</span>
+                <span class="stat-lbl">Враги / Боссы</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-heroes">3 / 22</span>
+                <span class="stat-lbl">Герои</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-val" id="acc-stat-achs">0</span>
+                <span class="stat-lbl">Достижения</span>
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              <span class="field-label">Последние забеги</span>
+              <div id="acc-recent-runs" style="display:flex; flex-direction:column; gap:6px; margin-top:4px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:16px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 style="font-size:15px;">Открытые герои (22)</h2>
+            <span class="meta">Нажмите на нестартового героя для отметки или загрузите файл <code>.dvbackup</code> из игры</span>
+          </div>
+          <div id="acc-heroes-grid" class="acc-heroes-grid"></div>
+        </div>
+
+        <div class="card" style="padding:16px;">
+          <h2 style="font-size:15px;">Режим работы интеграций (без скрытых токенов)</h2>
+          <div id="acc-system-readiness" class="acc-readiness-grid"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Boss Cutscene Animated Overlay Modal -->
@@ -1462,7 +1735,7 @@
     </section>
 
     <footer class="portal-footer">
-      <span>DarkVault Alpha 2.0 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
+      <span>DarkVault Alpha 2.2 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
       <span><a href="https://t.me/darkvault_game" target="_blank" rel="noopener noreferrer">Канал Telegram</a> · <a href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="./LICENSE">Proprietary Source-Available License</a> · <a href="./README.md">README</a></span>
     </footer>
   </main>
@@ -1660,6 +1933,88 @@
     </div>
   </div>
 
+  <!-- Portal Registration, Login & Guest Mode Modal -->
+  <div class="modal-overlay" id="auth-modal">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" style="max-width:540px;">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Аккаунт и Гостевой режим DARKVAULT</h3>
+        <button type="button" class="modal-close" id="btn-close-auth-modal" aria-label="Закрыть окно входа">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-tabs" role="tablist" aria-label="Способ входа">
+          <button type="button" role="tab" id="auth-tab-register" class="auth-tab-btn" aria-selected="true" aria-controls="auth-panel-register">Регистрация</button>
+          <button type="button" role="tab" id="auth-tab-login" class="auth-tab-btn" aria-selected="false" aria-controls="auth-panel-login">Вход</button>
+          <button type="button" role="tab" id="auth-tab-guest" class="auth-tab-btn" aria-selected="false" aria-controls="auth-panel-guest">Гостевой режим</button>
+        </div>
+
+        <form id="auth-panel-register" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-register" novalidate>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label for="reg-username-input" class="field-label">Логин (никнейм) *</label>
+              <input type="text" id="reg-username-input" class="field-input" maxlength="24" autocomplete="username" placeholder="shadow_walker" />
+              <div id="reg-username-err" class="auth-field-err" aria-live="polite"></div>
+            </div>
+            <div class="field-group">
+              <label for="reg-email-input" class="field-label">Email *</label>
+              <input type="email" id="reg-email-input" class="field-input" maxlength="120" autocomplete="email" placeholder="wanderer@vault.local" />
+              <div id="reg-email-err" class="auth-field-err" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label for="reg-password-input" class="field-label">Пароль (от 6 симв.) *</label>
+              <input type="password" id="reg-password-input" class="field-input" maxlength="128" autocomplete="new-password" placeholder="••••••" />
+              <div id="reg-password-err" class="auth-field-err" aria-live="polite"></div>
+            </div>
+            <div class="field-group">
+              <label for="reg-confirm-input" class="field-label">Повтор пароля *</label>
+              <input type="password" id="reg-confirm-input" class="field-input" maxlength="128" autocomplete="new-password" placeholder="••••••" />
+              <div id="reg-confirm-err" class="auth-field-err" aria-live="polite"></div>
+            </div>
+          </div>
+          <label class="auth-check-row" for="reg-merge-guest">
+            <input type="checkbox" id="reg-merge-guest" checked />
+            <span>Привязать локальный / гостевой прогресс и достижения к новому аккаунту</span>
+          </label>
+          <button type="submit" id="btn-auth-register" class="btn btn-primary">Создать аккаунт и синхронизировать</button>
+        </form>
+
+        <form id="auth-panel-login" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-login" hidden novalidate>
+          <div class="field-group">
+            <label for="login-ident-input" class="field-label">Логин или Email *</label>
+            <input type="text" id="login-ident-input" class="field-input" maxlength="120" autocomplete="username" placeholder="shadow_walker или email" />
+            <div id="login-ident-err" class="auth-field-err" aria-live="polite"></div>
+          </div>
+          <div class="field-group">
+            <label for="login-password-input" class="field-label">Пароль *</label>
+            <input type="password" id="login-password-input" class="field-input" maxlength="128" autocomplete="current-password" placeholder="••••••" />
+            <div id="login-password-err" class="auth-field-err" aria-live="polite"></div>
+          </div>
+          <label class="auth-check-row" for="login-merge-guest">
+            <input type="checkbox" id="login-merge-guest" checked />
+            <span>Объединить локальный гостевой прогресс с аккаунтом после входа</span>
+          </label>
+          <button type="submit" id="btn-auth-login" class="btn btn-primary">Войти в аккаунт</button>
+        </form>
+
+        <div id="auth-panel-guest" role="tabpanel" aria-labelledby="auth-tab-guest" hidden>
+          <div class="auth-guest-card">
+            <strong style="color:#f4f4f4;">Игра без регистрации (только локально)</strong>
+            <p>В гостевом режиме все забеги, открытые герои и резервные копии <code>.dvbackup</code> сохраняются только в локальном хранилище этого браузера.</p>
+            <p>Серверная и облачная синхронизация при этом полностью отключены — вы всегда сможете зарегистрироваться позже и привязать накопленный прогресс.</p>
+            <button type="button" id="btn-auth-guest" class="btn btn-primary">Продолжить как гость (без синхронизации)</button>
+          </div>
+        </div>
+
+        <div id="auth-modal-status" class="meta" aria-live="polite" style="min-height:18px; margin-top:4px;"></div>
+      </div>
+      <div class="modal-footer-sticky">
+        <button type="button" id="btn-auth-google" class="btn btn-secondary btn-sm">Войти через Google</button>
+        <button type="button" id="btn-cancel-auth-modal" class="btn btn-secondary btn-sm">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       DEFAULT_MODS,
@@ -1725,11 +2080,13 @@
     const elTabBtnEditor = document.getElementById("tab-btn-editor");
     const elTabBtnCodex = document.getElementById("tab-btn-codex");
     const elTabBtnChronicle = document.getElementById("tab-btn-chronicle");
+    const elTabBtnAccount = document.getElementById("tab-btn-account");
     const elTabBtnMy = document.getElementById("tab-btn-my");
     const elTabBtnApproved = document.getElementById("tab-btn-approved");
     const elPanelEditor = document.getElementById("panel-editor");
     const elPanelCodex = document.getElementById("panel-codex");
     const elPanelChronicle = document.getElementById("panel-chronicle");
+    const elPanelAccount = document.getElementById("panel-account");
     const elPanelMy = document.getElementById("panel-my");
     const elPanelApproved = document.getElementById("panel-approved");
     const elMyList = document.getElementById("my-submissions-list");
@@ -1913,11 +2270,12 @@
     }
 
     function setActiveTab(tab) {
-      activeTab = ["editor", "codex", "chronicle", "my", "approved"].includes(tab) ? tab : "editor";
+      activeTab = ["editor", "codex", "chronicle", "account", "my", "approved"].includes(tab) ? tab : "editor";
       const map = [
         ["editor", elTabBtnEditor, elPanelEditor],
         ["codex", elTabBtnCodex, elPanelCodex],
         ["chronicle", elTabBtnChronicle, elPanelChronicle],
+        ["account", elTabBtnAccount, elPanelAccount],
         ["my", elTabBtnMy, elPanelMy],
         ["approved", elTabBtnApproved, elPanelApproved],
       ];
@@ -2403,6 +2761,7 @@
     elTabBtnEditor.addEventListener("click", () => setActiveTab("editor"));
     elTabBtnCodex.addEventListener("click", () => setActiveTab("codex"));
     elTabBtnChronicle.addEventListener("click", () => setActiveTab("chronicle"));
+    elTabBtnAccount?.addEventListener("click", () => setActiveTab("account"));
     elTabBtnMy.addEventListener("click", () => setActiveTab("my"));
     elTabBtnApproved.addEventListener("click", () => setActiveTab("approved"));
     elApprovedSearch.addEventListener("input", renderApprovedMods);
@@ -2781,6 +3140,7 @@
     initInteractiveChronicle();
     syncCatalogFromServer();
   </script>
+  <script type="module" src="./src/accountPanel.ts"></script>
   <!-- Floating Support Widget (Bottom-Right Corner) -->
   <div id="support-popover" class="support-popover" role="dialog" aria-modal="false" aria-labelledby="support-popover-title">
     <div class="support-popover-header">

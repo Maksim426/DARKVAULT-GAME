@@ -1,0 +1,874 @@
+{
+  "version": "2.2.0",
+  "npcs": {
+    "pale_wanderer": {
+      "name": ["Бледный Странник", "Pale Wanderer"],
+      "role": ["Хроникёр Подземелья", "Crypt Chronicler"],
+      "voice_sound": "chat_ping",
+      "recruitable": true,
+      "oath_id": "silent_step",
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Фонарь ещё теплится в твоих руках. Стены помнят имена тех, кто доверялся тишине.",
+          "text_en": "Your lantern still flickers. These stones remember the names of those who trusted the silence.",
+          "choices": [
+            {
+              "label_ru": "Спросить о тайнах яруса",
+              "label_en": "Ask about floor secrets",
+              "next": "lore"
+            },
+            {
+              "label_ru": "[Артефакт] Показать реликвию света или тени",
+              "label_en": "[Artifact] Show relic of light or shadow",
+              "req": {"any_items": ["seers_skull", "eclipse_shard", "bone_compass", "spirit_night", "halo"], "label_ru": "Артефакт: Череп/Затмение/Компас/Нимб", "label_en": "Artifact: Seer/Eclipse/Compass/Halo"},
+              "next": "artifact_secret"
+            },
+            {
+              "label_ru": "Обменять припасы (3 монеты -> +1 сердце)",
+              "label_en": "Trade supplies (3 coins -> +1 heart)",
+              "req": {"coins": 3},
+              "action": {"type": "trade", "cost": ["coins", 3], "reward": ["heal", 2]},
+              "next": "traded"
+            },
+            {
+              "label_ru": "Позвать в отряд (4 монеты)",
+              "label_en": "Recruit to squad (4 coins)",
+              "req": {"coins": 4, "not_recruited": true},
+              "action": {"type": "recruit", "cost": ["coins", 4]},
+              "next": "recruited"
+            },
+            {
+              "label_ru": "Присяга Безмолвного Шага",
+              "label_en": "Oath of the Silent Step",
+              "req": {"no_oath": "silent_step"},
+              "next": "oath_offer"
+            },
+            {
+              "label_ru": "Проститься [ESC]",
+              "label_en": "Farewell [ESC]",
+              "next": "__close__"
+            }
+          ]
+        },
+        "lore": {
+          "emotion": "neutral",
+          "text_ru": "На глубоких ярусах рикошеты опасны не меньше стражей. Держи проломы между собой и залпом.",
+          "text_en": "On deep floors, ricochets rival the wardens. Keep broken walls between yourself and incoming volleys.",
+          "choices": [
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"},
+            {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}
+          ]
+        },
+        "artifact_secret": {
+          "emotion": "happy",
+          "text_ru": "Знакомый отблеск... Эта реликвия уже видела Бездну. Прими заряд фонаря и ступай без страха.",
+          "text_en": "A familiar glimmer... That relic has seen the Abyss. Take this lantern oil and walk unafraid.",
+          "choices": [
+            {
+              "label_ru": "Принять благословение (+Пламя и +1 Душа)",
+              "label_en": "Accept blessing (+Fuel & +1 Soul)",
+              "req": {"once_key": "pw_secret"},
+              "action": {"type": "grant_bundle", "once_key": "pw_secret", "soul": 2, "fuel": 0.45},
+              "next": "blessed"
+            },
+            {
+              "label_ru": "Позвать в отряд бесплатно (доверие реликвии)",
+              "label_en": "Recruit for free (relic trust)",
+              "req": {"not_recruited": true},
+              "action": {"type": "recruit"},
+              "next": "recruited"
+            },
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Присяга Безмолвного Шага: +0.9 скорости, +25% темпа огня и пламя фонаря. Правило: запрещено ставить бомбы. Нарушишь — явится Каратель.",
+          "text_en": "Oath of the Silent Step: +0.9 Speed, +25% Fire Rate & brighter lantern. Rule: never place a bomb. Break it and a Punisher hunts you.",
+          "choices": [
+            {
+              "label_ru": "Принести присягу (запустить обряд)",
+              "label_en": "Swear the Oath (begin ceremony)",
+              "action": {"type": "pledge_oath", "oath_id": "silent_step"},
+              "next": "__close__"
+            },
+            {"label_ru": "Отказаться", "label_en": "Decline", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Тёплый настой согреет до следующего зала. Береги свет.",
+          "text_en": "This tonic will warm you until the next hall. Guard your light.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "blessed": {
+          "emotion": "happy",
+          "text_ru": "Твой фонарь вспыхнул чистым белым пламенем.",
+          "text_en": "Your lantern surges with pure white flame.",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Я пойду рядом, хранитель. Прикрываю фланги своим фонарным лучом.",
+          "text_en": "I walk beside you, warden. My lantern bolts will cover your flanks.",
+          "choices": [{"label_ru": "Вперёд!", "label_en": "Move out!", "next": "__close__"}]
+        }
+      }
+    },
+    "silent_shadow": {
+      "name": ["Безмолвная Тень", "Silent Shadow"],
+      "role": ["Лазутчик Разлома", "Rift Stalker"],
+      "voice_sound": "stealth",
+      "recruitable": true,
+      "oath_id": "ash_blade",
+      "nodes": {
+        "start": {
+          "emotion": "grim",
+          "text_ru": "...тише. Кто стреляет наугад, первым ловит собственное эхо в спину.",
+          "text_en": "...hush. Those who fire blindly catch their own echo in the back.",
+          "choices": [
+            {"label_ru": "Как читать призраков и ткачей?", "label_en": "How to counter phantoms & weavers?", "next": "lore"},
+            {
+              "label_ru": "[Артефакт] Показать клинок или серу",
+              "label_en": "[Artifact] Show blade or brimstone",
+              "req": {"any_items": ["phantom_blade", "brimstone", "brimstone_pact", "mask_of_void", "shadow_cloak", "abaddon"], "label_ru": "Артефакт: Клинок/Сера/Маска/Плащ", "label_en": "Artifact: Blade/Brimstone/Mask/Cloak"},
+              "next": "artifact_secret"
+            },
+            {
+              "label_ru": "Сделка тени (1 ключ -> +1.0 урон в зале и 1 бомба)",
+              "label_en": "Shadow deal (1 key -> +1.0 room dmg & 1 bomb)",
+              "req": {"keys": 1},
+              "action": {"type": "trade", "cost": ["keys", 1], "reward": ["shadow_pact", 1]},
+              "next": "traded"
+            },
+            {
+              "label_ru": "Нанять в отряд (1 ключ и 3 монеты)",
+              "label_en": "Recruit to squad (1 key & 3 coins)",
+              "req": {"keys": 1, "coins": 3, "not_recruited": true},
+              "action": {"type": "recruit", "cost": ["keys", 1], "extra_coins": 3},
+              "next": "recruited"
+            },
+            {
+              "label_ru": "Присяга Пепельного Клинка",
+              "label_en": "Oath of the Ash Blade",
+              "req": {"no_oath": "ash_blade"},
+              "next": "oath_offer"
+            },
+            {"label_ru": "Раствориться [ESC]", "label_en": "Slip away [ESC]", "next": "__close__"}
+          ]
+        },
+        "lore": {
+          "emotion": "alert",
+          "text_ru": "Ослепляющие и телепортирующиеся твари ставят ромб на полу. Не входи в светлую точку и бей в окно контратаки.",
+          "text_en": "Blinking stalkers mark their drop with a floor diamond. Never step in it, and punish their recovery window.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}]
+        },
+        "artifact_secret": {
+          "emotion": "mystic",
+          "text_ru": "Тьма узнаёт себе подобное. Этот артефакт пахнет Разломом. Я могу пойти с тобой без золота.",
+          "text_en": "Shadow knows its own. That artifact smells of the Rift. I will fight beside you without coin.",
+          "choices": [
+            {
+              "label_ru": "Призвать Тень в отряд (бесплатно по артефакту)",
+              "label_en": "Recruit Shadow (free via artifact)",
+              "req": {"not_recruited": true},
+              "action": {"type": "recruit"},
+              "next": "recruited"
+            },
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "angry",
+          "text_ru": "Присяга Пепельного Клинка: +2.4 урона, +15% крит и чёрное сердце. Правило: запрещено лечить красные сердца. Нарушишь — придёт Каратель.",
+          "text_en": "Oath of the Ash Blade: +2.4 DMG, +15% Crit & +1 Black Heart. Rule: never heal red hearts. Break it and face the Punisher.",
+          "choices": [
+            {
+              "label_ru": "Скрепить Присягу кровью",
+              "label_en": "Seal Oath in shadow",
+              "action": {"type": "pledge_oath", "oath_id": "ash_blade"},
+              "next": "__close__"
+            },
+            {"label_ru": "Не сейчас", "label_en": "Not now", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Ключ сработал. Сталь заточена, заряд лежит в твоём поясе.",
+          "text_en": "Key accepted. Your edge is razor sharp, and a charge awaits on your belt.",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "grim",
+          "text_ru": "Я в твоей тени. По команде [Z] сменю стойку и рвану на ближайшего врага.",
+          "text_en": "I walk inside your shadow. Command me with [Z] and I cleave their vanguard.",
+          "choices": [{"label_ru": "Вперёд", "label_en": "Advance", "next": "__close__"}]
+        }
+      }
+    },
+    "ancient_oracle": {
+      "name": ["Древний Оракул", "Ancient Oracle"],
+      "role": ["Провидец Пепла", "Ash Seer"],
+      "voice_sound": "chat_ping",
+      "recruitable": true,
+      "oath_id": "iron_resolve",
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Три фазы у каждой гибели. Тот, кто считывает знак на полу, перешагнёт через любую бурю.",
+          "text_en": "Three phases to every ruin. He who reads the floor sign steps cleanly past the storm.",
+          "choices": [
+            {"label_ru": "Открыть карту и тайны этажа (4 монеты)", "label_en": "Reveal floor secrets (4 coins)", "req": {"coins": 4}, "action": {"type": "oracle_reveal", "cost": ["coins", 4]}, "next": "revealed"},
+            {"label_ru": "[Артефакт] Испытание провидца (3+ реликвии)", "label_en": "[Artifact] Seer trial (3+ relics)", "req": {"min_items": 3, "label_ru": "Нужно >= 3 реликвий", "label_en": "Requires >= 3 relics"}, "next": "artifact_secret"},
+            {"label_ru": "Призвать Оракула в отряд (6 монет)", "label_en": "Recruit Oracle (6 coins)", "req": {"coins": 6, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 6]}, "next": "recruited"},
+            {"label_ru": "Присяга Железной Стойкости", "label_en": "Oath of Iron Resolve", "req": {"no_oath": "iron_resolve"}, "next": "oath_offer"},
+            {"label_ru": "Отойти [ESC]", "label_en": "Step back [ESC]", "next": "__close__"}
+          ]
+        },
+        "artifact_secret": {
+          "emotion": "happy",
+          "text_ru": "В тебе горит коллекция судеб. Пусть астролябия усилит твой разум (+1.0 Урон и +1 Душа).",
+          "text_en": "A constellation of relics burns within you. My astrolabe sharpens your mind (+1.0 DMG & +1 Soul).",
+          "choices": [
+            {"label_ru": "Принять прозрение", "label_en": "Accept insight", "req": {"once_key": "oracle_insight"}, "action": {"type": "grant_bundle", "once_key": "oracle_insight", "dmg": 1.0, "soul": 2, "compass": true}, "next": "revealed"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Присяга Железной Стойкости: +2 макс. сердца, +35% пробивания брони. Правило: запрещён рывок (Dash) в залах с врагами!",
+          "text_en": "Oath of Iron Resolve: +2 Max Hearts & +35% Armor Pierce. Rule: never use Dash during combat rooms!",
+          "choices": [
+            {"label_ru": "Присягнуть на камне", "label_en": "Swear upon the stone", "action": {"type": "pledge_oath", "oath_id": "iron_resolve"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "revealed": {
+          "emotion": "happy",
+          "text_ru": "Тайные пути раскрыты на миникарте. Ничто не скроется от взгляда.",
+          "text_en": "Hidden chambers now gleam upon your minimap. Nothing hides from your sight.",
+          "choices": [{"label_ru": "Уйти", "label_en": "Depart", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "mystic",
+          "text_ru": "Мои самонаводящиеся сферы будут обходить тотемы и разить врагов.",
+          "text_en": "My homing astral orbs shall weave around barriers and strike down your foes.",
+          "choices": [{"label_ru": "Идём", "label_en": "Let us go", "next": "__close__"}]
+        }
+      }
+    },
+    "lore_monolith": {
+      "name": ["Монолит Хроник", "Lore Monolith"],
+      "role": ["Древняя Скрижаль", "Ancient Slab"],
+      "voice_sound": "pickup",
+      "recruitable": false,
+      "oath_id": "unbroken_streak",
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Холодный камень вибрирует рунами Первого Хранилища. Прикосновение пробуждает спящую память.",
+          "text_en": "Cold stone hums with First Vault runes. A touch awakens its dormant memory.",
+          "choices": [
+            {"label_ru": "Коснуться рун (Заряд активки и +Пламя)", "label_en": "Touch runes (Relic Charge & +Lantern)", "req": {"once_key": "monolith_awaken"}, "action": {"type": "monolith_awaken"}, "next": "awakened"},
+            {"label_ru": "[Артефакт] Приложить Стержень монолита или Корону пепла", "label_en": "[Artifact] Resonant Spike or Crown of Ash", "req": {"any_items": ["monolith_spike", "crown_of_ash", "godhead", "twilight_prism"], "label_ru": "Артефакт: Стержень/Корона/Лик/Призма", "label_en": "Artifact: Spike/Crown/Godhead/Prism"}, "next": "resonance_gift"},
+            {"label_ru": "Обет Непрерывной Серии (присяга)", "label_en": "Vow of Unbroken Streak (oath)", "req": {"no_oath": "unbroken_streak"}, "next": "oath_offer"},
+            {"label_ru": "Отступить [ESC]", "label_en": "Step away [ESC]", "next": "__close__"}
+          ]
+        },
+        "awakened": {
+          "emotion": "happy",
+          "text_ru": "«Кто побеждает без паники — укрощает тьму.» (+Заряд и свет фонаря)",
+          "text_en": "«He who strikes without panic tames the dark.» (+Charge & Lantern Flame)",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "resonance_gift": {
+          "emotion": "mystic",
+          "text_ru": "Реликвия вошла в резонанс с обелиском! Твоя комбо-шкала вспыхивает до x10 и усиливает дальность.",
+          "text_en": "Your relic resonates with the obelisk! Your combo surges to x10 with extended shot range.",
+          "choices": [
+            {"label_ru": "Впитать резонанс (+Комбо x10, +35 Дальность)", "label_en": "Absorb resonance (+Combo x10, +35 Range)", "req": {"once_key": "monolith_res"}, "action": {"type": "grant_bundle", "once_key": "monolith_res", "combo": 10, "range": 35.0}, "next": "awakened"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Обет Непрерывной Серии: комбо не ниже x5, +1 к заряду активки, +30% резонанса. Правило: запрещено использовать активный артефакт в бою!",
+          "text_en": "Vow of Unbroken Streak: minimum x5 Combo floor & +30% Resonance gain. Rule: never trigger an Active Relic in combat!",
+          "choices": [
+            {"label_ru": "Принести Обет у монолита", "label_en": "Take Vow at Monolith", "action": {"type": "pledge_oath", "oath_id": "unbroken_streak"}, "next": "__close__"},
+            {"label_ru": "Отказаться", "label_en": "Decline", "next": "start"}
+          ]
+        }
+      }
+    },
+    "coin_beggar": {
+      "name": ["Монетный Нищий", "Coin Beggar"],
+      "role": ["Собиратель меди", "Copper Scavenger"],
+      "voice_sound": "coin",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "happy",
+          "text_ru": "Звякни монеткой, путник! На дне склепа я выкапываю припасы или пойду с тобой за горсть меди.",
+          "text_en": "Spare a coin, traveler! I dig up supplies from the rubble — or join your fight for a handful of copper.",
+          "choices": [
+            {"label_ru": "Подать 2 монеты (случайный припас)", "label_en": "Donate 2 coins (supply drop)", "req": {"coins": 2}, "action": {"type": "trade", "cost": ["coins", 2], "reward": ["random_supply", 1]}, "next": "gifted"},
+            {"label_ru": "[Артефакт] Показать Доллар или Скидку 50%", "label_en": "[Artifact] Show Dollar or Steam Sale", "req": {"any_items": ["a_dollar", "steam_sale"], "label_ru": "Артефакт: Доллар / Скидка 50%", "label_en": "Artifact: A Dollar / Steam Sale"}, "next": "rich_friend"},
+            {"label_ru": "Нанять стрелка-собирателя (5 монет)", "label_en": "Recruit Copper Slinger (5 coins)", "req": {"coins": 5, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 5]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "gifted": {
+          "emotion": "happy",
+          "text_ru": "Звонкий металл! Держи, что нашлось под плитами.",
+          "text_en": "Sweet brass! Here is what I pulled from beneath the flagstones.",
+          "choices": [{"label_ru": "Ещё разок", "label_en": "Again", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "rich_friend": {
+          "emotion": "happy",
+          "text_ru": "Да ты сам живой клад! Пойду с тобой всего за 1 монету и буду выбивать медь из врагов!",
+          "text_en": "You are a walking treasury! I'll join your squad for just 1 coin and shake copper off every foe!",
+          "choices": [
+            {"label_ru": "Нанять за 1 монету", "label_en": "Recruit for 1 coin", "req": {"coins": 1, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 1]}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Праща готова! Враги посыплют монетами.",
+          "text_en": "Sling loaded! Enemies are about to spill copper.",
+          "choices": [{"label_ru": "В бой!", "label_en": "To battle!", "next": "__close__"}]
+        }
+      }
+    },
+    "devil_beggar": {
+      "name": ["Тёмный Нищий", "Devil Beggar"],
+      "role": ["Меняла крови", "Blood Broker"],
+      "voice_sound": "hurt",
+      "recruitable": true,
+      "oath_id": "ash_blade",
+      "nodes": {
+        "start": {
+          "emotion": "grim",
+          "text_ru": "Кровь тяжелее золота. Разменяешь половину сердца на звонкую сталь?",
+          "text_en": "Blood weighs more than gold. Will you trade half a heart for sharp edge?",
+          "choices": [
+            {"label_ru": "Отдать 0.5 сердца -> 5 монет и 1 ключ", "label_en": "Trade 0.5 heart -> 5 coins & 1 key", "req": {"hp": 2}, "action": {"type": "trade", "cost": ["hp", 1], "reward": ["coins_key", 5]}, "next": "traded"},
+            {"label_ru": "[Артефакт] Показать Пакт или Кровь мученика", "label_en": "[Artifact] Show The Pact or Martyr's Blood", "req": {"any_items": ["the_pact", "blood_martyr", "abaddon", "whore_of_babylon"], "label_ru": "Артефакт: Договор/Мученик/Абаддон", "label_en": "Artifact: Pact/Martyr/Abaddon"}, "next": "dark_kin"},
+            {"label_ru": "Завербовать в отряд (за 1 сердце)", "label_en": "Recruit into squad (cost 1 heart)", "req": {"hp": 3, "not_recruited": true}, "action": {"type": "recruit", "cost": ["hp", 2]}, "next": "recruited"},
+            {"label_ru": "Присяга Пепельного Клинка", "label_en": "Oath of the Ash Blade", "req": {"no_oath": "ash_blade"}, "next": "oath_offer"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "dark_kin": {
+          "emotion": "happy",
+          "text_ru": "Кровь пакта кипит в тебе. Приму тебя без жертвы — просто прикажи сражаться.",
+          "text_en": "Pact blood boils in your veins. I serve you without a toll — merely give the order.",
+          "choices": [
+            {"label_ru": "Вступить в отряд (бесплатно)", "label_en": "Join squad (free)", "req": {"not_recruited": true}, "action": {"type": "recruit"}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "angry",
+          "text_ru": "Присяга Пепельного Клинка: +2.4 урона, +15% крита и Чёрное сердце. Запрет: никакого лечения красных сердец.",
+          "text_en": "Oath of the Ash Blade: +2.4 DMG, +15% Crit & Black Heart. Rule: no red-heart healing.",
+          "choices": [
+            {"label_ru": "Заключить Присягу", "label_en": "Seal Oath", "action": {"type": "pledge_oath", "oath_id": "ash_blade"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Красная капля ушла в песок, но карман стал тяжелее.",
+          "text_en": "A drop fades into stone, and your pouch grows heavy.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "grim",
+          "text_ru": "Мои тёмные шипы теперь рвут тех, кто стоит у тебя на пути.",
+          "text_en": "My abyssal spikes now pierce through anyone standing in your path.",
+          "choices": [{"label_ru": "Вперёд", "label_en": "Forward", "next": "__close__"}]
+        }
+      }
+    },
+    "key_master": {
+      "name": ["Мастер Ключей", "Key Master"],
+      "role": ["Хранитель замков", "Locksmith"],
+      "voice_sound": "pickup",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "neutral",
+          "text_ru": "Запертый сундук — не стена, а загадка. Всегда носи лишний зубец на поясе.",
+          "text_en": "A locked chest is not a wall — it is a riddle. Always carry a spare tooth on your belt.",
+          "choices": [
+            {"label_ru": "Выменять отмычку (4 монеты -> +1 ключ)", "label_en": "Buy lockpick (4 coins -> +1 key)", "req": {"coins": 4}, "action": {"type": "trade", "cost": ["coins", 4], "reward": ["key", 1]}, "next": "traded"},
+            {"label_ru": "[Артефакт] Показать Ключ от бездны или Отмычку", "label_en": "[Artifact] Show Key of Abyss or Skeleton Key", "req": {"any_items": ["key_of_abyss", "skeleton_key", "moms_key"], "label_ru": "Артефакт: Ключ бездны / Отмычка", "label_en": "Artifact: Key of Abyss / Skeleton Key"}, "next": "locksmith_secret"},
+            {"label_ru": "Взять в отряд (2 ключа)", "label_en": "Recruit Locksmith (2 keys)", "req": {"keys": 2, "not_recruited": true}, "action": {"type": "recruit", "cost": ["keys", 2]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "locksmith_secret": {
+          "emotion": "happy",
+          "text_ru": "Мастерская работа! Такой ключ отпирает даже тотемы. Отдам запасной ключ и присоединюсь к походу.",
+          "text_en": "Masterwork forging! A key like that cracks totems too. Take a spare key, or hire me for free.",
+          "choices": [
+            {"label_ru": "Взять в отряд (бесплатно)", "label_en": "Recruit free", "req": {"not_recruited": true}, "action": {"type": "recruit"}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Выточено чисто. Откроет любой засов на этом этаже.",
+          "text_en": "Filed clean. Opens any bolt on this floor.",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Мои бронебойные болты прошивают щиты и вражеские тотемы.",
+          "text_en": "My armor-piercing bolts punch straight through shields and enemy totems.",
+          "choices": [{"label_ru": "Идём", "label_en": "Let's move", "next": "__close__"}]
+        }
+      }
+    },
+    "bomb_bum": {
+      "name": ["Подрывник", "Bomb Scavenger"],
+      "role": ["Мастер пороха", "Powderwright"],
+      "voice_sound": "bomb",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "alert",
+          "text_ru": "Видишь трещину в сером камне? Один заряд — и тайна внутри станет твоей!",
+          "text_en": "Spot a crack in pale stone? One blast and the treasure inside is yours!",
+          "choices": [
+            {"label_ru": "Купить пороховой заряд (4 монеты -> +1 бомба)", "label_en": "Buy charge (4 coins -> +1 bomb)", "req": {"coins": 4}, "action": {"type": "trade", "cost": ["coins", 4], "reward": ["bomb", 1]}, "next": "traded"},
+            {"label_ru": "[Артефакт] Показать Пиротехника или Пиромана", "label_en": "[Artifact] Show Pyro or Pyromaniac", "req": {"any_items": ["pyro", "pyromaniac", "sad_bombs", "blast_charge"], "label_ru": "Артефакт: Пироман/Бомбы/Заряд", "label_en": "Artifact: Pyro/Pyromaniac/Blast"}, "next": "powder_kin"},
+            {"label_ru": "Взять подрывника в отряд (2 бомбы)", "label_en": "Recruit Powderwright (2 bombs)", "req": {"bombs": 2, "not_recruited": true}, "action": {"type": "recruit", "cost": ["bombs", 2]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "powder_kin": {
+          "emotion": "happy",
+          "text_ru": "Пахнет серой и чистым грохотом! С таким арсеналом я пойду с тобой даром.",
+          "text_en": "Smells like brimstone and thunder! With your arsenal, I join your squad free of charge.",
+          "choices": [
+            {"label_ru": "Принять в отряд (бесплатно)", "label_en": "Recruit free", "req": {"not_recruited": true}, "action": {"type": "recruit"}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Держи фитиль сухим!",
+          "text_en": "Keep that fuse dry!",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Мои осколочные заряды разнесут любую толпу!",
+          "text_en": "My fragmentation charges will scatter any swarm!",
+          "choices": [{"label_ru": "К делу!", "label_en": "Ignite!", "next": "__close__"}]
+        }
+      }
+    },
+    "rotten_beggar": {
+      "name": ["Собиратель Спор", "Rotten Beggar"],
+      "role": ["Алхимик гнили", "Spore Alchemist"],
+      "voice_sound": "chat_ping",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Даже в плесени и пепле таится едкая сила. Брось пару монет — и я выпущу рой.",
+          "text_en": "Even ash and spore hold biting power. Toss a couple coins and my swarm wakes.",
+          "choices": [
+            {"label_ru": "Обменять 3 монеты (рой мух и припас)", "label_en": "Trade 3 coins (flies & supply)", "req": {"coins": 3}, "action": {"type": "trade", "cost": ["coins", 3], "reward": ["rotten_pack", 1]}, "next": "traded"},
+            {"label_ru": "[Артефакт] Показать Скорпиона или Скатола", "label_en": "[Artifact] Show Scorpio or Skatole", "req": {"any_items": ["scorpio", "skatole", "rotten_meat", "magic_mushroom"], "label_ru": "Артефакт: Скорпион/Скатол/Гриб", "label_en": "Artifact: Scorpio/Skatole/Mush"}, "next": "alchemy_secret"},
+            {"label_ru": "Взять в отряд (5 монет)", "label_en": "Recruit Spore Brewer (5 coins)", "req": {"coins": 5, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 5]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "alchemy_secret": {
+          "emotion": "happy",
+          "text_ru": "Редкий яд! Возьми 3 синих мух в союзники или найми меня прямо сейчас.",
+          "text_en": "A rare venom! Claim 3 blue flies, or bring me along directly.",
+          "choices": [
+            {"label_ru": "Нанять за 2 монеты", "label_en": "Recruit for 2 coins", "req": {"coins": 2, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 2]}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Свежая склянка готова!",
+          "text_en": "A fresh vial is ready!",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "mystic",
+          "text_ru": "Ядовитые споры медленно разъедят любого босса.",
+          "text_en": "Venomous spores will corrode any boss in time.",
+          "choices": [{"label_ru": "Идём", "label_en": "Onward", "next": "__close__"}]
+        }
+      }
+    },
+    "battery_bum": {
+      "name": ["Сборщик Батарей", "Battery Bum"],
+      "role": ["Техник разряда", "Arc Technician"],
+      "voice_sound": "computer_switch",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "alert",
+          "text_ru": "Статический разряд пробегает по камням. Нужен полный ток для твоего артефакта?",
+          "text_en": "Static sparks crawl along the masonry. Need a full charge for your relic?",
+          "choices": [
+            {"label_ru": "Зарядить активный артефакт (3 монеты)", "label_en": "Recharge active relic (3 coins)", "req": {"coins": 3}, "action": {"type": "trade", "cost": ["coins", 3], "reward": ["charge", 1]}, "next": "traded"},
+            {"label_ru": "Взять техника в отряд (6 монет)", "label_en": "Recruit Arc Coil (6 coins)", "req": {"coins": 6, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 6]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Катушка гудит под напряжением!",
+          "text_en": "The coil hums at full voltage!",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Цепные молнии бьют сразу по двум целям рядом!",
+          "text_en": "Chain arcs strike two nearby targets at once!",
+          "choices": [{"label_ru": "Вперёд!", "label_en": "Let's shock them!", "next": "__close__"}]
+        }
+      }
+    },
+    "relic_beggar": {
+      "name": ["Искатель Реликвий", "Relic Beggar"],
+      "role": ["Антиквар Склепа", "Vault Antiquarian"],
+      "voice_sound": "item",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "123 артефакта в глубинах Склепа — и ни один не лежит зря. Испытаешь удачу?",
+          "text_en": "123 relics across the Vault — none placed by chance. Care to test fortune?",
+          "choices": [
+            {"label_ru": "Испытать удачу (7 монет -> шанс артефакта)", "label_en": "Try fortune (7 coins -> relic chance)", "req": {"coins": 7}, "action": {"type": "trade", "cost": ["coins", 7], "reward": ["relic_gamble", 1]}, "next": "gambled"},
+            {"label_ru": "[Артефакт] У тебя >= 4 артефактов (присоединиться)", "label_en": "[Artifact] Hold >= 4 relics (recruit)", "req": {"min_items": 4, "not_recruited": true, "label_ru": "Условие: >= 4 артефактов", "label_en": "Condition: >= 4 relics"}, "action": {"type": "recruit"}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "gambled": {
+          "emotion": "happy",
+          "text_ru": "Хранилище ответило на звон монет.",
+          "text_en": "The Vault answered your coin.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Я следую за достойным коллекционером и стреляю руническими сгустками.",
+          "text_en": "I follow a worthy collector and unleash runic bolts alongside you.",
+          "choices": [{"label_ru": "Идём", "label_en": "Let us go", "next": "__close__"}]
+        }
+      }
+    },
+    "blood_bank_keeper": {
+      "name": ["Хранитель Крови", "Blood Bank Keeper"],
+      "role": ["Лекарь Сделок", "Crimson Broker"],
+      "voice_sound": "hurt",
+      "recruitable": true,
+      "nodes": {
+        "start": {
+          "emotion": "grim",
+          "text_ru": "Пульс ценнее меди. Сдашь полсердца — получишь мешок золота.",
+          "text_en": "Pulse outvalues copper. Donate half a heart and walk away richer.",
+          "choices": [
+            {"label_ru": "Сдать кровь (-0.5 HP -> +7 монет)", "label_en": "Donate blood (-0.5 HP -> +7 coins)", "req": {"hp": 2}, "action": {"type": "trade", "cost": ["hp", 1], "reward": ["coins", 7]}, "next": "traded"},
+            {"label_ru": "Нанять полевого лекаря (7 монет)", "label_en": "Recruit Crimson Medic (7 coins)", "req": {"coins": 7, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 7]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "traded": {
+          "emotion": "happy",
+          "text_ru": "Чистый обмен. Береги сердце в бою.",
+          "text_en": "A clean exchange. Guard your pulse in battle.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Я стреляю точными иглами и подлечиваю тебя между стычками.",
+          "text_en": "I fire sharp needles and mend your wounds between skirmishes.",
+          "choices": [{"label_ru": "Идём", "label_en": "Advance", "next": "__close__"}]
+        }
+      }
+    },
+    "shopkeeper": {
+      "name": ["Смотритель Лавки", "Shopkeeper"],
+      "role": ["Купец Хранилища", "Vault Merchant"],
+      "voice_sound": "coin",
+      "recruitable": true,
+      "oath_id": "gilded_scale",
+      "nodes": {
+        "start": {
+          "emotion": "happy",
+          "text_ru": "Прилавок открыт, путник. Монеты вперёд — а если есть слово, можем и поторговаться.",
+          "text_en": "The counter is open, traveler. Coins first — though sharp words earn a discount.",
+          "choices": [
+            {"label_ru": "Открыть каталог и торг (-20%)", "label_en": "Open shop catalog & haggle", "next": "__open_shop__"},
+            {"label_ru": "[Артефакт] Показать Скидку 50% (особая благодарность)", "label_en": "[Artifact] Show Steam Sale (VIP discount)", "req": {"any_items": ["steam_sale", "a_dollar"], "label_ru": "Артефакт: Скидка 50% / Доллар", "label_en": "Artifact: Steam Sale / A Dollar"}, "next": "vip_line"},
+            {"label_ru": "Договор Золотой Весы (присяга)", "label_en": "Pact of the Gilded Scale (oath)", "req": {"no_oath": "gilded_scale"}, "next": "oath_offer"},
+            {"label_ru": "Нанять телохранителя лавки (10 монет)", "label_en": "Hire Vault Guard (10 coins)", "req": {"coins": 10, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 10]}, "next": "recruited"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "vip_line": {
+          "emotion": "happy",
+          "text_ru": "Печать Гильдии Скидок! Для тебя всё на полках вдвое дешевле, а наём обойдётся всего в 5 монет.",
+          "text_en": "A Guild Sale seal! Everything is half off — and my guard contract drops to 5 coins.",
+          "choices": [
+            {"label_ru": "Открыть витрину", "label_en": "Open catalog", "next": "__open_shop__"},
+            {"label_ru": "Нанять за 5 монет", "label_en": "Hire for 5 coins", "req": {"coins": 5, "not_recruited": true}, "action": {"type": "recruit", "cost": ["coins", 5]}, "next": "recruited"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Договор Золотой Весы: +12 монет, скидка 50% в лавках и урон от золота. Правило: не опускаться ниже 10 монет!",
+          "text_en": "Pact of the Gilded Scale: +12 Coins, 50% Shop Discount & gold-scaled DMG. Rule: never drop below 10 coins!",
+          "choices": [
+            {"label_ru": "Подписать Договор", "label_en": "Sign the Pact", "action": {"type": "pledge_oath", "oath_id": "gilded_scale"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        },
+        "recruited": {
+          "emotion": "happy",
+          "text_ru": "Тяжёлый арбалет готов! Капитал нужно защищать.",
+          "text_en": "Heavy crossbow ready! Capital must be defended.",
+          "choices": [{"label_ru": "Идём", "label_en": "Move out", "next": "__close__"}]
+        }
+      }
+    },
+    "slot_machine": {
+      "name": ["Автомат Удачи", "Slot Machine"],
+      "role": ["Механизм Азарта", "Fortune Contraption"],
+      "voice_sound": "coin",
+      "recruitable": false,
+      "nodes": {
+        "start": {
+          "emotion": "neutral",
+          "text_ru": "Три барабана с треском вращаются за мутным стеклом. Монета запускает шестерни.",
+          "text_en": "Three reels rattle behind dusty glass. A single coin wakes the gears.",
+          "choices": [
+            {"label_ru": "Опустить монету (1 монета -> вращение)", "label_en": "Insert coin (1 coin -> spin)", "req": {"coins": 1}, "action": {"type": "machine_use", "kind": "slot_machine"}, "next": "spun"},
+            {"label_ru": "[Артефакт] Подкрутить счастливой лапкой", "label_en": "[Artifact] Nudge with Lucky Foot", "req": {"any_items": ["lucky_foot", "magic_8_ball"], "label_ru": "Артефакт: Счастливая лапка / Шар 8", "label_en": "Artifact: Lucky Foot / Magic 8 Ball"}, "action": {"type": "machine_use", "kind": "slot_machine", "free": true}, "next": "spun"},
+            {"label_ru": "Отойти [ESC]", "label_en": "Step away [ESC]", "next": "__close__"}
+          ]
+        },
+        "spun": {
+          "emotion": "happy",
+          "text_ru": "Барабаны щёлкнули! Результат выпал прямо перед механизмом.",
+          "text_en": "Reels click into place! Your prize dropped right beside the chassis.",
+          "choices": [{"label_ru": "Крутить ещё", "label_en": "Spin again", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        }
+      }
+    },
+    "blood_donation": {
+      "name": ["Алтарь Крови", "Blood Donation"],
+      "role": ["Насос Жертв", "Crimson Pump"],
+      "voice_sound": "hurt",
+      "recruitable": false,
+      "oath_id": "ash_blade",
+      "nodes": {
+        "start": {
+          "emotion": "grim",
+          "text_ru": "Медный насос гудит, ожидая пульс. Каждая капля превращается в звонкие монеты.",
+          "text_en": "A brass pump hums, awaiting a pulse. Each drop crystallizes into cold coins.",
+          "choices": [
+            {"label_ru": "Приложить руку (-0.5 HP -> монеты)", "label_en": "Offer palm (-0.5 HP -> coins)", "req": {"hp": 2}, "action": {"type": "machine_use", "kind": "blood_donation"}, "next": "pumped"},
+            {"label_ru": "Присяга Пепельного Клинка", "label_en": "Oath of the Ash Blade", "req": {"no_oath": "ash_blade"}, "next": "oath_offer"},
+            {"label_ru": "Отойти [ESC]", "label_en": "Step back [ESC]", "next": "__close__"}
+          ]
+        },
+        "pumped": {
+          "emotion": "alert",
+          "text_ru": "Поршень сработал! Монеты высыпались на каменный пол.",
+          "text_en": "Piston cycled! Coins clatter onto the flagstones.",
+          "choices": [{"label_ru": "Ещё", "label_en": "Once more", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "oath_offer": {
+          "emotion": "angry",
+          "text_ru": "Присяга Пепельного Клинка: +2.4 Урона, +15% крита и +1 Чёрное сердце. Запрет: не лечить красные сердца.",
+          "text_en": "Oath of the Ash Blade: +2.4 DMG, +15% Crit & +1 Black Heart. Rule: no red-heart healing.",
+          "choices": [
+            {"label_ru": "Принести Присягу", "label_en": "Swear the Oath", "action": {"type": "pledge_oath", "oath_id": "ash_blade"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        }
+      }
+    },
+    "fortune_teller": {
+      "name": ["Прорицатель Судьбы", "Fortune Teller"],
+      "role": ["Зеркальный Автоматон", "Mirror Automaton"],
+      "voice_sound": "chat_ping",
+      "recruitable": false,
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Маятник в стеклянном куполе читает твою удачу. Хочешь услышать пророчество?",
+          "text_en": "A pendulum inside the glass dome reads your fortune. Will you hear its verdict?",
+          "choices": [
+            {"label_ru": "Оплатить гадание (1 монета)", "label_en": "Pay for fortune (1 coin)", "req": {"coins": 1}, "action": {"type": "machine_use", "kind": "fortune_teller"}, "next": "told"},
+            {"label_ru": "[Артефакт] Показать Лик Божества или Шар 8", "label_en": "[Artifact] Show Godhead or Magic 8 Ball", "req": {"any_items": ["godhead", "magic_8_ball", "seers_skull"], "label_ru": "Артефакт: Лик/Шар 8/Череп", "label_en": "Artifact: Godhead/8 Ball/Skull"}, "action": {"type": "machine_use", "kind": "fortune_teller", "free": true}, "next": "told"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "told": {
+          "emotion": "mystic",
+          "text_ru": "Автоматон выдал карту судьбы и оставил дар на полу.",
+          "text_en": "The automaton printed a fate card and dropped an omen on the floor.",
+          "choices": [{"label_ru": "Ещё предсказание", "label_en": "Another reading", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        }
+      }
+    },
+    "restock_machine": {
+      "name": ["Машина Обновления", "Restock Machine"],
+      "role": ["Сортировщик Товаров", "Stock Shuffler"],
+      "voice_sound": "computer_switch",
+      "recruitable": false,
+      "nodes": {
+        "start": {
+          "emotion": "neutral",
+          "text_ru": "Рычаг обновления заменяет реликвии и товары в текущем зале за звонкую плату.",
+          "text_en": "The restock lever cycles pedestals and goods in this chamber for coin.",
+          "choices": [
+            {"label_ru": "Обновить товары зала (3 монеты)", "label_en": "Restock chamber goods (3 coins)", "req": {"coins": 3}, "action": {"type": "machine_use", "kind": "restock_machine"}, "next": "restocked"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "restocked": {
+          "emotion": "happy",
+          "text_ru": "Механизм провернулся — новые реликвии поданы на пьедесталы!",
+          "text_en": "Gears rotated — fresh stock has arrived on the pedestals!",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        }
+      }
+    },
+    "crane_game": {
+      "name": ["Кран Реликвий", "Crane Game"],
+      "role": ["Железный Захват", "Iron Claw"],
+      "voice_sound": "pickup",
+      "recruitable": false,
+      "nodes": {
+        "start": {
+          "emotion": "alert",
+          "text_ru": "Под стеклом блестят редкие реликвии. Попробуешь ухватить приз клешнёй?",
+          "text_en": "Rare relics gleam beneath reinforced glass. Care to test the iron claw?",
+          "choices": [
+            {"label_ru": "Запустить клешню (3 монеты)", "label_en": "Drop the claw (3 coins)", "req": {"coins": 3}, "action": {"type": "machine_use", "kind": "crane_game"}, "next": "grabbed"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "grabbed": {
+          "emotion": "happy",
+          "text_ru": "Трос натянулся и опустил клешню!",
+          "text_en": "The cable tightens and drops the claw!",
+          "choices": [{"label_ru": "Ещё попытка", "label_en": "Try again", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        }
+      }
+    },
+    "donation_box": {
+      "name": ["Ящик Пожертвований", "Donation Box"],
+      "role": ["Сейф Казначея", "Treasurer Vault"],
+      "voice_sound": "coin",
+      "recruitable": false,
+      "oath_id": "gilded_scale",
+      "nodes": {
+        "start": {
+          "emotion": "neutral",
+          "text_ru": "Прорезь в чёрной стали принимает монеты ради будущего благословения и удачи.",
+          "text_en": "A slot in blackened steel accepts coins in exchange for fortune and grace.",
+          "choices": [
+            {"label_ru": "Вложить 1 монету (+Удача / шанс дара)", "label_en": "Deposit 1 coin (+Luck / reward)", "req": {"coins": 1}, "action": {"type": "machine_use", "kind": "donation_box"}, "next": "deposited"},
+            {"label_ru": "Договор Золотой Весы (присяга)", "label_en": "Pact of the Gilded Scale (oath)", "req": {"no_oath": "gilded_scale"}, "next": "oath_offer"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Leave [ESC]", "next": "__close__"}
+          ]
+        },
+        "deposited": {
+          "emotion": "happy",
+          "text_ru": "Монета упала на дно сейфа. Удача улыбнулась.",
+          "text_en": "The coin clinks into the vault. Fortune answers.",
+          "choices": [{"label_ru": "Ещё", "label_en": "Deposit again", "next": "start"}, {"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Договор Золотой Весы: +12 монет, скидка 50% и рост урона от золота. Правило: держи минимум 10 монет.",
+          "text_en": "Pact of the Gilded Scale: +12 Coins, 50% Shop Discount & gold DMG scaling. Rule: keep >= 10 coins.",
+          "choices": [
+            {"label_ru": "Заключить Договор", "label_en": "Seal the Pact", "action": {"type": "pledge_oath", "oath_id": "gilded_scale"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        }
+      }
+    },
+    "confessional": {
+      "name": ["Исповедальня", "Confessional"],
+      "role": ["Алтарь Искупления", "Altar of Atonement"],
+      "voice_sound": "haggle_ok",
+      "recruitable": false,
+      "oath_id": "iron_resolve",
+      "nodes": {
+        "start": {
+          "emotion": "mystic",
+          "text_ru": "Решётка исповедальни хранит тишину. Здесь смывают проклятия нарушенных присяг и принимают новые обеты.",
+          "text_en": "The confessional lattice keeps silence. Here broken-oath curses are cleansed and new vows forged.",
+          "choices": [
+            {"label_ru": "Покаяться (1 монета -> сердце души / благо)", "label_en": "Confess (1 coin -> soul heart / grace)", "req": {"coins": 1}, "action": {"type": "machine_use", "kind": "confessional"}, "next": "absolved"},
+            {"label_ru": "Смыть Проклятие Нарушителя (6 монет)", "label_en": "Cleanse Oathbreaker Curse (6 coins)", "req": {"coins": 6, "has_curse": true}, "action": {"type": "cleanse_curse", "cost": ["coins", 6]}, "next": "absolved"},
+            {"label_ru": "Присяга Железной Стойкости", "label_en": "Oath of Iron Resolve", "req": {"no_oath": "iron_resolve"}, "next": "oath_offer"},
+            {"label_ru": "Уйти [ESC]", "label_en": "Depart [ESC]", "next": "__close__"}
+          ]
+        },
+        "absolved": {
+          "emotion": "happy",
+          "text_ru": "Тихий шёпот отпущения разнесся по залу. Груз спал с плеч.",
+          "text_en": "A quiet whisper of absolution echoes across the chamber.",
+          "choices": [{"label_ru": "Уйти", "label_en": "Leave", "next": "__close__"}]
+        },
+        "oath_offer": {
+          "emotion": "mystic",
+          "text_ru": "Присяга Железной Стойкости: +2 макс. сердца, +35% пробивания. Правило: не использовать рывок (Dash) в бою!",
+          "text_en": "Oath of Iron Resolve: +2 Max Hearts & +35% Armor Pierce. Rule: no Dash inside active combat!",
+          "choices": [
+            {"label_ru": "Принести Присягу", "label_en": "Swear the Oath", "action": {"type": "pledge_oath", "oath_id": "iron_resolve"}, "next": "__close__"},
+            {"label_ru": "Назад", "label_en": "Back", "next": "start"}
+          ]
+        }
+      }
+    },
+    "computer_terminal": {
+      "name": ["Архивный Терминал", "Archive Terminal"],
+      "role": ["Синтезатор Потока", "Wave Console"],
+      "voice_sound": "computer_beep",
+      "recruitable": false,
+      "nodes": {
+        "start": {
+          "emotion": "alert",
+          "text_ru": "Зелёно-белый монохромный луч мерцает на ЭЛТ-экране. В памяти хранятся записи залов и звуковой поток.",
+          "text_en": "A pale monochrome beam flickers across the CRT glass. Archive logs and audio waves hum inside.",
+          "choices": [
+            {"label_ru": "Переключить / запустить аудиотрек", "label_en": "Toggle / cycle audio track", "action": {"type": "toggle_terminal_audio"}, "next": "toggled"},
+            {"label_ru": "[Артефакт] Сканировать носители (+1 Заряд активки)", "label_en": "[Artifact] Scan relics (+1 Active Charge)", "req": {"min_items": 2, "once_key": "term_scan", "label_ru": "Нужно >= 2 артефактов", "label_en": "Requires >= 2 relics"}, "action": {"type": "grant_bundle", "once_key": "term_scan", "charge": 1}, "next": "toggled"},
+            {"label_ru": "Отключиться [ESC]", "label_en": "Disconnect [ESC]", "next": "__close__"}
+          ]
+        },
+        "toggled": {
+          "emotion": "happy",
+          "text_ru": "Сигнал архива обновлён. Поток звучит сквозь стены зала.",
+          "text_en": "Archive signal updated. Audio waves resonate through the hall.",
+          "choices": [{"label_ru": "Назад", "label_en": "Back", "next": "start"}, {"label_ru": "Отключиться", "label_en": "Close", "next": "__close__"}]
+        }
+      }
+    }
+  }
+}

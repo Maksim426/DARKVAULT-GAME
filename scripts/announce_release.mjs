@@ -645,16 +645,45 @@ export async function runAnnouncement({
   };
 }
 
+export function writeAnnouncementArtifacts(summary, outDir) {
+  const safeDir = path.resolve(String(outDir || "data/announcements"));
+  fs.mkdirSync(safeDir, { recursive: true });
+  const txtPath = path.join(safeDir, "latest_release_announcement.txt");
+  const jsonPath = path.join(safeDir, "latest_release_announcement.json");
+  fs.writeFileSync(txtPath, String(summary?.text || "") + "\n", "utf8");
+  fs.writeFileSync(
+    jsonPath,
+    JSON.stringify(
+      {
+        version: summary?.version || "latest",
+        usedGemini: Boolean(summary?.usedGemini),
+        commitsCount: Number(summary?.commitsCount || 0),
+        text: String(summary?.text || ""),
+        generatedAtIso: new Date().toISOString(),
+      },
+      null,
+      2
+    ),
+    "utf8"
+  );
+  return { txtPath, jsonPath };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
   const strict = args.includes("--strict");
+  const writeFile = args.includes("--write-file") || Boolean(process.env.ANNOUNCE_OUTPUT_DIR);
 
   const summary = await runAnnouncement({
     rawEnv: process.env,
     cwd: process.cwd(),
     dryRun,
   });
+
+  if (writeFile) {
+    writeAnnouncementArtifacts(summary, process.env.ANNOUNCE_OUTPUT_DIR || "data/announcements");
+  }
 
   console.log(
     JSON.stringify(

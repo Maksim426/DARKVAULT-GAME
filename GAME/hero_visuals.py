@@ -492,6 +492,13 @@ def _draw_weapon(screen, wpn, hx, hy, fx, fy, s, acc_lum, atk_p, swing_dir=1.0, 
     steel = _c(min(248, max(195, acc_lum + 30)))
     dark = (52, 52, 52)
     bright = (252, 252, 252)
+    if melee_arc and atk_p > 0.18:
+        trail_ang = ang - swing_dir * 0.65 * atk_p
+        arc_r = 16.5 * s
+        p_t0 = (bx + math.cos(trail_ang) * arc_r, by + math.sin(trail_ang) * arc_r)
+        p_t1 = (bx + math.cos((trail_ang + ang) * 0.5) * (arc_r + 2.5 * s), by + math.sin((trail_ang + ang) * 0.5) * (arc_r + 2.5 * s))
+        p_t2 = (bx + ux * arc_r, by + uy * arc_r)
+        pygame.draw.aalines(screen, (238, 238, 238), False, [p_t0, p_t1, p_t2])
 
     if wpn == "crossbow":
         tip = (bx + ux * 12 * s, by + uy * 12 * s)
@@ -853,12 +860,13 @@ def _draw_headgear(screen, head, hx, hy, hr, s, cloak_lum, acc_lum, phase=0.0):
             draw_aa_poly(screen, (52, 52, 52), [(hx + side * hr * 0.85, hy - hr * 0.65), (hx + side * hr * 1.45, hy + hr * 0.95), (hx + side * hr * 0.95, hy + hr * 0.65)])
 
 
-def _draw_face(screen, face, hx, hy, hr, fx, fy, s, body_lum, dash_active=False):
+def _draw_face(screen, face, hx, hy, hr, fx, fy, s, body_lum, dash_active=False, idle_phase=0.0, hurt_active=False):
     ex = fx * 1.9 * s
     ey = hy + fy * 1.6 * s
     eye_c = (252, 252, 252) if body_lum < 120 or dash_active else (14, 14, 14)
     sep = hr * 0.36
-    er = max(1.4, hr * 0.18)
+    blink = (not dash_active) and (not hurt_active) and (math.sin(idle_phase * 0.43 + hx * 0.03) > 0.986)
+    er = max(0.8, hr * (0.09 if blink else 0.19))
 
     if face == "visor":
         pygame.draw.rect(screen, (14, 14, 14), (int(hx - hr * 0.82 + ex * 0.35), int(ey - hr * 0.22), max(6, int(round(hr * 1.64))), max(3, int(round(hr * 0.44)))), border_radius=1)
@@ -887,8 +895,8 @@ def _draw_face(screen, face, hx, hy, hr, fx, fy, s, body_lum, dash_active=False)
         draw_aa_circle(screen, eye_c, hx + sep + ex, ey, er)
         draw_aa_ring(screen, (248, 248, 248), hx + sep + ex, ey, max(3, int(round(hr * 0.34))), 1)
     elif face == "skull_jaw":
-        draw_aa_circle(screen, (14, 14, 14), hx - sep + ex, ey, er * 1.15)
-        draw_aa_circle(screen, (14, 14, 14), hx + sep + ex, ey, er * 1.15)
+        draw_aa_circle(screen, (14, 14, 14), hx - sep + ex, ey, max(1.5, hr * 0.20))
+        draw_aa_circle(screen, (14, 14, 14), hx + sep + ex, ey, max(1.5, hr * 0.20))
         for tx in (-2.4, 0.0, 2.4):
             pygame.draw.line(screen, (18, 18, 18), (int(hx + tx * s + ex * 0.5), int(hy + hr * 0.38)), (int(hx + tx * s + ex * 0.5), int(hy + hr * 0.72)), 1)
     elif face in ("luminous_slit", "hollow_glow"):
@@ -897,7 +905,7 @@ def _draw_face(screen, face, hx, hy, hr, fx, fy, s, body_lum, dash_active=False)
     elif face == "third_eye":
         draw_aa_circle(screen, eye_c, hx - sep + ex, ey, er)
         draw_aa_circle(screen, eye_c, hx + sep + ex, ey, er)
-        draw_aa_circle(screen, (252, 252, 252), hx + ex * 0.6, ey - hr * 0.42, er * 0.85)
+        draw_aa_circle(screen, (252, 252, 252), hx + ex * 0.6, ey - hr * 0.42, max(1.1, hr * 0.16))
     elif face == "cracked_mask":
         draw_aa_circle(screen, (14, 14, 14), hx - sep + ex, ey, er * 1.05)
         draw_aa_circle(screen, (14, 14, 14), hx + sep + ex, ey, er * 1.05)
@@ -1160,6 +1168,148 @@ def get_hero_muzzle_pos(
     return (mx, my)
 
 
+def _draw_hero_back_acc(screen, hero_id, cx, sh_y, hip_y, head_cx, head_cy, sw, s, acc_lum, phase, flutter):
+    """Animated background silhouettes & halos behind hero torso/head for instant visual identity."""
+    ink = (10, 10, 10)
+    bright = (248, 248, 248)
+    dim_g = _c(max(95, acc_lum - 35))
+
+    if hero_id == "chrono":
+        rad = max(7, int(round(17.5 * s)))
+        draw_aa_ring(screen, (226, 226, 226), head_cx, head_cy - 1.5 * s, rad, 1)
+        draw_aa_ring(screen, (110, 110, 110), head_cx, head_cy - 1.5 * s, max(5, int(round(rad * 0.72))), 1)
+        for ti in range(6):
+            ang = phase * 0.55 + ti * (math.pi / 3.0)
+            tx = head_cx + math.cos(ang) * rad
+            ty = head_cy - 1.5 * s + math.sin(ang) * rad
+            draw_aa_circle(screen, bright if ti % 2 == 0 else dim_g, tx, ty, (1.8 if ti % 2 == 0 else 1.3) * s)
+    elif hero_id == "eden":
+        ang = phase * 0.42
+        rad = 16.5 * s
+        pts = [(head_cx + math.cos(ang + i * math.pi * 0.5) * rad, head_cy - 2.5 * s + math.sin(ang + i * math.pi * 0.5) * rad) for i in range(4)]
+        pygame.draw.aalines(screen, (238, 238, 238), True, pts)
+        for px, py in pts:
+            draw_aa_circle(screen, bright, px, py, 1.5 * s)
+    elif hero_id == "apollyon":
+        for sd in (-1, 1):
+            ang = phase * 0.95 + (0.0 if sd > 0 else math.pi)
+            ox = cx + math.cos(ang) * (sw + 7.5 * s)
+            oy = sh_y + 2.0 * s + math.sin(ang * 1.4) * 4.5 * s
+            draw_aa_poly(screen, ink, [(ox, oy - 6.5 * s), (ox + 3.6 * s, oy), (ox, oy + 6.5 * s), (ox - 3.6 * s, oy)])
+            draw_aa_poly(screen, (220, 220, 220), [(ox, oy - 4.0 * s), (ox + 2.0 * s, oy), (ox, oy + 4.0 * s)])
+    elif hero_id == "maelstrom":
+        for sd in (-1, 1):
+            tx = cx + sd * (sw + 5.2 * s)
+            ty = sh_y - 11.5 * s + sd * flutter * 0.25
+            _draw_limb_seg(screen, (cx + sd * sw * 0.85, sh_y + 1 * s), (tx, ty), 2.0 * s, 210, 10)
+            draw_aa_circle(screen, bright, tx, ty, 2.3 * s)
+        # Crackling arc bridge across coils
+        mid_y = head_cy - 12.5 * s + math.sin(phase * 4.2) * 1.8 * s
+        pygame.draw.aalines(screen, bright, False, [
+            (cx - sw - 5.0 * s, sh_y - 11.5 * s),
+            (head_cx - 4.0 * s, mid_y - 2.0 * s),
+            (head_cx + 4.0 * s, mid_y + 1.5 * s),
+            (cx + sw + 5.0 * s, sh_y - 11.5 * s),
+        ])
+    elif hero_id == "nocturne":
+        # Long trailing twin-tip ninja scarf drifting behind neck
+        w1 = flutter * 1.25
+        scarf = _smooth_contour([
+            (cx - sw * 0.35, sh_y + 0.5 * s),
+            (cx - sw * 1.75 - abs(w1) * 0.5, sh_y + 7.0 * s + w1),
+            (cx - sw * 1.35, sh_y + 12.0 * s + w1 * 0.7),
+            (cx - sw * 0.15, sh_y + 4.5 * s),
+        ], ratio=0.22, closed=True)
+        draw_aa_poly(screen, ink, scarf)
+        draw_aa_poly(screen, (148, 148, 148), _smooth_contour([
+            (cx - sw * 0.42, sh_y + 1.2 * s),
+            (cx - sw * 1.52 - abs(w1) * 0.4, sh_y + 6.8 * s + w1),
+            (cx - sw * 1.20, sh_y + 10.6 * s + w1 * 0.65),
+            (cx - sw * 0.22, sh_y + 3.8 * s),
+        ], ratio=0.22, closed=True))
+    elif hero_id == "samson":
+        # Trailing crimson-toned monochrome headband ribbons
+        w1 = flutter * 0.9
+        pygame.draw.polygon(screen, (238, 238, 238), [
+            (int(head_cx - 7 * s), int(head_cy - 4 * s)),
+            (int(head_cx - 18 * s), int(head_cy - 1 * s + w1)),
+            (int(head_cx - 15 * s), int(head_cy + 2.5 * s + w1)),
+        ])
+
+
+def _draw_hero_foreground_kit(screen, hero_id, cx, sh_y, hip_y, head_cx, head_cy, l_hand, r_hand, sw, s, acc_lum, phase, flutter):
+    """Per-hero iconic ornamental details & animated companions overlaid cleanly in foreground."""
+    ink = (10, 10, 10)
+    bright = (250, 250, 250)
+    if hero_id == "eve":
+        # Perched crow companion on left shoulder with tiny blinking eye
+        px, py = cx - sw * 0.92, sh_y - 1.5 * s
+        draw_aa_ellipse(screen, ink, px, py, 3.8 * s, 2.7 * s)
+        draw_aa_circle(screen, ink, px - 1.2 * s, py - 2.6 * s, 2.2 * s)
+        draw_aa_poly(screen, (195, 195, 195), [(px - 2.8 * s, py - 2.8 * s), (px - 5.4 * s, py - 2.0 * s), (px - 2.8 * s, py - 1.5 * s)])
+        draw_aa_circle(screen, bright, px - 1.6 * s, py - 2.8 * s, 0.85 * s)
+    elif hero_id == "bethany":
+        # Orbiting glowing spark wisps
+        for sd in (-1, 1):
+            ang = phase * 1.5 + (0.0 if sd > 0 else math.pi)
+            sx = cx + math.cos(ang) * (sw + 6.5 * s)
+            sy = head_cy - 2.0 * s + math.sin(ang * 2.0) * 3.5 * s
+            draw_aa_circle(screen, (18, 18, 18), sx, sy, 3.0 * s)
+            draw_aa_circle(screen, bright, sx, sy, 1.9 * s)
+    elif hero_id == "judas":
+        # Floating open grimoire hovering near left shoulder/hand
+        bx = l_hand[0] - 4.5 * s
+        by = l_hand[1] - 7.0 * s + flutter * 0.45
+        draw_aa_poly(screen, ink, [(bx - 5.5 * s, by - 4.0 * s), (bx + 5.5 * s, by - 4.0 * s), (bx + 4.8 * s, by + 4.2 * s), (bx - 4.8 * s, by + 4.2 * s)])
+        pygame.draw.rect(screen, (236, 236, 236), (int(bx - 4 * s), int(by - 2.8 * s), max(4, int(round(8 * s))), max(4, int(round(5.6 * s)))), border_radius=1)
+        pygame.draw.line(screen, ink, (int(bx), int(by - 3 * s)), (int(bx), int(by + 3 * s)), 1)
+    elif hero_id == "alchemist":
+        # 3 chest bandolier glowing vials with animated bob
+        for idx, vx in enumerate((-3.8, 0.0, 3.8)):
+            bob_v = math.sin(phase * 3.2 + idx * 1.2) * 0.6 * s
+            vy = sh_y + (5.2 + idx * 1.6) * s + bob_v
+            draw_aa_circle(screen, ink, cx + vx * s, vy, 2.2 * s)
+            draw_aa_circle(screen, bright, cx + vx * s, vy, 1.35 * s)
+    elif hero_id == "veil":
+        # Floating beveled mirror shard beside offhand
+        mx = l_hand[0] - 5.2 * s
+        my = l_hand[1] - 6.0 * s + flutter * 0.6
+        shard = [(mx, my - 5.2 * s), (mx + 3.4 * s, my), (mx, my + 5.2 * s), (mx - 3.4 * s, my)]
+        draw_aa_poly(screen, ink, shard)
+        draw_aa_poly(screen, bright, [(mx, my - 3.5 * s), (mx + 2.0 * s, my), (mx, my + 3.5 * s), (mx - 2.0 * s, my)])
+    elif hero_id == "apollyon":
+        # Glowing crack across monolith helm face
+        pygame.draw.aalines(screen, bright, False, [
+            (head_cx - 1.2 * s, head_cy - 6.8 * s),
+            (head_cx + 1.5 * s, head_cy - 1.8 * s),
+            (head_cx - 0.8 * s, head_cy + 2.8 * s),
+        ])
+    elif hero_id == "lost":
+        # Broken hovering spectral chain links
+        for sd in (-1, 1):
+            lx = cx + sd * (sw + 5.5 * s)
+            ly = hip_y + 2.0 * s + sd * flutter * 0.6
+            draw_aa_ring(screen, (238, 238, 238), lx, ly, max(2, int(round(2.8 * s))), 1)
+            draw_aa_ring(screen, (196, 196, 196), lx + sd * 2.2 * s, ly + 4.2 * s, max(2, int(round(2.4 * s))), 1)
+    elif hero_id == "chrono":
+        # Brass pocket watch chain arcing across coat + tiny watch face
+        pygame.draw.aalines(screen, (242, 242, 242), False, [
+            (cx - sw * 0.45, sh_y + 6.5 * s),
+            (cx, sh_y + 10.5 * s),
+            (cx + sw * 0.45, hip_y - 3.0 * s),
+        ])
+    elif hero_id == "lazarus":
+        # Glowing ash-brand on forehead + trailing linen wrist wrap
+        draw_aa_circle(screen, bright, head_cx, head_cy - 5.2 * s, 1.6 * s)
+        draw_aa_poly(screen, (226, 226, 226), [(l_hand[0], l_hand[1]), (l_hand[0] - 5 * s, l_hand[1] + 6 * s + flutter * 0.4), (l_hand[0] - 1.5 * s, l_hand[1] + 7 * s)])
+    elif hero_id == "samson":
+        # Spiked iron shoulder crests
+        for sd in (-1, 1):
+            sx = cx + sd * sw
+            draw_aa_poly(screen, ink, [(sx - sd * 1 * s, sh_y - 1 * s), (sx + sd * 6.5 * s, sh_y - 5.5 * s), (sx + sd * 4 * s, sh_y + 2.5 * s)])
+            draw_aa_poly(screen, (218, 218, 218), [(sx, sh_y - 0.5 * s), (sx + sd * 4.8 * s, sh_y - 4.0 * s), (sx + sd * 3 * s, sh_y + 1.5 * s)])
+
+
 def draw_humanoid_hero(
     screen,
     hero_id: str,
@@ -1212,14 +1362,20 @@ def draw_humanoid_hero(
     sw = cfg["sw"] * s * sx_m
     ww = cfg["ww"] * s * sx_m
     cx = x + lean_x - fx * recoil * 0.45
+    hr = cfg["hr"] * s * (0.65 + 0.35 * sx_m)
+    head_cx = cx - fx * recoil * 0.55
+    head_cy = sh_y - hr * 1.08 - 1.6 * s - fy * recoil * 0.35
 
     # Subtle contrast rim glow behind silhouette so dark heroes stay crisp on dark stone
     if body_lum < 95 or cloak_lum < 65:
         rim_gl = get_glow_surf(max(12, int(round(26 * s))), 190, 26)
         screen.blit(rim_gl, (int(cx - rim_gl.get_width() * 0.5), int(sh_y + th * 0.45 - rim_gl.get_height() * 0.5)))
 
-    # Dash speed streaks
+    # Dash speed streaks + faint afterimage silhouette
     if dash_active:
+        gh_cx = cx - fx * 9.5 * s
+        gh_cy = sh_y + th * 0.42 - fy * 7.5 * s
+        draw_aa_ellipse(screen, (72, 72, 72), gh_cx, gh_cy, sw * 0.85, th * 0.62)
         for k in (-1, 0, 1):
             oy = sh_y + (k + 1) * th * 0.45
             pygame.draw.line(
@@ -1230,14 +1386,17 @@ def draw_humanoid_hero(
                 max(1, int(round(1.6 * s))),
             )
 
-    # 1. Back wings or full, volumetric, smoothly curved flowing cloak (Z-order: behind legs/torso)
+    # 1. Back wings, flowing cloaks, and back halos/companions (Z-order: behind legs/torso)
     cape = cfg["cape"]
     flutter = math.sin(idle_phase * 1.9 + walk_phase * 1.4) * 2.2 * s
     aiming_up = fy < -0.28
 
+    _draw_hero_back_acc(screen, hero_id, cx, sh_y, hip_y, head_cx, head_cy, sw, s, acc_lum, idle_phase, flutter)
+
     if cape in ("wings_dark", "wings_light") or (has_flight and hero_id not in ("lost",)):
         flap = math.sin(walk_phase * 1.8 + idle_phase * 1.6) * 3.4 * s
         w_fill = (240, 240, 240) if (cape == "wings_light" or hero_id == "seraph") else (48, 48, 48)
+        rib_col = (186, 186, 186) if (cape == "wings_light" or hero_id == "seraph") else (112, 112, 112)
         for side in (-1, 1):
             w_out = _smooth_contour([
                 (cx, sh_y + 3 * s),
@@ -1255,6 +1414,8 @@ def draw_humanoid_hero(
             ], ratio=0.20, closed=True)
             draw_aa_poly(screen, ink, w_out)
             draw_aa_poly(screen, w_fill, w_in)
+            pygame.draw.line(screen, rib_col, (int(cx + side * 4 * s), int(sh_y + 4 * s)), (int(cx + side * 19 * s), int(sh_y - 5 * s - flap * 0.8)), 1)
+            pygame.draw.line(screen, rib_col, (int(cx + side * 5 * s), int(sh_y + 6 * s)), (int(cx + side * 17 * s), int(hip_y)), 1)
             pygame.draw.aalines(screen, ink, True, w_out)
     elif cape in ("full", "tattered", "mantle", "spectral"):
         _draw_smooth_cloak(
@@ -1295,20 +1456,27 @@ def draw_humanoid_hero(
         draw_aa_circle(screen, ink, r_hand[0], r_hand[1], 3.0 * s)
         draw_aa_circle(screen, _c(glove_lum), r_hand[0], r_hand[1], 1.9 * s)
 
-    # 3. Articulated legs + boots (or draped robe hem)
+    # 3. Articulated 2-segment legs (hip -> knee -> foot) + sculpted boots
     if not has_flight and arch != "shroud":
         leg_sep = max(3.6 * s, ww * 0.46)
-        l_foot = (cx - leg_sep - stride * 2.2 * s, hip_y + 12.2 * s + stride * 3.6 * s)
-        r_foot = (cx + leg_sep + stride * 2.2 * s, hip_y + 12.2 * s - stride * 3.6 * s)
+        l_lift = max(0.0, -stride) * 2.2 * s
+        r_lift = max(0.0, stride) * 2.2 * s
+        l_foot = (cx - leg_sep - stride * 2.2 * s, hip_y + 12.2 * s + stride * 3.4 * s - l_lift)
+        r_foot = (cx + leg_sep + stride * 2.2 * s, hip_y + 12.2 * s - stride * 3.4 * s - r_lift)
         l_hip = (cx - leg_sep * 0.85, hip_y - 1.0 * s)
         r_hip = (cx + leg_sep * 0.85, hip_y - 1.0 * s)
+        l_knee = ((l_hip[0] + l_foot[0]) * 0.5 + fx * 1.4 * s - stride * 0.8 * s, (l_hip[1] + l_foot[1]) * 0.5 - l_lift * 0.5)
+        r_knee = ((r_hip[0] + r_foot[0]) * 0.5 + fx * 1.4 * s + stride * 0.8 * s, (r_hip[1] + r_foot[1]) * 0.5 - r_lift * 0.5)
         leg_lum = max(24, cloak_lum - 24) if arch != "skeleton" else 224
-        _draw_limb_seg(screen, l_hip, l_foot, 3.6 * s if arch != "skeleton" else 2.4 * s, leg_lum, 10)
-        _draw_limb_seg(screen, r_hip, r_foot, 3.6 * s if arch != "skeleton" else 2.4 * s, leg_lum, 10)
-        # Boots
+        lw = 3.6 * s if arch != "skeleton" else 2.4 * s
+        _draw_limb_seg(screen, l_hip, l_knee, lw, leg_lum, 10)
+        _draw_limb_seg(screen, l_knee, l_foot, lw * 0.92, leg_lum, 10)
+        _draw_limb_seg(screen, r_hip, r_knee, lw, leg_lum, 10)
+        _draw_limb_seg(screen, r_knee, r_foot, lw * 0.92, leg_lum, 10)
+        # Boots + ankle cuff
         for foot in (l_foot, r_foot):
-            draw_aa_ellipse(screen, ink, foot[0] + fx * 0.8 * s, foot[1] + 1.0 * s, 4.1 * s, 2.7 * s)
-            draw_aa_ellipse(screen, _c(min(185, leg_lum + 42)), foot[0] + fx * 0.8 * s, foot[1] + 0.5 * s, 2.5 * s, 1.5 * s)
+            draw_aa_ellipse(screen, ink, foot[0] + fx * 0.8 * s, foot[1] + 1.0 * s, 4.2 * s, 2.7 * s)
+            draw_aa_ellipse(screen, _c(min(185, leg_lum + 42)), foot[0] + fx * 0.8 * s, foot[1] + 0.5 * s, 2.6 * s, 1.5 * s)
 
     # 4. Lower coat tails / robe skirt
     if arch in ("robe", "vestment"):
@@ -1369,10 +1537,10 @@ def draw_humanoid_hero(
         pygame.draw.line(screen, t_sh, (int(cx - sw * 0.72), int(sh_y + th * 0.48)), (int(cx + sw * 0.72), int(sh_y + th * 0.48)), max(1, int(round(1.5 * s))))
     elif arch == "skeleton":
         # Exposed pale ribcage bars
-        for r_i in range(3):
-            ry = sh_y + (4.2 + r_i * 3.8) * s
-            rw = (sw * (0.76 - r_i * 0.08))
-            pygame.draw.line(screen, (238, 238, 238), (int(cx - rw), int(ry)), (int(cx + rw), int(ry)), max(1, int(round(2.0 * s))))
+        for r_i in range(4):
+            ry = sh_y + (3.6 + r_i * 3.1) * s
+            rw = (sw * (0.78 - r_i * 0.08))
+            pygame.draw.line(screen, (238, 238, 238), (int(cx - rw), int(ry)), (int(cx + rw), int(ry)), max(1, int(round(1.8 * s))))
         pygame.draw.line(screen, (246, 246, 246), (int(cx), int(sh_y + 2 * s)), (int(cx), int(hip_y - 1 * s)), max(1, int(round(2.0 * s))))
     elif arch in ("trenchcoat", "alchemist", "duelist"):
         # Diagonal coat lapels / bandolier strap
@@ -1404,9 +1572,6 @@ def draw_humanoid_hero(
             draw_aa_circle(screen, (246, 246, 246), cx + side * (sw - 0.8 * s), sh_y + 0.8 * s, p_r * 0.36)
 
     # 7. Neck & collar (clearly separates head from torso!)
-    hr = cfg["hr"] * s * (0.65 + 0.35 * sx_m)
-    head_cx = cx - fx * recoil * 0.55
-    head_cy = sh_y - hr * 1.08 - 1.6 * s - fy * recoil * 0.35
     pygame.draw.rect(screen, ink, (int(cx - 3.2 * s), int(sh_y - 4.2 * s), max(4, int(round(6.4 * s))), max(4, int(round(5.4 * s)))))
     pygame.draw.rect(screen, _c(max(24, body_lum - 28)), (int(cx - 2.2 * s), int(sh_y - 3.6 * s), max(2, int(round(4.4 * s))), max(3, int(round(4.4 * s)))))
 
@@ -1434,13 +1599,16 @@ def draw_humanoid_hero(
     draw_aa_circle(screen, _c(glove_lum), l_hand[0], l_hand[1], 1.9 * s)
     _draw_offhand(screen, cfg["off"], l_hand[0], l_hand[1], s, acc_lum, idle_phase)
 
-    # 9. Head (proportioned humanoid disc) + face/mask + headgear
+    # 9. Head (proportioned humanoid disc) + headgear + face/mask
     if cfg["head"] not in ("knight_greathelm", "monolith_helm"):
         head_spr = get_disc_sprite(max(5, int(round(hr))), body_lum, outline_lum=12, hi_lum=252)
         screen.blit(head_spr, (int(round(head_cx - head_spr.get_width() * 0.5)), int(round(head_cy - head_spr.get_height() * 0.5))))
 
     _draw_headgear(screen, cfg["head"], head_cx, head_cy, hr, s, cloak_lum, acc_lum, idle_phase)
-    _draw_face(screen, cfg["face"], head_cx, head_cy, hr, fx, fy, s, body_lum, dash_active=dash_active)
+    _draw_face(screen, cfg["face"], head_cx, head_cy, hr, fx, fy, s, body_lum, dash_active=dash_active, idle_phase=idle_phase, hurt_active=hurt_active)
+
+    # Signature foreground per-hero ornamental accents & orbiting companions
+    _draw_hero_foreground_kit(screen, hero_id, cx, sh_y, hip_y, head_cx, head_cy, l_hand, r_hand, sw, s, acc_lum, idle_phase, flutter)
 
     # 10. Foreground weapon arm + signature handheld weapon (when not aiming behind head)
     if not aiming_up:

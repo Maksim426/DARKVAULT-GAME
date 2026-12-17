@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -59,6 +60,31 @@ KNOWN_SECRET_KEYS = (
     "WINDOWS_CERT_PASSWORD",
     "ANDROID_KEYSTORE_B64",
 )
+
+SELF_OWNED_AUTO_KEYS = (
+    "WEBHOOK_SECRET",
+    "VK_SECRET",
+    "NEXT_UPDATE_VAULT_KEY",
+)
+
+EXTERNAL_FALLBACK_MODE = {
+    "TELEGRAM_BOT_TOKEN": "локальный симулятор и веб-портал",
+    "BOT_TOKEN": "алиас TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHANNEL_ID": "локальный дайджест",
+    "TELEGRAM_GROUP_ID": "локальный режим",
+    "TELEGRAM_UPDATES_TOPIC_ID": "не требуется",
+    "GEMINI_API_KEY": "шаблонный движок ответов и анонсов",
+    "VK_GROUP_TOKEN": "локальный симулятор ВК",
+    "VK_USER_TOKEN": "публикация без фото-сервера",
+    "VK_CONFIRMATION": "дефолт 0375280e",
+    "BUTLER_API_KEY": "публикация только в GitHub Releases",
+    "ITCH_API_KEY": "алиас BUTLER_API_KEY",
+    "CLOUDFLARE_API_TOKEN": "локальный Express-бэкенд",
+    "CLOUDFLARE_ACCOUNT_ID": "локальный Express-бэкенд",
+    "WINDOWS_CERT_PFX_B64": "встроенная мета-подпись WeaveNode Lab",
+    "WINDOWS_CERT_PASSWORD": "не требуется без PFX",
+    "ANDROID_KEYSTORE_B64": "автогенерация ключа WeaveNode Lab в CI",
+}
 
 KEY_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -188,6 +214,26 @@ def collect_secrets(
             sources[primary] = f"alias:{alias}"
 
     return found, sources
+
+
+def ensure_self_owned_secrets(
+    secrets_map: dict[str, str],
+    sources_map: dict[str, str],
+) -> list[str]:
+    """
+    Populates missing self-owned symmetric keys (webhook/vault) using CSPRNG tokens.
+    Never overwrites existing values and never returns or logs secret contents.
+    """
+    generated: list[str] = []
+    for key in SELF_OWNED_AUTO_KEYS:
+        if key not in secrets_map or not str(secrets_map.get(key, "")).strip():
+            secrets_map[key] = secrets.token_urlsafe(32)
+            sources_map[key] = "auto-generated"
+            generated.append(key)
+    if "TELEGRAM_WEBHOOK_SECRET" not in secrets_map and "WEBHOOK_SECRET" in secrets_map:
+        secrets_map["TELEGRAM_WEBHOOK_SECRET"] = secrets_map["WEBHOOK_SECRET"]
+        sources_map["TELEGRAM_WEBHOOK_SECRET"] = "alias:WEBHOOK_SECRET"
+    return generated
 
 
 def ensure_gitignore_guards(root_dir: pathlib.Path) -> list[str]:
@@ -326,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", default=PRIVATE_ENV_FILENAME, help="Private env file name inside project root")
     parser.add_argument("--repo", default="", help="GitHub repository slug (owner/repo)")
     parser.add_argument("--no-push", action="store_true", help="Only write private env file; skip gh secret set")
+    parser.add_argument("--init-missing", action="store_true", help="Auto-generate missing self-owned keys (webhook/vault) locally")
     parser.add_argument("--dry-run", action="store_true", help="Report detected secret names without writing or pushing")
     args = parser.parse_args(argv)
 
@@ -340,13 +387,20 @@ def main(argv: list[str] | None = None) -> int:
         if added_gi:
             print(f"[OK]   .gitignore updated with: {', '.join(added_gi)}")
 
-    secrets_map, sources_map = collect_secrets(root_dir)
+    source_files = DEFAULT_SOURCE_FILES + (PRIVATE_ENV_FILENAME,)
+    secrets_map, sources_map = collect_secrets(root_dir, source_files=source_files)
+    if args.init_missing:
+        generated = ensure_self_owned_secrets(secrets_map, sources_map)
+        if generated:
+            print(f"[AUTO] Generated self-owned local keys: {', '.join(generated)}")
+
     print("=== DARKVAULT Secret Audit (values masked) ===")
     for key in KNOWN_SECRET_KEYS:
         if key in secrets_map:
             print(f"[OK]   {key} (source: {sources_map[key]})")
         else:
-            print(f"[SKIP] {key} (not set)")
+            fb = EXTERNAL_FALLBACK_MODE.get(key, "безопасный режим без токена")
+            print(f"[FALLBACK] {key} (not set -> {fb})")
 
     if not args.dry_run:
         write_private_env_file(out_path, secrets_map)

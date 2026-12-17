@@ -1,0 +1,541 @@
+"""
+DARKVAULT («Подземелье Тьмы») — система вербовки NPC и тактического ИИ отряда (Alpha 2.2).
+Поддерживает:
+- Вербовку подходящих NPC из 21-персонажного ростера.
+- Индивидуальные кулдауны, GCD и разнообразие боевых ролей спутников.
+- Уклонение от опасных зон на полу (FloorHazard), снарядов и препятствий.
+- Команды отряда: follow, guard, hold, dismiss (горячая клавиша и консоль companion_cmd).
+"""
+
+import math
+import random
+import pygame
+
+from bullet import Projectile, RingParticle, SplashParticle
+from npc_visuals import draw_humanoid_npc
+from settings import (
+    PLAYABLE_BOTTOM,
+    PLAYABLE_LEFT,
+    PLAYABLE_RIGHT,
+    PLAYABLE_TOP,
+    clamp,
+    draw_aa_ring,
+    get_shadow_surf,
+    render_text_cached,
+)
+from sound import play_sound
+
+COMPANION_COMMANDS = ("follow", "guard", "hold", "dismiss")
+MAX_COMPANIONS = 3
+
+COMPANION_ARCHETYPES = {
+    "pale_wanderer": {
+        "name_ru": "Бледный Странник",
+        "name_en": "Pale Wanderer",
+        "role": "lantern_warden",
+        "style": "ranged",
+        "cooldown": 44.0,
+        "gcd": 18.0,
+        "dmg_mult": 0.65,
+        "shot_spd": 7.6,
+        "range": 320.0,
+        "color": (248, 248, 248),
+        "lantern_bonus": 0.25,
+    },
+    "silent_shadow": {
+        "name_ru": "Безмолвная Тень",
+        "name_en": "Silent Shadow",
+        "role": "rift_blade",
+        "style": "melee",
+        "cooldown": 38.0,
+        "gcd": 16.0,
+        "dmg_mult": 1.15,
+        "shot_spd": 8.0,
+        "range": 140.0,
+        "color": (210, 210, 210),
+    },
+    "ancient_oracle": {
+        "name_ru": "Древний Оракул",
+        "name_en": "Ancient Oracle",
+        "role": "ash_seer",
+        "style": "ranged",
+        "cooldown": 52.0,
+        "gcd": 20.0,
+        "dmg_mult": 0.72,
+        "shot_spd": 6.4,
+        "range": 360.0,
+        "homing": True,
+        "color": (242, 242, 242),
+    },
+    "coin_beggar": {
+        "name_ru": "Монетный Нищий",
+        "name_en": "Coin Beggar",
+        "role": "copper_slinger",
+        "style": "ranged",
+        "cooldown": 34.0,
+        "gcd": 14.0,
+        "dmg_mult": 0.52,
+        "shot_spd": 8.2,
+        "range": 290.0,
+        "color": (232, 232, 232),
+    },
+    "devil_beggar": {
+        "name_ru": "Тёмный Нищий",
+        "name_en": "Devil Beggar",
+        "role": "crimson_acolyte",
+        "style": "ranged",
+        "cooldown": 46.0,
+        "gcd": 18.0,
+        "dmg_mult": 0.92,
+        "shot_spd": 7.8,
+        "range": 310.0,
+        "piercing": True,
+        "color": (192, 192, 192),
+    },
+    "key_master": {
+        "name_ru": "Мастер Ключей",
+        "name_en": "Key Master",
+        "role": "vault_sentinel",
+        "style": "ranged",
+        "cooldown": 48.0,
+        "gcd": 18.0,
+        "dmg_mult": 0.78,
+        "shot_spd": 8.8,
+        "range": 330.0,
+        "piercing": True,
+        "spectral": True,
+        "color": (244, 244, 244),
+    },
+    "bomb_bum": {
+        "name_ru": "Подрывник",
+        "name_en": "Bomb Scavenger",
+        "role": "powderwright",
+        "style": "ranged",
+        "cooldown": 66.0,
+        "gcd": 22.0,
+        "dmg_mult": 1.05,
+        "shot_spd": 6.2,
+        "range": 280.0,
+        "explosive": True,
+        "color": (224, 224, 224),
+    },
+    "rotten_beggar": {
+        "name_ru": "Собиратель Спор",
+        "name_en": "Rotten Beggar",
+        "role": "spore_brewer",
+        "style": "ranged",
+        "cooldown": 46.0,
+        "gcd": 16.0,
+        "dmg_mult": 0.62,
+        "shot_spd": 6.8,
+        "range": 300.0,
+        "poison": True,
+        "color": (206, 206, 206),
+    },
+    "battery_bum": {
+        "name_ru": "Сборщик Батарей",
+        "name_en": "Battery Bum",
+        "role": "arc_coil",
+        "style": "ranged",
+        "cooldown": 50.0,
+        "gcd": 18.0,
+        "dmg_mult": 0.68,
+        "shot_spd": 8.6,
+        "range": 320.0,
+        "chain_arc": True,
+        "color": (250, 250, 250),
+    },
+    "relic_beggar": {
+        "name_ru": "Искатель Реликвий",
+        "name_en": "Relic Beggar",
+        "role": "runic_scholar",
+        "style": "ranged",
+        "cooldown": 46.0,
+        "gcd": 18.0,
+        "dmg_mult": 0.76,
+        "shot_spd": 7.4,
+        "range": 320.0,
+        "homing": True,
+        "color": (240, 240, 240),
+    },
+    "blood_bank_keeper": {
+        "name_ru": "Хранитель Крови",
+        "name_en": "Blood Bank Keeper",
+        "role": "crimson_medic",
+        "style": "ranged",
+        "cooldown": 50.0,
+        "gcd": 20.0,
+        "dmg_mult": 0.64,
+        "shot_spd": 7.9,
+        "range": 300.0,
+        "medic_interval": 720.0,
+        "color": (228, 228, 228),
+    },
+    "shopkeeper": {
+        "name_ru": "Телохранитель Лавки",
+        "name_en": "Vault Guard",
+        "role": "vault_guard",
+        "style": "ranged",
+        "cooldown": 54.0,
+        "gcd": 20.0,
+        "dmg_mult": 0.95,
+        "shot_spd": 9.2,
+        "range": 340.0,
+        "color": (238, 238, 238),
+    },
+}
+
+
+class NpcCompanion:
+    """Recruited NPC squadmate with hazard avoidance, attack cooldowns, and tactical commands."""
+
+    def __init__(self, npc_key, x, y, command="follow", slot_index=0):
+        self.npc_key = npc_key if npc_key in COMPANION_ARCHETYPES else "pale_wanderer"
+        self.spec = COMPANION_ARCHETYPES[self.npc_key]
+        self.x = float(x)
+        self.y = float(y)
+        self.vx = 0.0
+        self.vy = 0.0
+        self.radius = 15.0
+        self.alive = True
+        self.command = command if command in ("follow", "guard", "hold") else "follow"
+        self.hold_x = float(x)
+        self.hold_y = float(y)
+        self.slot_index = int(slot_index)
+        self.age = random.uniform(0.0, 6.28)
+        self.attack_cd = random.uniform(8.0, 20.0)
+        self.gcd_timer = 0.0
+        self.telegraph_timer = 0.0
+        self.dodge_cd = 0.0
+        self.support_cd = float(self.spec.get("medic_interval", 480.0))
+        self.facing = (1.0, 0.0)
+        self.pending_target = None
+        self.hit_flash = 0.0
+        self.dodged_hazards = 0
+
+    def set_command(self, cmd):
+        c = str(cmd or "").strip().lower()
+        if c == "dismiss":
+            self.alive = False
+            return "dismiss"
+        if c in ("follow", "guard", "hold"):
+            self.command = c
+            if c == "hold":
+                self.hold_x = float(self.x)
+                self.hold_y = float(self.y)
+            return c
+        return self.command
+
+    def display_name(self, lang="ru"):
+        return self.spec["name_en"] if lang == "en" else self.spec["name_ru"]
+
+    def get_light_source(self):
+        if not self.alive:
+            return None
+        if self.npc_key == "pale_wanderer":
+            return (self.x, self.y - 6.0, 128.0, 175)
+        return (self.x, self.y - 4.0, 74.0, 110)
+
+    def _avoidance_vector(self, room, enemy_projectiles):
+        ax, ay = 0.0, 0.0
+        if room is not None:
+            for hz in getattr(room, "floor_hazards", ()):
+                if not getattr(hz, "alive", False):
+                    continue
+                dx = self.x - hz.x
+                dy = self.y - hz.y
+                d = math.hypot(dx, dy) or 0.01
+                safe_r = float(getattr(hz, "radius", 40.0)) + self.radius + 14.0
+                if d < safe_r:
+                    weight = (safe_r - d) / max(1.0, safe_r)
+                    ax += (dx / d) * (1.8 + weight * 2.8)
+                    ay += (dy / d) * (1.8 + weight * 2.8)
+                    self.dodged_hazards += 1
+            for obs in getattr(room, "obstacles", ()):
+                if not getattr(obs, "alive", False) or not getattr(obs, "blocks_movement", False):
+                    continue
+                ox, oy = obs.rect.centerx, obs.rect.centery
+                dx = self.x - ox
+                dy = self.y - oy
+                d = math.hypot(dx, dy) or 0.01
+                safe_r = max(obs.rect.width, obs.rect.height) * 0.55 + self.radius + 4.0
+                if d < safe_r:
+                    ax += (dx / d) * 1.4
+                    ay += (dy / d) * 1.4
+        for pr in (enemy_projectiles or ()):
+            if not getattr(pr, "alive", False):
+                continue
+            dx = self.x - pr.x
+            dy = self.y - pr.y
+            d = math.hypot(dx, dy) or 0.01
+            if d < 52.0:
+                pvx = float(getattr(pr, "vx", 0.0))
+                pvy = float(getattr(pr, "vy", 0.0))
+                # Step perpendicular to incoming bullet vector + slight repulsion
+                px, py = -pvy, pvx
+                pl = math.hypot(px, py) or 1.0
+                side = 1.0 if (dx * px + dy * py) >= 0.0 else -1.0
+                ax += (px / pl) * side * 1.9 + (dx / d) * 1.1
+                ay += (py / pl) * side * 1.9 + (dy / d) * 1.1
+        return ax, ay
+
+    def _pick_target(self, player, room, enemies):
+        cands = [e for e in (enemies or ()) if getattr(e, "alive", False) and not getattr(e, "disguised", False)]
+        if room is not None:
+            for tt in getattr(room, "combat_totems", ()):
+                if getattr(tt, "alive", False):
+                    cands.append(tt)
+        if not cands:
+            return None
+        if self.command == "guard" and player is not None:
+            return min(cands, key=lambda t: (t.x - player.x) ** 2 + (t.y - player.y) ** 2)
+        return min(cands, key=lambda t: (t.x - self.x) ** 2 + (t.y - self.y) ** 2)
+
+    def _execute_attack(self, player, target, room, player_shots, particles):
+        if target is None or not getattr(target, "alive", False):
+            return
+        dx = target.x - self.x
+        dy = target.y - self.y
+        d = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / d, dy / d
+        self.facing = (ux, uy)
+        base_dmg = float(player.get_effective_damage()) if player is not None else 3.5
+        dmg = max(1.4, base_dmg * float(self.spec.get("dmg_mult", 0.7)))
+
+        if self.spec.get("style") == "melee":
+            # Shadow dash-slash strike
+            lunge = min(56.0, max(16.0, d * 0.75))
+            self.x = clamp(self.x + ux * lunge, PLAYABLE_LEFT + self.radius + 4, PLAYABLE_RIGHT - self.radius - 4)
+            self.y = clamp(self.y + uy * lunge, PLAYABLE_TOP + self.radius + 4, PLAYABLE_BOTTOM - self.radius - 4)
+            hp_b = float(getattr(target, "hp", 0.0))
+            try:
+                target.take_damage(dmg, ux * 3.8, uy * 3.8, armor_pierce=0.30)
+            except TypeError:
+                target.take_damage(dmg)
+            if player is not None and hasattr(player, "combo"):
+                player.combo.register_hit(1)
+            if particles is not None:
+                from bullet import DamageNumberParticle
+                dealt = max(0.5, hp_b - float(getattr(target, "hp", hp_b))) if hp_b > 0 else dmg
+                particles.append(RingParticle(target.x, target.y, 26, (238, 238, 238), 10, 2))
+                particles.append(DamageNumberParticle(target.x, target.y - float(getattr(target, "radius", 14.0)), dealt))
+            play_sound("melee_swing", min_interval=0.14)
+        else:
+            spd = float(self.spec.get("shot_spd", 7.6))
+            proj = Projectile(
+                self.x + ux * 10.0,
+                self.y + uy * 10.0,
+                ux * spd,
+                uy * spd,
+                dmg,
+                float(self.spec.get("range", 310.0)),
+                color=self.spec.get("color", (240, 240, 240)),
+                radius=4.5,
+                homing=bool(self.spec.get("homing", False)),
+                spectral=bool(self.spec.get("spectral", False)),
+                piercing=bool(self.spec.get("piercing", False)),
+                poison=bool(self.spec.get("poison", False)),
+                owner_x=self.x,
+                owner_y=self.y,
+                explosive=bool(self.spec.get("explosive", False)),
+                chain_arc=bool(self.spec.get("chain_arc", False)),
+                armor_pierce=0.35 if self.spec.get("piercing", False) else 0.0,
+            )
+            proj.owner = player
+            proj.from_companion = True
+            if player_shots is not None:
+                player_shots.append(proj)
+            if particles is not None:
+                particles.append(SplashParticle(self.x + ux * 10.0, self.y + uy * 10.0, ux * 1.4, uy * 1.4, (236, 236, 236), 3, 10))
+            play_sound("shoot", min_interval=0.12)
+
+        self.attack_cd = float(self.spec.get("cooldown", 46.0))
+        self.gcd_timer = float(self.spec.get("gcd", 18.0))
+
+    def update(self, player, room, enemies, enemy_projectiles=None, player_shots=None, particles=None, dt=1.0):
+        if not self.alive or player is None:
+            return
+        self.age += 0.09 * dt
+        if self.hit_flash > 0.0:
+            self.hit_flash = max(0.0, self.hit_flash - dt)
+        if self.attack_cd > 0.0:
+            self.attack_cd = max(0.0, self.attack_cd - dt)
+        if self.gcd_timer > 0.0:
+            self.gcd_timer = max(0.0, self.gcd_timer - dt)
+        if self.dodge_cd > 0.0:
+            self.dodge_cd = max(0.0, self.dodge_cd - dt)
+
+        # Medic out-of-combat utility
+        if self.npc_key == "blood_bank_keeper" and player.max_hp > 0 and player.hp < player.max_hp:
+            self.support_cd -= dt
+            if self.support_cd <= 0.0 and not any(getattr(e, "alive", False) for e in (enemies or ())):
+                player.hp = min(player.max_hp, player.hp + 1)
+                self.support_cd = float(self.spec.get("medic_interval", 720.0))
+                if particles is not None:
+                    particles.append(RingParticle(player.x, player.y, 28, (242, 242, 242), 12, 1))
+
+        target = self._pick_target(player, room, enemies)
+
+        # Compute tactical goal position
+        angle_slot = self.slot_index * 2.09 + 2.35
+        orbit_r = 52.0
+        goal_x = player.x + math.cos(angle_slot) * orbit_r
+        goal_y = player.y + math.sin(angle_slot) * orbit_r
+
+        if self.command == "hold":
+            goal_x, goal_y = self.hold_x, self.hold_y
+        elif self.command == "guard" and target is not None:
+            tdx = target.x - player.x
+            tdy = target.y - player.y
+            td = math.hypot(tdx, tdy) or 1.0
+            goal_x = player.x + (tdx / td) * 44.0
+            goal_y = player.y + (tdy / td) * 44.0
+        elif self.command == "follow" and target is not None and self.spec.get("style") == "melee":
+            goal_x = target.x - math.cos(angle_slot) * 24.0
+            goal_y = target.y - math.sin(angle_slot) * 24.0
+
+        dx = goal_x - self.x
+        dy = goal_y - self.y
+        dist = math.hypot(dx, dy)
+        mvx, mvy = 0.0, 0.0
+        max_spd = 3.25 if self.command != "hold" else 2.65
+        if dist > 6.0:
+            mvx = (dx / dist) * min(max_spd, dist * 0.14)
+            mvy = (dy / dist) * min(max_spd, dist * 0.14)
+
+        avx, avy = self._avoidance_vector(room, enemy_projectiles)
+        mvx += avx * 2.2
+        mvy += avy * 2.2
+        mag = math.hypot(mvx, mvy)
+        if mag > 4.2:
+            mvx = (mvx / mag) * 4.2
+            mvy = (mvy / mag) * 4.2
+
+        self.vx = mvx
+        self.vy = mvy
+        self.x = clamp(self.x + self.vx * dt, PLAYABLE_LEFT + self.radius + 6.0, PLAYABLE_RIGHT - self.radius - 6.0)
+        self.y = clamp(self.y + self.vy * dt, PLAYABLE_TOP + self.radius + 6.0, PLAYABLE_BOTTOM - self.radius - 6.0)
+
+        # Telegraph & fire with individual cooldowns + GCD
+        if self.telegraph_timer > 0.0:
+            self.telegraph_timer = max(0.0, self.telegraph_timer - dt)
+            if self.telegraph_timer <= 0.0:
+                atk_tgt = self.pending_target if (self.pending_target is not None and getattr(self.pending_target, "alive", False)) else target
+                self.pending_target = None
+                self._execute_attack(player, atk_tgt, room, player_shots, particles)
+        elif target is not None and self.attack_cd <= 0.0 and self.gcd_timer <= 0.0:
+            reach = float(self.spec.get("range", 300.0)) + (60.0 if self.spec.get("style") == "melee" else 0.0)
+            if math.hypot(target.x - self.x, target.y - self.y) <= reach:
+                self.pending_target = target
+                self.telegraph_timer = 7.0
+
+    def draw(self, screen):
+        if not self.alive:
+            return
+        sh = get_shadow_surf(30, 11, 110)
+        screen.blit(sh, (int(round(self.x - sh.get_width() * 0.5)), int(round(self.y + 13 - sh.get_height() * 0.5))))
+        # Command ring under feet
+        ring_lum = 242 if self.command == "guard" else (196 if self.command == "hold" else 138)
+        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), int(round(self.x)), int(round(self.y + 10)), 14, 1)
+        if self.telegraph_timer > 0.0:
+            draw_aa_ring(screen, (250, 250, 250), int(round(self.x)), int(round(self.y)), int(14 + (7.0 - self.telegraph_timer) * 1.6), 1)
+        draw_humanoid_npc(screen, self.npc_key, self.x, self.y, scale=0.84, age=self.age, activated=True)
+
+        # Tiny monochrome stance pip ([F]/[G]/[H])
+        from social_systems import get_font
+        tag = {"follow": "F", "guard": "G", "hold": "H"}.get(self.command, "F")
+        ts = render_text_cached(get_font(10, bold=True), tag, (238, 238, 238))
+        pygame.draw.rect(screen, (14, 14, 16), (int(self.x - 7), int(self.y - 31), 14, 12), border_radius=3)
+        pygame.draw.rect(screen, (150, 150, 150), (int(self.x - 7), int(self.y - 31), 14, 12), 1, border_radius=3)
+        screen.blit(ts, (int(self.x - ts.get_width() * 0.5), int(self.y - 30)))
+
+    def to_dict(self):
+        return {
+            "npc_key": self.npc_key,
+            "x": round(self.x, 1),
+            "y": round(self.y, 1),
+            "command": self.command,
+            "hold_x": round(self.hold_x, 1),
+            "hold_y": round(self.hold_y, 1),
+            "slot_index": int(self.slot_index),
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        c = cls(
+            str(data.get("npc_key", "pale_wanderer")),
+            float(data.get("x", 0.0)),
+            float(data.get("y", 0.0)),
+            command=str(data.get("command", "follow")),
+            slot_index=int(data.get("slot_index", 0)),
+        )
+        c.hold_x = float(data.get("hold_x", c.x))
+        c.hold_y = float(data.get("hold_y", c.y))
+        return c
+
+
+def recruit_npc_companion(player, npc_key, room=None, source_obj=None):
+    """Recruit an NPC into player's active companion squad (max MAX_COMPANIONS)."""
+    if player is None:
+        return None
+    if not hasattr(player, "companions"):
+        player.companions = []
+    # Avoid duplicate companion of same npc_key if already present
+    for existing in player.companions:
+        if getattr(existing, "alive", False) and existing.npc_key == npc_key:
+            return existing
+    if len(player.companions) >= MAX_COMPANIONS:
+        player.companions.pop(0)
+    sx = float(getattr(source_obj, "x", player.x + 36.0)) if source_obj is not None else float(player.x + 36.0)
+    sy = float(getattr(source_obj, "y", player.y + 12.0)) if source_obj is not None else float(player.y + 12.0)
+    comp = NpcCompanion(npc_key, sx, sy, command="follow", slot_index=len(player.companions))
+    player.companions.append(comp)
+    if npc_key == "ancient_oracle":
+        player.compass_reveal = True
+    elif npc_key == "pale_wanderer":
+        player.lantern_bonus = min(1.8, float(getattr(player, "lantern_bonus", 1.0)) + 0.15)
+    if source_obj is not None:
+        source_obj.alive = False
+        if hasattr(source_obj, "used"):
+            source_obj.used = True
+    return comp
+
+
+def apply_companion_command(player, command, target_idx=None, lang="ru"):
+    """Issue follow / guard / hold / dismiss / cycle to active companions."""
+    if player is None or not hasattr(player, "companions"):
+        return (False, "Отряд пуст." if lang == "ru" else "No companions in squad.")
+    active = [c for c in player.companions if getattr(c, "alive", False)]
+    if not active:
+        return (False, "Отряд пуст." if lang == "ru" else "No companions in squad.")
+    raw = str(command or "cycle").strip().lower()
+    if raw == "cycle":
+        order = ("follow", "guard", "hold")
+        cur = active[0].command
+        nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else "follow"
+        raw = nxt
+    if raw not in COMPANION_COMMANDS:
+        return (False, f"Unknown command: {raw}")
+
+    targets = active
+    if target_idx is not None and 0 <= int(target_idx) < len(active):
+        targets = [active[int(target_idx)]]
+
+    for c in targets:
+        c.set_command(raw)
+    player.companions = [c for c in player.companions if getattr(c, "alive", False)]
+
+    labels_ru = {
+        "follow": "Отряд: СЛЕДОВАТЬ (Follow)",
+        "guard": "Отряд: ЗАЩИТА (Guard)",
+        "hold": "Отряд: ДЕРЖАТЬ ПОЗИЦИЮ (Hold)",
+        "dismiss": "Спутник отпущен (Dismiss)",
+    }
+    labels_en = {
+        "follow": "Squad Order: FOLLOW",
+        "guard": "Squad Order: GUARD",
+        "hold": "Squad Order: HOLD POSITION",
+        "dismiss": "Companion Dismissed",
+    }
+    msg = (labels_ru if lang == "ru" else labels_en).get(raw, raw)
+    return (True, msg)

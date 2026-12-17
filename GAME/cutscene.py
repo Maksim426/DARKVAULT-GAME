@@ -1,23 +1,36 @@
+"""
+DARKVAULT («Подземелье Тьмы») — движок режиссируемых кат-сцен (Alpha 2.2).
+CutsceneManager управляет чёрными кинематографическими полосами, плавной камерой
+к боссу/алтарю/НПС, обменом репликами с печатной машинкой и монохромными анимациями.
+"""
+
 import math
 import random
 import pygame
 from bosses import draw_boss_visual
 from heroes import get_hero
 from i18n import get_lang, tr_boss, tr_boss_subtitle
+from npc_visuals import draw_humanoid_npc
 from settings import (
+    PLAYABLE_BOTTOM,
+    PLAYABLE_LEFT,
+    PLAYABLE_RIGHT,
+    PLAYABLE_TOP,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    clamp,
     draw_aa_circle,
-    draw_aa_ellipse,
     draw_aa_poly,
     draw_aa_ring,
-    get_disc_sprite,
+    ease_in_out,
+    ease_out_cubic,
     get_glow_surf,
     get_particle_surf,
     get_view_width,
     gray,
     render_text_cached,
 )
+from sound import play_sound
 
 
 def draw_hero_portrait(screen, hero_id, cx, cy, scale=1.0, age=0.0):
@@ -52,33 +65,145 @@ def draw_boss_portrait(screen, boss_key, cx, cy, scale=1.0, age=0.0):
     draw_boss_visual(screen, boss_key, cx, cy, r, age=age, flash=False, phase=1)
 
 
+def _wrap_cutscene_lines(font, text, max_w):
+    words = str(text or "").split()
+    if not words:
+        return [""]
+    lines = []
+    cur = words[0]
+    for w in words[1:]:
+        cand = cur + " " + w
+        if font.size(cand)[0] <= max_w:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    return lines
 
-class BossCutscene:
-    def __init__(self, hero_id, boss_key):
-        self.hero_id = hero_id
+
+class CutsceneManager:
+    """Directed cinematic scene runner with letterbox bars, smooth camera pan, and scripted dialogue beats."""
+
+    def __init__(
+        self,
+        kind="boss_encounter",
+        hero_id="isaac",
+        boss_key=None,
+        npc_key="pale_wanderer",
+        oath_id=None,
+        focus_pos=None,
+        player_pos=None,
+        script_beats=None,
+        duration=None,
+    ):
+        self.kind = str(kind)
+        self.hero_id = str(hero_id or "isaac")
         self.boss_key = boss_key
+        self.npc_key = str(npc_key or "pale_wanderer")
+        self.oath_id = oath_id
         self.timer = 0.0
-        self.duration = 145.0
         self.finished = False
         self._bg_w = 0
         self._slash_bg = None
-        h_obj = get_hero(hero_id)
-        self.hero_name = (h_obj.get("name_en", h_obj["name"]) if get_lang() == "en" else h_obj["name"]).upper()
-        self.boss_name = tr_boss(boss_key)
-        self.boss_sub = tr_boss_subtitle(boss_key)
+        self._last_beat_idx = -1
+        self._last_blip_char = 0
+
+        cx_mid = (PLAYABLE_LEFT + PLAYABLE_RIGHT) * 0.5
+        cy_mid = (PLAYABLE_TOP + PLAYABLE_BOTTOM) * 0.5
+        self.player_pos = tuple(player_pos) if player_pos is not None else (cx_mid - 140.0, cy_mid)
+        self.focus_pos = tuple(focus_pos) if focus_pos is not None else (cx_mid + 40.0, cy_mid - 20.0)
+
+        h_obj = get_hero(self.hero_id)
+        lang = get_lang()
+        self.hero_name = (h_obj.get("name_en", h_obj["name"]) if lang == "en" else h_obj["name"]).upper()
+        self.boss_name = tr_boss(boss_key) if boss_key else ""
+        self.boss_sub = tr_boss_subtitle(boss_key) if boss_key else ""
+
+        self.beats = list(script_beats) if script_beats else self._build_default_beats(lang)
+        if duration is not None:
+            self.duration = float(duration)
+        else:
+            self.duration = 165.0 if self.kind == "boss_encounter" else 155.0
+
         vw = get_view_width()
         self.ash = [
             {
                 "x": random.uniform(0, vw),
                 "y": random.uniform(0, SCREEN_HEIGHT),
-                "vx": random.uniform(-0.8, 0.8),
-                "vy": random.uniform(-1.1, -0.3),
+                "vx": random.uniform(-0.85, 0.85),
+                "vy": random.uniform(-1.15, -0.25),
                 "r": random.choice([1, 2, 3]),
-                "a": random.randint(60, 150),
+                "a": random.randint(60, 155),
             }
-            for _ in range(44)
+            for _ in range(46)
         ]
         self._ensure_bg(vw)
+
+    def _build_default_beats(self, lang):
+        ru = str(lang or "ru").lower().startswith("ru")
+        if self.kind == "oath_ceremony":
+            from oaths import OATH_REGISTRY
+            from social_systems import NPC_DIALOGUE_DB
+
+            oath = OATH_REGISTRY.get(self.oath_id, {})
+            npc_meta = NPC_DIALOGUE_DB.get(self.npc_key, NPC_DIALOGUE_DB["pale_wanderer"])
+            npc_name = npc_meta["name"][0] if ru else npc_meta["name"][1]
+            o_name = oath.get("name_ru" if ru else "name_en", "Присяга" if ru else "Oath")
+            o_rule = oath.get("rule_ru" if ru else "rule_en", "")
+            o_bonus = oath.get("bonus_ru" if ru else "bonus_en", "")
+            return [
+                {
+                    "start": 8.0,
+                    "end": 72.0,
+                    "speaker": npc_name.upper(),
+                    "side": "target",
+                    "text": (
+                        f"Да будет так. «{o_name}» вступает в силу. Дар: {o_bonus}."
+                        if ru
+                        else f"So be it. «{o_name}» is sealed. Boon: {o_bonus}."
+                    ),
+                },
+                {
+                    "start": 74.0,
+                    "end": 152.0,
+                    "speaker": self.hero_name,
+                    "side": "hero",
+                    "text": (
+                        f"Клянусь соблюдать условие: {o_rule}. Пусть явится Каратель, если я отступлю."
+                        if ru
+                        else f"I swear to uphold: {o_rule}. May the Punisher hunt me if I falter."
+                    ),
+                },
+            ]
+
+        # Boss encounter scripted lines
+        bname = self.boss_name or ("СТРАЖ" if ru else "WARDEN")
+        from boss_profiles import get_boss_profile
+        prof = get_boss_profile(self.boss_key) if self.boss_key else {}
+        taunt = prof.get("taunt_p1") or (
+            "Шаг в мой зал — последний, путник." if ru else "Step into my hall, traveler — it will be your last."
+        )
+        return [
+            {
+                "start": 16.0,
+                "end": 80.0,
+                "speaker": bname.upper(),
+                "side": "target",
+                "text": str(taunt),
+            },
+            {
+                "start": 82.0,
+                "end": 158.0,
+                "speaker": self.hero_name,
+                "side": "hero",
+                "text": (
+                    "Твои удары читаются на полу. Я выстою и заберу проход дальше."
+                    if ru
+                    else "Your strikes telegraph cleanly on the stone. I will endure and claim the floor beyond."
+                ),
+            },
+        ]
 
     def _ensure_bg(self, vw):
         if self._slash_bg is not None and self._bg_w == vw:
@@ -86,70 +211,178 @@ class BossCutscene:
         self._bg_w = vw
         surf = pygame.Surface((vw, SCREEN_HEIGHT))
         surf.fill((7, 7, 7))
-        pygame.draw.polygon(surf, (22, 22, 22), [(0, 130), (vw, 235), (vw, 495), (0, 590)])
-        pygame.draw.line(surf, (196, 196, 196), (0, 130), (vw, 235), 2)
-        pygame.draw.line(surf, (196, 196, 196), (0, 590), (vw, 495), 2)
+        pygame.draw.polygon(surf, (20, 20, 20), [(0, 125), (vw, 228), (vw, 495), (0, 595)])
+        pygame.draw.line(surf, (196, 196, 196), (0, 125), (vw, 228), 2)
+        pygame.draw.line(surf, (196, 196, 196), (0, 595), (vw, 495), 2)
         pygame.draw.line(surf, (242, 242, 242), (vw // 2 - 44, 96), (vw // 2 + 44, 624), 3)
         self._slash_bg = surf
 
+    def get_camera_offset(self):
+        """Smooth cinematic camera pan from player toward boss/altar and back."""
+        if self.duration <= 1.0:
+            return (0.0, 0.0)
+        prog = clamp(self.timer / self.duration, 0.0, 1.0)
+        # Pan toward target during [0..0.28], hold at [0.28..0.76], return [0.76..1.0]
+        if prog < 0.28:
+            w = ease_in_out(prog / 0.28)
+        elif prog < 0.76:
+            w = 1.0
+        else:
+            w = 1.0 - ease_in_out((prog - 0.76) / 0.24)
+        dx = clamp((self.player_pos[0] - self.focus_pos[0]) * 0.26, -120.0, 120.0)
+        dy = clamp((self.player_pos[1] - self.focus_pos[1]) * 0.26, -78.0, 78.0)
+        return (dx * w, dy * w)
+
+    def current_beat(self):
+        for idx, b in enumerate(self.beats):
+            if float(b.get("start", 0.0)) <= self.timer <= float(b.get("end", self.duration)):
+                return idx, b
+        if self.beats and self.timer >= float(self.beats[-1].get("start", 0.0)):
+            return len(self.beats) - 1, self.beats[-1]
+        return -1, None
+
     def update(self, dt=1.0):
+        if self.finished:
+            return
         vw = get_view_width()
         self.timer += dt
         for p in self.ash:
             p["x"] = (p["x"] + p["vx"] * dt) % vw
             p["y"] = (p["y"] + p["vy"] * dt) % SCREEN_HEIGHT
+
+        b_idx, beat = self.current_beat()
+        if b_idx != self._last_beat_idx and beat is not None:
+            self._last_beat_idx = b_idx
+            self._last_blip_char = 0
+            play_sound("chat_ping", min_interval=0.14)
+        elif beat is not None:
+            elapsed = max(0.0, self.timer - float(beat.get("start", 0.0)))
+            vis_chars = int(elapsed * 1.15)
+            if vis_chars > self._last_blip_char + 3 and vis_chars <= len(str(beat.get("text", ""))):
+                self._last_blip_char = vis_chars
+                play_sound("computer_beep", min_interval=0.07)
+
         if self.timer >= self.duration:
             self.finished = True
 
     def skip(self):
         self.finished = True
 
-    def draw(self, screen, font_big, font_med, font_small):
+    def draw(self, screen, font_big, font_med, font_small, world_surface=None):
         vw = get_view_width()
-        self._ensure_bg(vw)
-        screen.blit(self._slash_bg, (0, 0))
+        if world_surface is not None:
+            cam_dx, cam_dy = self.get_camera_offset()
+            screen.fill((5, 5, 5))
+            screen.blit(world_surface, (int(round(cam_dx)), int(round(cam_dy))))
+            dim = pygame.Surface((vw, SCREEN_HEIGHT), pygame.SRCALPHA)
+            dim.fill((6, 6, 6, 132))
+            screen.blit(dim, (0, 0))
+        else:
+            self._ensure_bg(vw)
+            screen.blit(self._slash_bg, (0, 0))
+
         for p in self.ash:
             ps = get_particle_surf(p["r"], 226, p["a"])
             screen.blit(ps, (int(p["x"]), int(p["y"])))
 
         t = min(1.0, self.timer / 26.0)
-        ease = 1.0 - (1.0 - t) ** 3
+        ease = ease_out_cubic(t)
+        cx_mid = vw // 2
+        cy = SCREEN_HEIGHT // 2 - 22
 
-        # Cinematic monochrome letterbox bars sliding in
-        bar_h = int(58 * min(1.0, self.timer / 14.0))
+        if self.kind == "oath_ceremony":
+            # Ritual sigil rings & dual portraits (Hero left, NPC/Altar right)
+            sig_r = int(86 + 18 * math.sin(self.timer * 0.14))
+            draw_aa_ring(screen, (238, 238, 238), cx_mid, cy, sig_r, 2)
+            draw_aa_ring(screen, (148, 148, 148), cx_mid, cy, sig_r - 22, 1)
+            pts = [
+                (cx_mid + math.cos(self.timer * 0.04 + k * math.pi / 3.0) * sig_r,
+                 cy + math.sin(self.timer * 0.04 + k * math.pi / 3.0) * sig_r)
+                for k in range(6)
+            ]
+            pygame.draw.aalines(screen, (210, 210, 210), True, pts)
+            hx = int((cx_mid - 260) - (1.0 - ease) * 300)
+            nx = int((cx_mid + 260) + (1.0 - ease) * 300)
+            draw_hero_portrait(screen, self.hero_id, hx, cy, scale=2.1, age=self.timer * 0.08)
+            draw_humanoid_npc(screen, self.npc_key, nx, cy + 16, scale=2.3, age=self.timer * 0.08, activated=True)
+
+            from oaths import OATH_REGISTRY
+            oath = OATH_REGISTRY.get(self.oath_id, {})
+            ru = str(get_lang() or "ru").lower().startswith("ru")
+            onm = oath.get("name_ru" if ru else "name_en", "OATH SEALED")
+            o_lbl = render_text_cached(font_big, str(onm).upper(), (252, 252, 252))
+            screen.blit(o_lbl, (cx_mid - o_lbl.get_width() // 2, cy - sig_r - 48))
+        else:
+            hx = int((cx_mid - 310) - (1.0 - ease) * 400)
+            bx = int((cx_mid + 310) + (1.0 - ease) * 400)
+            draw_hero_portrait(screen, self.hero_id, hx, cy, scale=2.2, age=self.timer * 0.08)
+            if self.boss_key:
+                draw_boss_portrait(screen, self.boss_key, bx, cy, scale=2.45, age=self.timer * 0.08)
+
+            pulse_a = int(56 + 26 * math.sin(self.timer * 0.22))
+            vs_gl = get_glow_surf(74, 244, pulse_a)
+            screen.blit(vs_gl, (cx_mid - vs_gl.get_width() // 2, cy - vs_gl.get_height() // 2))
+            vs_surf = render_text_cached(font_big, "VS", (252, 252, 252))
+            screen.blit(vs_surf, (cx_mid - vs_surf.get_width() // 2, cy - 28))
+
+            h_lbl = render_text_cached(font_med, self.hero_name, (228, 228, 228))
+            screen.blit(h_lbl, (hx - h_lbl.get_width() // 2, cy + 94))
+            b_lbl = render_text_cached(font_big, self.boss_name, (250, 250, 250))
+            screen.blit(b_lbl, (bx - b_lbl.get_width() // 2, cy + 92))
+            sub_lbl = render_text_cached(font_small, self.boss_sub, (186, 186, 186))
+            screen.blit(sub_lbl, (bx - sub_lbl.get_width() // 2, cy + 132))
+
+        # Cinematic monochrome letterbox bars
+        bar_h = int(62 * min(1.0, self.timer / 12.0))
         pygame.draw.rect(screen, (3, 3, 3), (0, 0, vw, bar_h))
         pygame.draw.rect(screen, (3, 3, 3), (0, SCREEN_HEIGHT - bar_h, vw, bar_h))
-        pygame.draw.line(screen, (112, 112, 112), (0, bar_h), (vw, bar_h), 1)
-        pygame.draw.line(screen, (112, 112, 112), (0, SCREEN_HEIGHT - bar_h), (vw, SCREEN_HEIGHT - bar_h), 1)
+        pygame.draw.line(screen, (132, 132, 132), (0, bar_h), (vw, bar_h), 1)
+        pygame.draw.line(screen, (132, 132, 132), (0, SCREEN_HEIGHT - bar_h), (vw, SCREEN_HEIGHT - bar_h), 1)
 
-        cx_mid = vw // 2
-        hx = int((cx_mid - 330) - (1.0 - ease) * 420)
-        bx = int((cx_mid + 330) + (1.0 - ease) * 420)
-        cy = SCREEN_HEIGHT // 2
-
-        draw_hero_portrait(screen, self.hero_id, hx, cy - 10, scale=2.3)
-        draw_boss_portrait(screen, self.boss_key, bx, cy - 10, scale=2.55, age=self.timer * 0.08)
-
-        # Impact flash ring at the center VS divider
-        pulse_a = int(56 + 26 * math.sin(self.timer * 0.22))
-        vs_gl = get_glow_surf(74, 244, pulse_a)
-        screen.blit(vs_gl, (cx_mid - vs_gl.get_width() // 2, cy - vs_gl.get_height() // 2))
-        vs_surf = render_text_cached(font_big, "VS", (252, 252, 252))
-        screen.blit(vs_surf, (cx_mid - vs_surf.get_width() // 2, cy - 28))
-
-        hdr_txt = "BOSS ENCOUNTER" if get_lang() == "en" else "СТРАЖ ЯРУСА"
-        hdr_s = render_text_cached(font_small, f"◆  {hdr_txt}  ◆", (196, 196, 196))
+        ru = str(get_lang() or "ru").lower().startswith("ru")
+        if self.kind == "oath_ceremony":
+            hdr_txt = "Обряды Хранилища · Присяга" if ru else "Vault Rite · Sacred Oath"
+        else:
+            hdr_txt = "СТРАЖ ЯРУСА" if ru else "BOSS ENCOUNTER"
+        hdr_s = render_text_cached(font_small, f"◆  {hdr_txt.upper()}  ◆", (206, 206, 206))
         screen.blit(hdr_s, (cx_mid - hdr_s.get_width() // 2, max(12, bar_h // 2 - hdr_s.get_height() // 2)))
 
-        h_lbl = render_text_cached(font_med, self.hero_name, (228, 228, 228))
-        screen.blit(h_lbl, (hx - h_lbl.get_width() // 2, cy + 98))
+        # Dialogue box with typewriter effect above bottom letterbox bar
+        _, beat = self.current_beat()
+        if beat is not None:
+            dlg_w = min(760, vw - 60)
+            dlg_h = 84
+            dlg_x = (vw - dlg_w) // 2
+            dlg_y = SCREEN_HEIGHT - bar_h - dlg_h - 14
+            box = pygame.Rect(dlg_x, dlg_y, dlg_w, dlg_h)
+            pygame.draw.rect(screen, (10, 10, 12), box, border_radius=6)
+            pygame.draw.rect(screen, (236, 236, 236), box, 2, border_radius=6)
 
-        b_lbl = render_text_cached(font_big, self.boss_name, (250, 250, 250))
-        screen.blit(b_lbl, (bx - b_lbl.get_width() // 2, cy + 98))
+            spk = str(beat.get("speaker", "")).strip()
+            spk_s = render_text_cached(font_small, spk, (250, 250, 250))
+            screen.blit(spk_s, (box.x + 16, box.y + 9))
+            elapsed = max(0.0, self.timer - float(beat.get("start", 0.0)))
+            raw_txt = str(beat.get("text", ""))
+            vis_count = min(len(raw_txt), max(1, int(elapsed * 1.15)))
+            typed = raw_txt[:vis_count]
+            lines = _wrap_cutscene_lines(font_small, typed, dlg_w - 32)[:2]
+            for li, ln in enumerate(lines):
+                ls = font_small.render(ln, True, (226, 226, 226))
+                screen.blit(ls, (box.x + 16, box.y + 32 + li * 21))
 
-        sub_lbl = render_text_cached(font_small, self.boss_sub, (186, 186, 186))
-        screen.blit(sub_lbl, (bx - sub_lbl.get_width() // 2, cy + 138))
-
-        skip_txt = "[SPACE / ESC / TAP] SKIP" if get_lang() == "en" else "[ПРОБЕЛ / ESC / ТАП] ПРОПУСТИТЬ"
-        skip_s = render_text_cached(font_small, skip_txt, (142, 142, 142))
+        skip_txt = "[ПРОБЕЛ / ESC / ТАП] ПРОПУСТИТЬ" if ru else "[SPACE / ESC / TAP] SKIP"
+        skip_s = render_text_cached(font_small, skip_txt, (150, 150, 150))
         screen.blit(skip_s, (cx_mid - skip_s.get_width() // 2, SCREEN_HEIGHT - bar_h + max(8, bar_h // 2 - skip_s.get_height() // 2)))
+
+
+class BossCutscene(CutsceneManager):
+    """Backward-compatible BossCutscene subclass powered by CutsceneManager."""
+
+    def __init__(self, hero_id, boss_key, focus_pos=None, player_pos=None):
+        super().__init__(
+            kind="boss_encounter",
+            hero_id=hero_id,
+            boss_key=boss_key,
+            focus_pos=focus_pos,
+            player_pos=player_pos,
+        )

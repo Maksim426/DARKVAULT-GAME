@@ -14,6 +14,7 @@ from settings import (
     get_particle_surf,
     get_shadow_surf,
     gray,
+    register_render_cache,
     render_4x_smooth,
     render_text_cached,
 )
@@ -307,8 +308,8 @@ def tr_item_desc(item):
     return item.get("desc", "")
 
 ITEM_REGISTRY = {item["id"]: item for item in ITEM_POOL_65}
-ICON_CACHE = {}
-_PICKUP_SPRITE_CACHE = {}
+ICON_CACHE = register_render_cache({})
+_PICKUP_SPRITE_CACHE = register_render_cache({})
 
 
 def _get_pickup_sprite(kind):

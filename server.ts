@@ -11,10 +11,13 @@ import {
   isValidVkDocUrl,
 } from "./server_bot_core.mjs";
 import { buildGameReadyModFile, sanitizeSubmissionFilename } from "./web_mod_moderation.mjs";
+import { createAuthStore, publicUserView } from "./server_auth.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === "production";
-const store = createBotStore(process.env.DARKVAULT_DATA_DIR || path.resolve("data"));
+const DATA_DIR = process.env.DARKVAULT_DATA_DIR || path.resolve("data");
+const store = createBotStore(DATA_DIR);
+const authStore = createAuthStore(DATA_DIR);
 
 function timingSafeEqualStr(a: string, b: string): boolean {
   const bufA = Buffer.from(String(a || ""), "utf8");
@@ -449,6 +452,14 @@ export async function createDarkVaultApp() {
     res.json({
       telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
       vkConfigured: Boolean(process.env.VK_GROUP_TOKEN),
+      capabilities: {
+        ai: Boolean(process.env.GEMINI_API_KEY) ? "gemini" : "template_engine",
+        telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN) ? "live" : "local_simulator",
+        vk: Boolean(process.env.VK_GROUP_TOKEN) ? "live" : "local_simulator",
+        cloudAccounts: true,
+        portalAuth: true,
+        localSupportInbox: true,
+      },
       telegramUsername: safeTgUser ? `@${safeTgUser}` : "",
       telegramUrl: safeTgUser ? `https://t.me/${safeTgUser}` : "",
       telegramChannelUrl: "https://t.me/darkvault_game",
@@ -460,6 +471,121 @@ export async function createDarkVaultApp() {
       },
     });
   });
+
+  // Portal & Game Account Authentication API (Registration, Login, Session, Progress Sync)
+  const extractBearerToken = (req: Request): string => {
+    const authHdr = String(req.header("authorization") || "").trim();
+    if (authHdr.toLowerCase().startsWith("bearer ")) {
+      return authHdr.slice(7).trim();
+    }
+    return "";
+  };
+
+  app.use("/api/auth", (req: Request, res: Response, next) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.post("/api/auth/register", (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const result = authStore.registerUser({
+      username: body.username,
+      email: body.email,
+      password: body.password,
+      confirmPassword: body.confirmPassword ?? body.password,
+      accountTag: body.accountTag,
+      emblem: body.emblem,
+      guestProgress: body.guestProgress,
+    });
+    if (!result.ok) {
+      res.status(result.status || 400).json({
+        ok: false,
+        field: result.field || "",
+        error: result.error || "Не удалось зарегистрировать аккаунт.",
+      });
+      return;
+    }
+    res.status(201).json({
+      ok: true,
+      user: result.user,
+      token: result.token,
+      progress: result.progress,
+    });
+  });
+
+  app.post("/api/auth/login", (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const result = authStore.loginUser({
+      login: body.login ?? body.username ?? body.email,
+      password: body.password,
+      guestProgress: body.guestProgress,
+      mergeGuest: Boolean(body.mergeGuest),
+    });
+    if (!result.ok) {
+      res.status(result.status || 401).json({
+        ok: false,
+        field: result.field || "",
+        error: result.error || "Не удалось выполнить вход.",
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      user: result.user,
+      token: result.token,
+      progress: result.progress,
+    });
+  });
+
+  app.post("/api/auth/logout", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      authStore.revokeToken(token);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get("/api/auth/me", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    res.json({
+      ok: true,
+      user: publicUserView(auth.user),
+      progress: auth.user.progress,
+    });
+  });
+
+  const handleSaveAuthProgress = (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Сессия истекла или недействительна." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const incoming = body.progress && typeof body.progress === "object" ? body.progress : body;
+    const saved = authStore.saveUserProgress(auth.user.uid, incoming, {
+      merge: body.merge !== false,
+    });
+    if (!saved) {
+      res.status(404).json({ ok: false, error: "Аккаунт не найден." });
+      return;
+    }
+    res.json({ ok: true, user: saved.user, progress: saved.progress });
+  };
+
+  app.put("/api/auth/progress", handleSaveAuthProgress);
+  app.post("/api/auth/progress", handleSaveAuthProgress);
 
   // Shared mods catalog API (used by website, game client URL importer, Telegram bot, and VK bot)
   app.use("/api/mods", (_req: Request, res: Response, next) => {
@@ -533,7 +659,19 @@ export async function createDarkVaultApp() {
     res.status(201).json({ mod: result.mod });
   });
 
-  // Support tickets API (shared across web, Telegram, and VK)
+  // Support tickets API (shared across web, Telegram, and VK; works offline without external bot tokens)
+  app.get("/api/support", (_req: Request, res: Response) => {
+    const tickets = store.listOpenSupportTickets().slice(0, 25).map((t) => ({
+      id: t.id,
+      platform: t.platform,
+      userName: t.userName,
+      subject: t.subject,
+      status: t.status,
+      createdAtMs: t.createdAtMs,
+    }));
+    res.json({ tickets });
+  });
+
   app.post("/api/support", async (req: Request, res: Response) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const created = store.createSupportTicket({

@@ -132,12 +132,134 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Cloud-synced DarkVault player account progress, hero unlocks, achievements, and .dvbackup summary.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "accountTag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "emblem": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "bestFloor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "bestWave": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "wins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "coopWins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "kills": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999999
+        },
+        "bossesKilled": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "unlockedHeroes": {
+          "type": "array"
+        },
+        "achievementsUnlocked": {
+          "type": "array"
+        },
+        "recentRunsSummary": {
+          "type": "array"
+        },
+        "activeBackupSha": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "profileId",
+        "accountId",
+        "accountName",
+        "accountTag",
+        "emblem",
+        "bestFloor",
+        "bestWave",
+        "runs",
+        "wins",
+        "coopWins",
+        "kills",
+        "bossesKilled",
+        "unlockedHeroes",
+        "achievementsUnlocked",
+        "recentRunsSummary",
+        "activeBackupSha",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user profile document restricted to owner or admin."
+    },
+    "/users/{userId}/progress/{profileId}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Private player game progress, hero unlocks, and achievement snapshot owned strictly by userId."
     },
     "/mod_submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/ModSubmission" },

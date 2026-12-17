@@ -2,6 +2,12 @@ import math
 import random
 import pygame
 from bullet import EnemyProjectile
+from combat_core import (
+    CombatTotem,
+    FloorHazard,
+    build_enemy_scheduler,
+    get_enemy_combat_style,
+)
 from enemy_visuals import draw_angular_enemy
 from sound import play_sound
 from settings import (
@@ -22,12 +28,13 @@ from settings import (
     get_glow_surf,
     get_particle_surf,
     get_shadow_surf,
+    register_render_cache,
     render_4x_smooth,
     spring_step,
 )
 
 
-_ALLY_CACHE = {}
+_ALLY_CACHE = register_render_cache({})
 
 
 def _get_ally_sprite(kind):
@@ -177,16 +184,36 @@ class Enemy:
         self.tp_timer = 0.0
         self.tp_target = None
         self.buff_timer = 0.0
+        self.shield_linked_timer = 0.0
+        self.combat_style = get_enemy_combat_style(enemy_type)
+        self.mechanic_id = self.combat_style["mechanic_id"]
+        self.scheduler = build_enemy_scheduler(enemy_type)
+        self.telegraph_angle = self.dir_angle
+        self.telegraph_target = None
+        self.last_damage_dealt = 0.0
+        self._dash_vx = 0.0
+        self._dash_vy = 0.0
 
-    def take_damage(self, dmg, kx=0.0, ky=0.0):
+    def is_vulnerable(self):
+        return bool(self.alive and self.scheduler.is_vulnerable())
+
+    def take_damage(self, dmg, kx=0.0, ky=0.0, armor_pierce=0.0):
         actual = float(dmg)
+        ap = clamp(float(armor_pierce), 0.0, 1.0)
         if self.enemy_type == "maggot" and (kx != 0.0 or ky != 0.0):
             fx = math.cos(self.dir_angle)
             fy = math.sin(self.dir_angle)
             kd = math.hypot(kx, ky) or 1.0
             if (kx / kd) * fx + (ky / kd) * fy > 0.35:
-                actual = max(0.5, actual * 0.55)
+                mit = 0.45 * (1.0 - ap)
+                actual = max(0.5, actual * (1.0 - mit))
+        if self.shield_linked_timer > 0.0:
+            shield_mit = 0.42 * (1.0 - ap)
+            actual = max(0.5, actual * (1.0 - shield_mit))
+        if self.is_vulnerable():
+            actual *= self.scheduler.counter_mult
         self.hp -= actual
+        self.last_damage_dealt = actual
         self.hit_flash = 6.0
         self.scale_vel += 0.16
         if self.disguised:
@@ -198,6 +225,7 @@ class Enemy:
             self.death_timer = self.death_max
             if self.enemy_type == "cinder_bomber" and self.pending_explosion is None:
                 self.pending_explosion = (self.x, self.y, 76.0, 1)
+        return actual
 
     def get_split_children(self):
         if self.enemy_type == "clot" and self.split_tier == 0:
@@ -395,513 +423,592 @@ class Enemy:
 
         floor_lvl = int(getattr(room, "floor_level", 1) or 1) if room is not None else 1
         silent = bool(getattr(player, "preview_mode", False))
+        if self.shield_linked_timer > 0.0:
+            self.shield_linked_timer = max(0.0, self.shield_linked_timer - dt)
         if self.buff_timer > 0.0:
             self.buff_timer = max(0.0, self.buff_timer - dt)
             dt_move = dt * 1.26
+            speed_mult = 1.22
         else:
             dt_move = dt
+            speed_mult = 1.0
+
+        # Mimic ambush reveal check
+        if self.enemy_type == "mimic_double" and self.disguised:
+            if not is_cloaked and dist < 165.0:
+                self.disguised = False
+                self.scale_vel = 0.25
+                if not silent:
+                    play_sound("enemy_dash", min_interval=0.15)
+            else:
+                return
+
+        # Keep cinder_bomber fuse synced nicely if player gets very close
+        if self.enemy_type == "cinder_bomber" and not is_cloaked and dist < 108.0 and not self.scheduler.is_busy():
+            self.scheduler.cooldowns["arm_fuse"] = 0.0
+            self.scheduler.gcd_timer = min(self.scheduler.gcd_timer, 4.0)
+
+        # Build preferred skills (e.g. avoid spamming extra totems if cap already active)
+        preferred = None
+        if self.enemy_type == "obsidian_automaton":
+            has_shield_totem = room is not None and any(
+                getattr(t, "alive", True) and getattr(t, "kind", "") == "shield_link"
+                for t in getattr(room, "combat_totems", ())
+            )
+            preferred = ["pulse_barrage"] if has_shield_totem else ["deploy_shield_totem", "pulse_barrage"]
+        elif self.enemy_type == "pulse_sentinel":
+            has_haste_totem = room is not None and any(
+                getattr(t, "alive", True) and getattr(t, "kind", "") == "haste_beacon"
+                for t in getattr(room, "combat_totems", ())
+            )
+            preferred = ["shock_nova"] if has_haste_totem else ["deploy_haste_totem", "shock_nova"]
+
+        can_act = (not is_cloaked) and (not (self.enemy_type == "fly" and skatole_active))
+        events = self.scheduler.update(
+            dt=dt_move,
+            combat_phase=1,
+            can_act=can_act,
+            speed_mult=speed_mult,
+            preferred_skills=preferred,
+        )
+
+        # Handle phase transition events (telegraph setup & strike execution across all 23 unique styles)
+        for ev_name, sid in events:
+            if ev_name == "telegraph_start":
+                self._on_telegraph_start(sid, player, dx, dy, dist, floor_lvl)
+            elif ev_name == "strike_start":
+                self._on_strike_start(sid, player, room, enemy_projectiles, dx, dy, ux, uy, dist, floor_lvl, silent)
+            elif ev_name == "recovery_start":
+                self.telegraph_target = None
+                if self.enemy_type in ("hopper", "abyss_leaper") and self.air_z > 0.0:
+                    self._finish_leap(room, enemy_projectiles, is_cloaked, floor_lvl, silent)
+
+        # Continuous per-frame movement & active phase kinematics
+        self._step_movement_and_active_phase(
+            player, room, enemy_projectiles, dt, dt_move, dx, dy, ux, uy, dist, is_cloaked, skatole_active, floor_lvl, silent
+        )
+
+    def _on_telegraph_start(self, sid, player, dx, dy, dist, floor_lvl):
+        base_a = math.atan2(dy, dx)
+        if sid == "ricochet_bone":
+            lead_t = (dist / 6.0) * (0.48 if floor_lvl >= 2 else 0.20)
+            tx = player.x + getattr(player, "vx", 0.0) * lead_t
+            ty = player.y + getattr(player, "vy", 0.0) * lead_t
+            self.telegraph_angle = math.atan2(ty - self.y, tx - self.x)
+        elif sid == "cardinal_ram":
+            if abs(dx) > abs(dy):
+                self.telegraph_angle = 0.0 if dx >= 0.0 else math.pi
+            else:
+                self.telegraph_angle = (math.pi * 0.5) if dy >= 0.0 else (-math.pi * 0.5)
+        else:
+            self.telegraph_angle = base_a
+
+        if sid in ("leap_slam", "vortex_leap"):
+            tx = clamp(player.x + random.uniform(-20.0, 20.0), PLAYABLE_LEFT + 28.0, PLAYABLE_RIGHT - 28.0)
+            ty = clamp(player.y + random.uniform(-20.0, 20.0), PLAYABLE_TOP + 28.0, PLAYABLE_BOTTOM - 28.0)
+            self.telegraph_target = (tx, ty)
+        elif sid in ("acid_lob", "siege_salvo"):
+            tx = clamp(player.x + random.uniform(-24.0, 24.0), PLAYABLE_LEFT + 28.0, PLAYABLE_RIGHT - 28.0)
+            ty = clamp(player.y + random.uniform(-24.0, 24.0), PLAYABLE_TOP + 28.0, PLAYABLE_BOTTOM - 28.0)
+            self.telegraph_target = (tx, ty)
+        elif sid in ("dark_blink", "phase_flank"):
+            ang = math.atan2(self.y - player.y, self.x - player.x) + (math.pi if sid == "phase_flank" else random.uniform(-1.4, 1.4))
+            rad = random.uniform(115.0, 200.0) if sid == "phase_flank" else random.uniform(140.0, 235.0)
+            tx = clamp(player.x + math.cos(ang) * rad, PLAYABLE_LEFT + self.radius + 18.0, PLAYABLE_RIGHT - self.radius - 18.0)
+            ty = clamp(player.y + math.sin(ang) * rad, PLAYABLE_TOP + self.radius + 18.0, PLAYABLE_BOTTOM - self.radius - 18.0)
+            self.telegraph_target = (tx, ty)
+        else:
+            self.telegraph_target = None
+
+    def _on_strike_start(self, sid, player, room, enemy_projectiles, dx, dy, ux, uy, dist, floor_lvl, silent):
+        ang = self.telegraph_angle
+        if sid in ("swarm_dive", "web_pounce", "frenzy_lunge", "cardinal_ram", "drain_dash", "hex_lunge", "ember_streak"):
+            spd_mult = 2.35 if sid in ("ember_streak", "drain_dash") else (2.05 if sid == "frenzy_lunge" else 1.85)
+            self._dash_vx = math.cos(ang) * self.speed * spd_mult
+            self._dash_vy = math.sin(ang) * self.speed * spd_mult
+            self.scale_x = 1.24
+            if sid == "web_pounce" and floor_lvl >= 3:
+                for off in (-0.20, 0.20):
+                    enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(ang + off) * 4.4, math.sin(ang + off) * 4.4, radius=5.0))
+            elif sid == "hex_lunge":
+                offs = (-0.28, 0.0, 0.28) if floor_lvl >= 3 else (-0.18, 0.18)
+                for off in offs:
+                    self._fire_rim(enemy_projectiles, ang + off, 4.9, radius=6.0)
+            elif sid == "ember_streak" and room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("ash_ember", self.x, self.y, radius=32.0, ttl=195.0, active_delay=8.0))
+            elif sid == "frenzy_lunge" and floor_lvl >= 3:
+                for k in range(4):
+                    self._fire_rim(enemy_projectiles, ang + k * (math.pi * 0.5), 3.8, radius=5.5)
+            elif sid == "swarm_dive" and floor_lvl >= 3:
+                for off in (-0.26, 0.26):
+                    self._fire_rim(enemy_projectiles, ang + off + math.pi, 3.6, radius=4.8)
+            if not silent:
+                play_sound("enemy_dash", min_interval=0.14)
+            return
+
+        if sid == "drop_web":
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("web_snare", self.x, self.y, radius=44.0, ttl=260.0, active_delay=8.0))
+            self.slam_ring = 14.0
+            return
+
+        if sid == "cone_spit":
+            offs = (-0.20, 0.0, 0.20) if floor_lvl >= 3 else (-0.14, 0.14)
+            for off in offs:
+                self._fire_rim(enemy_projectiles, ang + off, 4.6, radius=6.0)
+            self.knockback_x -= math.cos(ang) * 2.1
+            self.knockback_y -= math.sin(ang) * 2.1
+            self.scale_x = 0.80
+            if not silent:
+                play_sound("enemy_spit", min_interval=0.14)
+            return
+
+        if sid == "cross_volley":
+            phase_rot = (math.pi * 0.25) if (int(self.age) % 2 == 1) else 0.0
+            for k in range(4):
+                a = k * (math.pi * 0.5) + phase_rot
+                enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 4.0, math.sin(a) * 4.0, radius=5.5))
+            if floor_lvl >= 3:
+                enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(ang) * 3.6, math.sin(ang) * 3.6, radius=6.0, homing=True))
+            if not silent:
+                play_sound("enemy_spit", min_interval=0.14)
+            return
+
+        if sid in ("leap_slam", "vortex_leap"):
+            tx, ty = self.telegraph_target if self.telegraph_target is not None else (player.x, player.y)
+            dur = max(16.0, self.scheduler.phase_max)
+            self._dash_vx = (tx - self.x) / dur
+            self._dash_vy = (ty - self.y) / dur
+            self.jump_timer = dur
+            if not silent:
+                play_sound("enemy_jump", min_interval=0.16)
+            return
+
+        if sid == "snap_salvo":
+            offs = (-0.22, 0.0, 0.22) if floor_lvl >= 3 else (0.0,)
+            for off in offs:
+                self._fire_rim(enemy_projectiles, ang + off, 5.0, radius=6.4)
+            self.knockback_x -= math.cos(ang) * 2.4
+            self.knockback_y -= math.sin(ang) * 2.4
+            self.scale_x = 0.78
+            if not silent:
+                play_sound("enemy_spit", min_interval=0.14)
+            return
+
+        if sid == "ricochet_bone":
+            offs = (-0.14, 0.14) if floor_lvl >= 3 else (0.0,)
+            for off in offs:
+                self._fire_rim(enemy_projectiles, ang + off, 5.6, radius=6.5)
+            self.scale_x = 1.18
+            if not silent:
+                play_sound("enemy_bone", min_interval=0.14)
+            return
+
+        if sid == "rail_beam":
+            steps = 4 if floor_lvl >= 3 else 3
+            for step_i in range(steps):
+                self._fire_rim(enemy_projectiles, ang, 4.9 + step_i * 1.05, radius=6.8)
+            if floor_lvl >= 3:
+                for off in (-0.26, 0.26):
+                    self._fire_rim(enemy_projectiles, ang + off, 5.2, radius=5.8)
+            self.knockback_x -= math.cos(ang) * 2.8
+            self.knockback_y -= math.sin(ang) * 2.8
+            self.scale_x = 0.76
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.16)
+            return
+
+        if sid == "spore_ring":
+            self.slam_ring = 20.0
+            self.scale_x = 0.74
+            cnt = 8 if floor_lvl >= 3 else 6
+            for i in range(cnt):
+                a = i * (2.0 * math.pi / cnt) + self.age * 0.25
+                self._fire_rim(enemy_projectiles, a, 4.2 if (i % 2 == 0) else 3.6, radius=5.5)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("acid_pool", self.x, self.y, radius=46.0, ttl=240.0, active_delay=12.0))
+            if not silent:
+                play_sound("enemy_spit", min_interval=0.16)
+            return
+
+        if sid == "acid_lob":
+            tx, ty = self.telegraph_target if self.telegraph_target is not None else (player.x, player.y)
+            enemy_projectiles.append(
+                EnemyProjectile(
+                    self.x, self.y, 0.0, 0.0, radius=7.0, lobbed=True,
+                    target_x=tx, target_y=ty, blast_radius=46.0, total_frames=40.0,
+                )
+            )
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("acid_pool", tx, ty, radius=42.0, ttl=210.0, active_delay=40.0))
+            if not silent:
+                play_sound("enemy_spit", min_interval=0.16)
+            return
+
+        if sid == "shadow_fan":
+            spreads = (-0.32, -0.14, 0.0, 0.14, 0.32) if floor_lvl >= 4 else (-0.24, 0.0, 0.24)
+            for idx_s, spread in enumerate(spreads):
+                use_h = floor_lvl >= 3 and (idx_s == 0 or idx_s == len(spreads) - 1)
+                self._fire_rim(enemy_projectiles, ang + spread, 4.3, radius=6.0, homing=use_h)
+            if not silent:
+                play_sound("enemy_phantom", min_interval=0.14)
+            return
+
+        if sid == "dark_blink":
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("darkness_pool", self.x, self.y, radius=48.0, ttl=240.0, active_delay=10.0))
+            if self.telegraph_target is not None:
+                self.x, self.y = self.telegraph_target
+                self.trail = [(self.x, self.y) for _ in self.trail]
+            self.slam_ring = 18.0
+            if not silent:
+                play_sound("enemy_dash", min_interval=0.16)
+            return
+
+        if sid == "silence_bolt":
+            if floor_lvl >= 3:
+                for off in (-0.32, 0.32):
+                    self._fire_rim(enemy_projectiles, ang + off, 4.4, radius=6.4, homing=True)
+            else:
+                self._fire_rim(enemy_projectiles, ang, 4.6, radius=6.4, homing=True)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                sx = clamp(player.x + random.uniform(-16.0, 16.0), PLAYABLE_LEFT + 28.0, PLAYABLE_RIGHT - 28.0)
+                sy = clamp(player.y + random.uniform(-16.0, 16.0), PLAYABLE_TOP + 28.0, PLAYABLE_BOTTOM - 28.0)
+                room.add_floor_hazard(FloorHazard("seal_sigil", sx, sy, radius=34.0, ttl=140.0, active_delay=26.0))
+            if dist <= 115.0 and hasattr(player, "apply_combat_debuff"):
+                player.apply_combat_debuff("sealed", 85.0)
+            if not silent:
+                play_sound("enemy_phantom", min_interval=0.16)
+            return
+
+        if sid == "phase_flank":
+            if self.telegraph_target is not None:
+                self.x, self.y = self.telegraph_target
+                self.trail = [(self.x, self.y) for _ in self.trail]
+            self.slam_ring = 16.0
+            ba = math.atan2(player.y - self.y, player.x - self.x)
+            self._fire_rim(enemy_projectiles, ba, 4.5, radius=6.0, homing=True)
+            if not silent:
+                play_sound("enemy_phantom", min_interval=0.16)
+            return
+
+        if sid == "invert_pulse":
+            self.slam_ring = 24.0
+            if dist <= 135.0 and hasattr(player, "apply_combat_debuff"):
+                player.apply_combat_debuff("inverted", 110.0)
+            for k in range(6):
+                self._fire_rim(enemy_projectiles, k * (math.pi / 3.0), 3.9, radius=5.5)
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.18)
+            return
+
+        if sid == "spiral_stare":
+            arms = 8 if floor_lvl >= 3 else 6
+            for i in range(arms):
+                a = self.age * 0.6 + i * (2.0 * math.pi / arms)
+                spd = 4.5 if (floor_lvl >= 2 and i % 2 == 0) else 3.7
+                self._fire_rim(enemy_projectiles, a, spd, radius=6.0)
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.16)
+            return
+
+        if sid == "blind_flare":
+            self.slam_ring = 26.0
+            if dist <= 185.0 and hasattr(player, "apply_combat_debuff"):
+                player.apply_combat_debuff("blind", 125.0)
+            for i in range(8):
+                self._fire_rim(enemy_projectiles, i * (math.pi * 0.25), 3.8, radius=5.5)
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.16)
+            return
+
+        if sid == "deploy_shield_totem":
+            self.slam_ring = 22.0
+            if room is not None and hasattr(room, "add_combat_totem"):
+                tx = clamp(self.x + random.uniform(-44.0, 44.0), PLAYABLE_LEFT + 44.0, PLAYABLE_RIGHT - 44.0)
+                ty = clamp(self.y + random.uniform(-44.0, 44.0), PLAYABLE_TOP + 44.0, PLAYABLE_BOTTOM - 44.0)
+                room.add_combat_totem(CombatTotem("shield_link", tx, ty, hp=16.0 + floor_lvl * 3.0, link_radius=245.0))
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.18)
+            return
+
+        if sid == "pulse_barrage":
+            self.slam_ring = 24.0
+            self._pulse_ally_haste(room, radius=240.0, duration=120.0)
+            cnt = 12 if floor_lvl >= 3 else 10
+            for i in range(cnt):
+                a = i * (2.0 * math.pi / cnt) + self.age * 0.2
+                self._fire_rim(enemy_projectiles, a, 4.5 if (i % 2 == 0) else 3.7, radius=6.0)
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.18)
+            return
+
+        if sid == "silk_needles":
+            for side in (-1.0, 1.0):
+                pa = self.dir_angle + side * (math.pi * 0.5)
+                enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(pa) * 4.3, math.sin(pa) * 4.3, radius=5.5))
+            if not silent:
+                play_sound("enemy_split", min_interval=0.16)
+            return
+
+        if sid == "weave_snare":
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("spike_snare", self.x, self.y, radius=38.0, ttl=280.0, active_delay=20.0))
+            self.slam_ring = 16.0
+            return
+
+        if sid == "siege_salvo":
+            shells = 2 if floor_lvl >= 3 else 1
+            for sh_i in range(shells):
+                spread_r = 22.0 if sh_i == 0 else 56.0
+                if sh_i == 0 and self.telegraph_target is not None:
+                    tx, ty = self.telegraph_target
+                else:
+                    tx = clamp(player.x + random.uniform(-spread_r, spread_r), PLAYABLE_LEFT + 28.0, PLAYABLE_RIGHT - 28.0)
+                    ty = clamp(player.y + random.uniform(-spread_r, spread_r), PLAYABLE_TOP + 28.0, PLAYABLE_BOTTOM - 28.0)
+                t_frames = 44.0 + sh_i * 8.0
+                enemy_projectiles.append(
+                    EnemyProjectile(
+                        self.x, self.y, (tx - self.x) / t_frames, (ty - self.y) / t_frames,
+                        radius=7.5, lobbed=True, target_x=tx, target_y=ty, blast_radius=56.0, total_frames=t_frames,
+                    )
+                )
+                if room is not None and hasattr(room, "add_floor_hazard"):
+                    room.add_floor_hazard(FloorHazard("mortar_zone", tx, ty, radius=54.0, ttl=24.0, active_delay=t_frames))
+            if not silent:
+                play_sound("enemy_mortar", min_interval=0.18)
+            return
+
+        if sid == "arm_fuse":
+            self.slam_ring = 24.0
+            if dist <= 102.0:
+                self.alive = False
+                self.pending_explosion = (self.x, self.y, 84.0, 1)
+            else:
+                for k in range(6):
+                    a = k * (math.pi / 3.0)
+                    enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 4.0, math.sin(a) * 4.0, radius=5.5))
+                if room is not None and hasattr(room, "add_floor_hazard"):
+                    room.add_floor_hazard(FloorHazard("ash_ember", self.x, self.y, radius=40.0, ttl=190.0, active_delay=10.0))
+                if not silent:
+                    play_sound("enemy_fuse", min_interval=0.20)
+            return
+
+        if sid == "deploy_haste_totem":
+            self.slam_ring = 22.0
+            if room is not None and hasattr(room, "add_combat_totem"):
+                tx = clamp(self.x + random.uniform(-42.0, 42.0), PLAYABLE_LEFT + 44.0, PLAYABLE_RIGHT - 44.0)
+                ty = clamp(self.y + random.uniform(-42.0, 42.0), PLAYABLE_TOP + 44.0, PLAYABLE_BOTTOM - 44.0)
+                room.add_combat_totem(CombatTotem("haste_beacon", tx, ty, hp=14.0 + floor_lvl * 3.0, link_radius=235.0))
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.18)
+            return
+
+        if sid == "shock_nova":
+            self.slam_ring = 24.0
+            self.pending_shockwave = (self.x, self.y, 134.0)
+            self._pulse_ally_haste(room, radius=210.0, duration=115.0)
+            cnt = 8 if floor_lvl >= 3 else 6
+            for i in range(cnt):
+                a = i * (2.0 * math.pi / cnt) + self.age * 0.25
+                self._fire_rim(enemy_projectiles, a, 4.4 if (i % 2 == 0) else 3.6, radius=5.5)
+            if not silent:
+                play_sound("enemy_pulse", min_interval=0.18)
+            return
+
+    def _finish_leap(self, room, enemy_projectiles, is_cloaked, floor_lvl, silent):
+        self.air_z = 0.0
+        self.jump_timer = 0.0
+        if self.enemy_type == "abyss_leaper":
+            self.slam_ring = 24.0
+            self.pending_slam = (self.x, self.y, 82.0, 1)
+            if room is not None and hasattr(room, "add_floor_hazard"):
+                room.add_floor_hazard(FloorHazard("gravity_vortex", self.x, self.y, radius=88.0, ttl=165.0, active_delay=12.0, pull_force=1.45))
+            if floor_lvl >= 3 and not is_cloaked:
+                for i in range(6):
+                    a = i * (math.pi / 3.0) + self.age * 0.3
+                    enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 4.2, math.sin(a) * 4.2, radius=6.0))
+            if not silent:
+                play_sound("boss_slam", min_interval=0.22)
+        elif self.enemy_type == "hopper":
+            self.slam_ring = 16.0
+            if floor_lvl >= 3 and not is_cloaked:
+                for k in range(4):
+                    a = k * (math.pi * 0.5) + math.pi * 0.25
+                    enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 3.9, math.sin(a) * 3.9, radius=5.5))
+
+    def _step_movement_and_active_phase(
+        self, player, room, enemy_projectiles, dt, dt_move, dx, dy, ux, uy, dist, is_cloaked, skatole_active, floor_lvl, silent
+    ):
+        state = self.scheduler.phase_state
+        sid = self.scheduler.active_skill.skill_id if self.scheduler.active_skill is not None else ""
+
+        # Telegraph pause/stance & active strike kinematics
+        if state == "telegraph":
+            self.scale_x = 1.0 + 0.16 * self.scheduler.telegraph_progress()
+            if self.enemy_type in ("fly", "pooter", "whispering_phantom", "thread_serpent"):
+                self._move_with_room(room, ux * self.speed * 0.25 * dt_move, uy * self.speed * 0.25 * dt_move)
+            return
+
+        if state == "strike":
+            if sid in ("leap_slam", "vortex_leap"):
+                dur = max(16.0, self.scheduler.phase_max)
+                prog = clamp(self.scheduler.phase_elapsed / dur, 0.0, 1.0)
+                peak = 62.0 if self.enemy_type == "abyss_leaper" else 36.0
+                self.air_z = math.sin(prog * math.pi) * peak
+                self._move_with_room(room, self._dash_vx * dt, self._dash_vy * dt)
+                return
+            if sid in ("swarm_dive", "web_pounce", "frenzy_lunge", "cardinal_ram", "drain_dash", "hex_lunge", "ember_streak"):
+                self._move_with_room(room, self._dash_vx * dt_move, self._dash_vy * dt_move)
+                if sid == "ember_streak" and room is not None and hasattr(room, "add_floor_hazard") and int(self.scheduler.phase_elapsed) % 7 == 0:
+                    room.add_floor_hazard(FloorHazard("ash_ember", self.x, self.y, radius=28.0, ttl=170.0, active_delay=8.0))
+                if sid == "drain_dash" and not is_cloaked and dist <= self.radius + getattr(player, "radius", 14.0) + 6.0:
+                    self.hp = min(self.max_hp, self.hp + 1.5 * dt)
+                return
+
+        self.air_z = 0.0
+        move_scale = 0.45 if state == "recovery" else 1.0
 
         if self.enemy_type == "shadow_weaver":
             orbit_x = ux * self.speed * 0.65 - uy * 0.95 * math.sin(self.age * 0.4)
             orbit_y = uy * self.speed * 0.65 + ux * 0.95 * math.sin(self.age * 0.4)
-            self._move_with_room(room, orbit_x * dt_move, orbit_y * dt_move)
-            if not is_cloaked:
-                self._step_teleport(player, room, dt, silent, min_dist=145.0, max_dist=250.0)
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    base_a = math.atan2(dy, dx)
-                    spreads = (-0.32, -0.14, 0.0, 0.14, 0.32) if floor_lvl >= 4 else (-0.24, 0.0, 0.24)
-                    for idx_s, spread in enumerate(spreads):
-                        a = base_a + spread
-                        use_homing = floor_lvl >= 3 and (idx_s == 0 or idx_s == len(spreads) - 1)
-                        self._fire_rim(enemy_projectiles, a, 4.3, radius=6.0, homing=use_homing)
-                    if not silent:
-                        play_sound("enemy_phantom", min_interval=0.14)
-                    self.shoot_cd = random.uniform(66, 94)
-
+            self._move_with_room(room, orbit_x * move_scale * dt_move, orbit_y * move_scale * dt_move)
         elif self.enemy_type == "whispering_phantom":
             sway = math.sin(self.age * 1.1) * 1.35
-            self._move_with_room(room, (ux * self.speed - uy * sway) * dt_move, (uy * self.speed + ux * sway) * dt_move)
-            if not is_cloaked:
-                blinked = self._step_teleport(player, room, dt, silent, min_dist=115.0, max_dist=215.0)
-                if blinked:
-                    base_a = math.atan2(player.y - self.y, player.x - self.x)
-                    self._fire_rim(enemy_projectiles, base_a, 4.4, radius=6.0, homing=True)
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    base_a = math.atan2(dy, dx)
-                    if floor_lvl >= 3:
-                        for off in (-0.36, 0.36):
-                            self._fire_rim(enemy_projectiles, base_a + off, 4.4, radius=6.5, homing=True)
-                        self.slam_ring = 16.0
-                    else:
-                        self._fire_rim(enemy_projectiles, base_a, 4.6, radius=6.5, homing=True)
-                    if not silent:
-                        play_sound("enemy_phantom", min_interval=0.16)
-                    self.shoot_cd = random.uniform(78, 108)
-
+            self._move_with_room(room, (ux * self.speed - uy * sway) * move_scale * dt_move, (uy * self.speed + ux * sway) * move_scale * dt_move)
         elif self.enemy_type == "mimic_double":
-            if self.disguised:
-                if not is_cloaked and dist < 155.0:
-                    self.disguised = False
-                    self.scale_vel = 0.25
-                    if not silent:
-                        play_sound("enemy_dash", min_interval=0.15)
-            else:
-                self.ai_timer -= dt_move
-                if self.ai_timer <= 0:
-                    self.vx = ux * self.speed * 1.65
-                    self.vy = uy * self.speed * 1.65
-                    self.ai_timer = 30 if floor_lvl >= 3 else 34
-                    if not is_cloaked:
-                        offs = (-0.28, 0.0, 0.28) if floor_lvl >= 3 else (-0.2, 0.2)
-                        for a_off in offs:
-                            self._fire_rim(enemy_projectiles, math.atan2(dy, dx) + a_off, 5.0, radius=6.0)
-                        if not silent:
-                            play_sound("enemy_split", min_interval=0.14)
-                self._move_with_room(room, self.vx * dt_move, self.vy * dt_move)
-                self.vx *= 0.93 ** dt
-                self.vy *= 0.93 ** dt
-
+            self._move_with_room(room, ux * self.speed * 0.95 * move_scale * dt_move, uy * self.speed * 0.95 * move_scale * dt_move)
         elif self.enemy_type == "many_eyed_watcher":
             drift_x = math.cos(self.age * 0.28) * self.speed * 0.75 + ux * 0.45
             drift_y = math.sin(self.age * 0.34) * self.speed * 0.75 + uy * 0.45
-            self._move_with_room(room, drift_x * dt_move, drift_y * dt_move)
-            if not is_cloaked:
-                self._step_teleport(player, room, dt * 0.72, silent, min_dist=165.0, max_dist=280.0)
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    arms = 8 if floor_lvl >= 3 else 6
-                    for i in range(arms):
-                        a = self.age * 0.6 + i * (2.0 * math.pi / arms)
-                        spd = 4.5 if (floor_lvl >= 2 and i % 2 == 0) else 3.7
-                        self._fire_rim(enemy_projectiles, a, spd, radius=6.0)
-                    if not silent:
-                        play_sound("enemy_pulse", min_interval=0.16)
-                    self.shoot_cd = random.uniform(58, 84)
-
+            self._move_with_room(room, drift_x * move_scale * dt_move, drift_y * move_scale * dt_move)
         elif self.enemy_type == "ash_stalker":
-            self.ai_timer -= dt_move
-            if self.ai_timer <= 0:
-                a = math.atan2(dy, dx) + random.uniform(-0.45, 0.45)
-                self.vx = math.cos(a) * self.speed * 2.15
-                self.vy = math.sin(a) * self.speed * 2.15
-                self.ai_timer = random.uniform(26, 44)
-                if not is_cloaked and floor_lvl >= 3:
-                    back_a = a + math.pi
-                    for off in (-0.35, 0.0, 0.35):
-                        self._fire_rim(enemy_projectiles, back_a + off, 3.8, radius=5.5)
-                if not silent:
-                    play_sound("enemy_dash", min_interval=0.15)
-            self._move_with_room(room, self.vx * dt_move, self.vy * dt_move)
-            self.vx *= 0.91 ** dt
-            self.vy *= 0.91 ** dt
-
+            self._move_with_room(room, ux * self.speed * 0.85 * move_scale * dt_move, uy * self.speed * 0.85 * move_scale * dt_move)
         elif self.enemy_type == "obsidian_automaton":
-            self._move_with_room(room, math.cos(self.age * 0.2) * 0.6 * dt_move, math.sin(self.age * 0.3) * 0.6 * dt_move)
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    self.slam_ring = 24.0
-                    self._pulse_ally_haste(room, radius=240.0, duration=135.0)
-                    cnt = 12 if floor_lvl >= 3 else 10
-                    for i in range(cnt):
-                        a = i * (2.0 * math.pi / cnt) + (self.age * 0.2 if floor_lvl >= 2 else 0.0)
-                        spd = 4.6 if (floor_lvl >= 3 and i % 2 == 0) else 3.7
-                        self._fire_rim(enemy_projectiles, a, spd, radius=6.0)
-                    if not silent:
-                        play_sound("enemy_pulse", min_interval=0.18)
-                    self.shoot_cd = random.uniform(76, 104)
-
+            self._move_with_room(room, math.cos(self.age * 0.2) * 0.6 * move_scale * dt_move, math.sin(self.age * 0.3) * 0.6 * move_scale * dt_move)
         elif self.enemy_type == "thread_serpent":
             wave = math.sin(self.age * 1.7) * 1.15
             ang = self.dir_angle + wave * 0.55
-            self._move_with_room(room, math.cos(ang) * self.speed * dt, math.sin(ang) * self.speed * dt)
-            if not is_cloaked and floor_lvl >= 3:
-                self.shoot_cd -= dt
-                if self.shoot_cd <= 0:
-                    # Fire twin silk needles perpendicular to slither direction
-                    for side in (-1.0, 1.0):
-                        pa = ang + side * (math.pi * 0.5)
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(pa) * 4.2, math.sin(pa) * 4.2, radius=5.5))
-                    if not silent:
-                        play_sound("enemy_split", min_interval=0.16)
-                    self.shoot_cd = random.uniform(68, 96)
-
+            self._move_with_room(room, math.cos(ang) * self.speed * move_scale * dt_move, math.sin(ang) * self.speed * move_scale * dt_move)
         elif self.enemy_type == "fly":
-            if skatole_active:
-                ux, uy = -ux * 0.5, -uy * 0.5
+            fx, fy = (-ux * 0.5, -uy * 0.5) if skatole_active else (ux, uy)
             wobble = math.sin(self.age * 1.4) * 0.9
-            self.vx = (ux * self.speed + -uy * wobble) * dt
-            self.vy = (uy * self.speed + ux * wobble) * dt
+            self.vx = (fx * self.speed - fy * wobble) * move_scale * dt_move
+            self.vy = (fy * self.speed + fx * wobble) * move_scale * dt_move
             self._move_with_room(room, self.vx, self.vy)
-
         elif self.enemy_type == "spider":
-            self.ai_timer -= dt
-            if self.ai_timer <= 0:
-                if not is_cloaked and dist < 250 and random.random() < 0.72:
-                    ang = math.atan2(dy, dx) + random.uniform(-0.42, 0.42)
-                    self.vx = math.cos(ang) * self.speed * 1.55
-                    self.vy = math.sin(ang) * self.speed * 1.55
-                    self.ai_timer = random.uniform(18, 30)
-                    if floor_lvl >= 3 and dist < 210:
-                        for off in (-0.22, 0.22):
-                            enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(ang + off) * 4.4, math.sin(ang + off) * 4.4, radius=5.0))
-                        if not silent:
-                            play_sound("enemy_dash", min_interval=0.16)
-                else:
-                    ang = random.uniform(0.0, math.pi * 2.0)
-                    self.vx = math.cos(ang) * self.speed
-                    self.vy = math.sin(ang) * self.speed
-                    self.ai_timer = random.uniform(22, 42)
-            self._move_with_room(room, self.vx * dt, self.vy * dt)
-            self.vx *= 0.94 ** dt
-            self.vy *= 0.94 ** dt
-
+            jitter = math.sin(self.age * 2.1 + (id(self) % 5)) * 1.05
+            self._move_with_room(room, (ux * self.speed * 0.85 - uy * jitter) * move_scale * dt_move, (uy * self.speed * 0.85 + ux * jitter) * move_scale * dt_move)
         elif self.enemy_type == "pooter":
             target_d = 185.0
-            move = 1.0 if dist > target_d else (-0.85 if dist < 118 else 0.0)
+            mv = 1.0 if dist > target_d else (-0.85 if dist < 118 else 0.0)
             strafe = math.sin(self.age * 0.85 + (id(self) % 5)) * 0.82
-            self._move_with_room(
-                room,
-                (ux * self.speed * move - uy * self.speed * strafe) * dt_move,
-                (uy * self.speed * move + ux * self.speed * strafe) * dt_move,
-            )
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if 0 < self.shoot_cd < 16.0:
-                    self.scale_x = 1.0 + (16.0 - self.shoot_cd) * 0.014
-                if self.shoot_cd <= 0 and not skatole_active:
-                    base_a = math.atan2(dy, dx)
-                    if floor_lvl >= 3:
-                        for off in (-0.18, 0.18):
-                            self._fire_rim(enemy_projectiles, base_a + off, 4.6, radius=6.0)
-                    else:
-                        self._fire_rim(enemy_projectiles, base_a, 4.4, radius=6.0)
-                    self.knockback_x -= math.cos(base_a) * 2.1
-                    self.knockback_y -= math.sin(base_a) * 2.1
-                    self.scale_x = 0.80
-                    if not silent:
-                        play_sound("enemy_spit", min_interval=0.14)
-                    self.shoot_cd = random.uniform(68, 98)
-
+            self._move_with_room(room, (ux * self.speed * mv - uy * self.speed * strafe) * move_scale * dt_move, (uy * self.speed * mv + ux * self.speed * strafe) * move_scale * dt_move)
         elif self.enemy_type == "gaper":
-            rage = 1.42 if (not is_cloaked and self.hp < self.max_hp * 0.65) else 1.0
-            self.ai_timer -= dt_move
-            surge = 1.0
-            if not is_cloaked and dist < 245.0:
-                if self.ai_timer <= 0:
-                    self.ai_timer = random.uniform(54, 82)
-                    self.scale_x = 1.24
-                    if not silent:
-                        play_sound("enemy_dash", min_interval=0.22)
-                elif self.ai_timer > 42:
-                    surge = 1.65
+            rage = 1.38 if (not is_cloaked and self.hp < self.max_hp * 0.65) else 1.0
             flank = math.sin(self.age * 0.7 + (id(self) % 4)) * 0.32
-            self._move_with_room(
-                room,
-                (ux * self.speed * rage * surge - uy * self.speed * flank) * dt_move,
-                (uy * self.speed * rage * surge + ux * self.speed * flank) * dt_move,
-            )
-            if not is_cloaked and floor_lvl >= 3 and rage > 1.0 and dist < 175.0:
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    self.slam_ring = 14.0
-                    for i in range(4):
-                        a = math.atan2(dy, dx) + i * (math.pi * 0.5)
-                        self._fire_rim(enemy_projectiles, a, 3.8, radius=5.5)
-                    if not silent:
-                        play_sound("enemy_spit", min_interval=0.18)
-                    self.shoot_cd = random.uniform(76, 104)
-
+            self._move_with_room(room, (ux * self.speed * rage - uy * self.speed * flank) * move_scale * dt_move, (uy * self.speed * rage + ux * self.speed * flank) * move_scale * dt_move)
         elif self.enemy_type == "maggot":
-            self.ai_timer -= dt_move
-            aligned = (not is_cloaked) and (abs(dx) < 34.0 or abs(dy) < 34.0) and dist < 290.0
-            if self.ai_timer <= 0 or (aligned and self.ai_timer < 12.0):
-                boost = 1.75 if aligned else 1.0
-                if abs(dx) > abs(dy):
-                    self.vx = (1 if dx > 0 else -1) * self.speed * boost
-                    self.vy = 0.0
-                else:
-                    self.vx = 0.0
-                    self.vy = (1 if dy > 0 else -1) * self.speed * boost
-                if aligned:
-                    self.scale_x = 1.22
-                self.ai_timer = random.uniform(18, 34)
-            self._move_with_room(room, self.vx * dt_move, self.vy * dt_move)
-
-        elif self.enemy_type == "clot":
-            self.ai_timer -= dt
-            if self.ai_timer <= 0:
-                ang = math.atan2(dy, dx) + random.uniform(-0.8, 0.8)
-                self.vx = math.cos(ang) * self.speed
-                self.vy = math.sin(ang) * self.speed
-                self.ai_timer = 42 if floor_lvl >= 3 else 46
-                if not is_cloaked:
-                    # Alternate + and X cross waves on floor 2+
-                    phase_rot = (math.pi * 0.25) if (floor_lvl >= 2 and (int(self.age) % 2 == 1)) else 0.0
-                    for k in range(4):
-                        a = k * (math.pi / 2.0) + phase_rot
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 4.0, math.sin(a) * 4.0, radius=5.5))
-                    if floor_lvl >= 3:
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, ux * 3.6, uy * 3.6, radius=6.0, homing=True))
-                    if not silent:
-                        play_sound("enemy_spit", min_interval=0.14)
-            self._move_with_room(room, self.vx * dt, self.vy * dt)
-
-        elif self.enemy_type == "hopper":
-            if self.jump_timer > 0:
-                self.jump_timer = max(0.0, self.jump_timer - dt)
-                self.air_z = math.sin((self.jump_timer / 24.0) * math.pi) * 34.0
-                self._move_with_room(room, self.vx * dt, self.vy * dt)
-                self.vx *= 0.96 ** dt
-                self.vy *= 0.96 ** dt
-                if self.jump_timer <= 0.0 and floor_lvl >= 3 and not is_cloaked:
-                    self.slam_ring = 16.0
-                    for k in range(4):
-                        a = k * (math.pi * 0.5) + math.pi * 0.25
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 3.9, math.sin(a) * 3.9, radius=5.5))
+            if abs(dx) > abs(dy):
+                self._move_with_room(room, (1.0 if dx > 0 else -1.0) * self.speed * 0.85 * move_scale * dt_move, 0.0)
             else:
-                self.air_z = 0.0
-                self.ai_timer -= dt
-                if self.ai_timer <= 0:
-                    ang = math.atan2(dy, dx) + random.uniform(-0.35, 0.35)
-                    self.vx = math.cos(ang) * self.speed * 1.95
-                    self.vy = math.sin(ang) * self.speed * 1.95
-                    self.jump_timer = 24.0
-                    self.ai_timer = random.uniform(24, 42)
-                    if not silent:
-                        play_sound("enemy_jump", min_interval=0.16)
-
+                self._move_with_room(room, 0.0, (1.0 if dy > 0 else -1.0) * self.speed * 0.85 * move_scale * dt_move)
+        elif self.enemy_type == "clot":
+            self._move_with_room(room, ux * self.speed * 0.72 * move_scale * dt_move, uy * self.speed * 0.72 * move_scale * dt_move)
+        elif self.enemy_type == "hopper":
+            self._move_with_room(room, ux * self.speed * 0.35 * move_scale * dt_move, uy * self.speed * 0.35 * move_scale * dt_move)
         elif self.enemy_type == "horf":
             hop_lat = math.sin(self.age * 1.3 + (id(self) % 6)) * 0.55
-            self._move_with_room(room, -uy * hop_lat * dt_move, ux * hop_lat * dt_move)
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if 0 < self.shoot_cd < 14.0:
-                    self.scale_x = 1.0 + (14.0 - self.shoot_cd) * 0.018
-                if self.shoot_cd <= 0:
-                    base_a = math.atan2(dy, dx)
-                    if floor_lvl >= 3:
-                        for off in (-0.22, 0.0, 0.22):
-                            self._fire_rim(enemy_projectiles, base_a + off, 5.0, radius=6.2)
-                    else:
-                        self._fire_rim(enemy_projectiles, base_a, 5.0, radius=6.5)
-                    self.knockback_x -= math.cos(base_a) * 2.4
-                    self.knockback_y -= math.sin(base_a) * 2.4
-                    self.scale_x = 0.78
-                    if not silent:
-                        play_sound("enemy_spit", min_interval=0.14)
-                    self.shoot_cd = random.uniform(52, 78)
-
+            self._move_with_room(room, -uy * hop_lat * move_scale * dt_move, ux * hop_lat * move_scale * dt_move)
         elif self.enemy_type == "bony":
             move_mul = -0.90 if (not is_cloaked and dist < 135.0) else (0.78 if dist > 235.0 else 0.12)
             orbit_dir = 1.0 if (id(self) % 2 == 0) else -1.0
             orbit = orbit_dir * 0.68 * math.cos(self.age * 0.42)
-            self._move_with_room(
-                room,
-                (ux * self.speed * move_mul - uy * self.speed * orbit) * dt_move,
-                (uy * self.speed * move_mul + ux * self.speed * orbit) * dt_move,
-            )
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0 and dist < 440:
-                    lead_t = (dist / 6.0) * (0.48 if floor_lvl >= 2 else 0.18)
-                    tx = player.x + getattr(player, "vx", 0.0) * lead_t
-                    ty = player.y + getattr(player, "vy", 0.0) * lead_t
-                    ba = math.atan2(ty - self.y, tx - self.x)
-                    if floor_lvl >= 3:
-                        for off in (-0.14, 0.14):
-                            self._fire_rim(enemy_projectiles, ba + off, 5.6, radius=6.5)
-                    else:
-                        self._fire_rim(enemy_projectiles, ba, 5.4, radius=6.5)
-                    self.scale_x = 1.18
-                    if not silent:
-                        play_sound("enemy_bone", min_interval=0.14)
-                    self.shoot_cd = random.uniform(46, 74)
-
+            self._move_with_room(room, (ux * self.speed * move_mul - uy * self.speed * orbit) * move_scale * dt_move, (uy * self.speed * move_mul + ux * self.speed * orbit) * move_scale * dt_move)
         elif self.enemy_type == "vis":
             flank_v = math.sin(self.age * 0.65) * 0.45
-            self._move_with_room(
-                room,
-                (ux * self.speed * 0.64 - uy * self.speed * flank_v) * dt_move,
-                (uy * self.speed * 0.64 + ux * self.speed * flank_v) * dt_move,
-            )
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if 0 < self.shoot_cd < 18.0:
-                    self.scale_x = 1.0 + (18.0 - self.shoot_cd) * 0.015
-                if self.shoot_cd <= 0:
-                    base_a = math.atan2(dy, dx)
-                    steps = 4 if floor_lvl >= 3 else 3
-                    for step_i in range(steps):
-                        spd = 4.6 + step_i * 0.95
-                        self._fire_rim(enemy_projectiles, base_a, spd, radius=7.0)
-                    if floor_lvl >= 3:
-                        for off in (-0.28, 0.28):
-                            self._fire_rim(enemy_projectiles, base_a + off, 5.2, radius=6.0)
-                    self.knockback_x -= math.cos(base_a) * 2.8
-                    self.knockback_y -= math.sin(base_a) * 2.8
-                    self.scale_x = 0.76
-                    if not silent:
-                        play_sound("enemy_pulse", min_interval=0.16)
-                    self.shoot_cd = random.uniform(68, 94)
-
+            self._move_with_room(room, (ux * self.speed * 0.64 - uy * self.speed * flank_v) * move_scale * dt_move, (uy * self.speed * 0.64 + ux * self.speed * flank_v) * move_scale * dt_move)
         elif self.enemy_type == "boil":
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if 0 < self.shoot_cd < 20.0:
-                    self.scale_x = 1.0 + (20.0 - self.shoot_cd) * 0.016
-                if self.shoot_cd <= 0:
-                    self.slam_ring = 20.0
-                    self.scale_x = 0.74
-                    cnt = 8 if floor_lvl >= 3 else 6
-                    for i in range(cnt):
-                        a = i * (2.0 * math.pi / cnt) + self.age * 0.25
-                        spd = 4.3 if (floor_lvl >= 3 and i % 2 == 0) else 3.6
-                        self._fire_rim(enemy_projectiles, a, spd, radius=5.5)
-                    if floor_lvl >= 2 and dist < 340.0:
-                        enemy_projectiles.append(
-                            EnemyProjectile(
-                                self.x,
-                                self.y,
-                                0.0,
-                                0.0,
-                                radius=7.0,
-                                lobbed=True,
-                                target_x=player.x + random.uniform(-24.0, 24.0),
-                                target_y=player.y + random.uniform(-24.0, 24.0),
-                                blast_radius=46.0,
-                                total_frames=44.0,
-                            )
-                        )
-                    if not silent:
-                        play_sound("enemy_spit", min_interval=0.16)
-                    self.shoot_cd = random.uniform(76, 104)
-
+            pass
+        elif self.enemy_type == "leech":
+            mag = 1.18 if dist < 210.0 else 0.92
+            sway = math.sin(self.age * 1.5) * 0.45
+            self._move_with_room(room, (ux * self.speed * mag - uy * sway) * move_scale * dt_move, (uy * self.speed * mag + ux * sway) * move_scale * dt_move)
         elif self.enemy_type == "abyss_leaper":
-            if self.jump_timer > 0:
-                self.jump_timer = max(0.0, self.jump_timer - dt)
-                self.air_z = math.sin((self.jump_timer / 30.0) * math.pi) * 62.0
-                self._move_with_room(room, self.vx * dt, self.vy * dt)
-                self.vx *= 0.97 ** dt
-                self.vy *= 0.97 ** dt
-                if self.jump_timer <= 0.0:
-                    self.air_z = 0.0
-                    self.slam_ring = 24.0
-                    self.pending_slam = (self.x, self.y, 82.0, 1)
-                    if floor_lvl >= 3 and not is_cloaked:
-                        for i in range(6):
-                            a = i * (math.pi / 3.0) + self.age * 0.3
-                            enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 4.2, math.sin(a) * 4.2, radius=6.0))
-                    if not silent:
-                        play_sound("boss_slam", min_interval=0.22)
-            else:
-                self.air_z = 0.0
-                if not is_cloaked:
-                    self.ai_timer -= dt
-                    if self.ai_timer <= 0:
-                        ang = math.atan2(dy, dx) + random.uniform(-0.18, 0.18)
-                        spd = min(8.2, max(3.6, dist / 28.0))
-                        self.vx = math.cos(ang) * spd
-                        self.vy = math.sin(ang) * spd
-                        self.jump_timer = 30.0
-                        self.ai_timer = random.uniform(40, 64)
-                        if not silent:
-                            play_sound("enemy_jump", min_interval=0.18)
-                else:
-                    self._move_with_room(room, ux * self.speed * dt, uy * self.speed * dt)
-
+            self._move_with_room(room, ux * self.speed * 0.45 * move_scale * dt_move, uy * self.speed * 0.45 * move_scale * dt_move)
         elif self.enemy_type == "mortar_cultist":
             move_mul = -0.65 if (not is_cloaked and dist < 170.0) else (0.55 if dist > 300.0 else 0.0)
-            self._move_with_room(room, ux * self.speed * move_mul * dt, uy * self.speed * move_mul * dt)
-            if not is_cloaked:
-                self.shoot_cd -= dt
-                if self.shoot_cd <= 0:
-                    shells = 2 if floor_lvl >= 3 else 1
-                    for sh_i in range(shells):
-                        spread_r = 24.0 if sh_i == 0 else 58.0
-                        tx = clamp(player.x + random.uniform(-spread_r, spread_r), PLAYABLE_LEFT + 28, PLAYABLE_RIGHT - 28)
-                        ty = clamp(player.y + random.uniform(-spread_r, spread_r), PLAYABLE_TOP + 28, PLAYABLE_BOTTOM - 28)
-                        t_frames = 46.0 + sh_i * 8.0
-                        pvx = (tx - self.x) / t_frames
-                        pvy = (ty - self.y) / t_frames
-                        enemy_projectiles.append(
-                            EnemyProjectile(
-                                self.x,
-                                self.y,
-                                pvx,
-                                pvy,
-                                radius=7.5,
-                                lobbed=True,
-                                target_x=tx,
-                                target_y=ty,
-                                blast_radius=56.0,
-                                total_frames=t_frames,
-                            )
-                        )
-                    if not silent:
-                        play_sound("enemy_mortar", min_interval=0.18)
-                    self.shoot_cd = random.uniform(74, 104)
-
+            self._move_with_room(room, ux * self.speed * move_mul * move_scale * dt_move, uy * self.speed * move_mul * move_scale * dt_move)
         elif self.enemy_type == "cinder_bomber":
-            spd_mul = (1.62 if floor_lvl >= 3 else 1.45) if self.fuse_timer > 0 else 1.0
-            self._move_with_room(room, ux * self.speed * spd_mul * dt, uy * self.speed * spd_mul * dt)
-            if not is_cloaked and self.fuse_timer <= 0.0 and dist < 102.0:
-                self.fuse_timer = 42.0 if floor_lvl >= 3 else 45.0
-                self.slam_ring = 22.0
-                if not silent:
-                    play_sound("enemy_fuse", min_interval=0.20)
-                if floor_lvl >= 3:
-                    for i in range(4):
-                        a = i * (math.pi * 0.5)
-                        enemy_projectiles.append(EnemyProjectile(self.x, self.y, math.cos(a) * 3.8, math.sin(a) * 3.8, radius=5.0))
-            elif self.fuse_timer > 0.0:
-                self.fuse_timer -= dt
-                if self.fuse_timer <= 0.0:
-                    self.alive = False
-                    self.pending_explosion = (self.x, self.y, 84.0, 1)
-
+            spd_mul = 1.25 if dist < 170.0 else 1.0
+            self._move_with_room(room, ux * self.speed * spd_mul * move_scale * dt_move, uy * self.speed * spd_mul * move_scale * dt_move)
         elif self.enemy_type == "pulse_sentinel":
             orb_x = ux * self.speed * 0.45 - uy * self.speed * 0.75 * math.sin(self.age * 0.35)
             orb_y = uy * self.speed * 0.45 + ux * self.speed * 0.75 * math.sin(self.age * 0.35)
-            self._move_with_room(room, orb_x * dt, orb_y * dt)
-            if not is_cloaked:
-                self.shoot_cd -= dt_move
-                if self.shoot_cd <= 0:
-                    self.slam_ring = 24.0
-                    self.pending_shockwave = (self.x, self.y, 134.0)
-                    self._pulse_ally_haste(room, radius=210.0, duration=115.0)
-                    cnt = 8 if floor_lvl >= 3 else 6
-                    for i in range(cnt):
-                        a = i * (2.0 * math.pi / cnt) + self.age * 0.25
-                        spd = 4.4 if (floor_lvl >= 3 and i % 2 == 0) else 3.6
-                        self._fire_rim(enemy_projectiles, a, spd, radius=5.5)
-                    if not silent:
-                        play_sound("enemy_pulse", min_interval=0.18)
-                    self.shoot_cd = random.uniform(74, 100)
-
+            self._move_with_room(room, orb_x * move_scale * dt_move, orb_y * move_scale * dt_move)
         else:
-            self._move_with_room(room, ux * self.speed * dt, uy * self.speed * dt)
+            self._move_with_room(room, ux * self.speed * move_scale * dt_move, uy * self.speed * move_scale * dt_move)
 
     def _compute_telegraph(self):
         if self.disguised:
             return 0.0
-        t = 0.0
-        if self.enemy_type == "cinder_bomber" and self.fuse_timer > 0.0:
-            t = max(t, clamp(self.fuse_timer / 48.0, 0.0, 1.0))
-        if self.enemy_type in (
-            "pooter", "clot", "horf", "bony", "vis", "boil",
-            "shadow_weaver", "many_eyed_watcher", "mortar_cultist", "pulse_sentinel",
-        ):
-            if 0.0 < self.shoot_cd <= 28.0:
-                t = max(t, 1.0 - self.shoot_cd / 28.0)
-        if self.enemy_type in ("hopper", "abyss_leaper", "obsidian_automaton", "ash_stalker", "leech", "spider"):
-            if 0.0 < self.ai_timer <= 22.0 and self.air_z <= 1.0:
-                t = max(t, 1.0 - self.ai_timer / 22.0)
-        if self.tp_timer > 0.0:
-            t = max(t, clamp(1.0 - self.tp_timer / 28.0, 0.0, 1.0))
-        return clamp(t, 0.0, 1.0)
+        if self.scheduler.is_telegraphing():
+            return self.scheduler.telegraph_progress()
+        return 0.0
+
+    def draw_floor_telegraph(self, screen):
+        if not self.alive or self.disguised:
+            return
+        if self.scheduler.is_telegraphing():
+            prog = self.scheduler.telegraph_progress()
+            shape = self.scheduler.telegraph_shape()
+            lum = int(152 + 100 * prog)
+            col = (lum, lum, lum)
+            ang = self.telegraph_angle
+            ux, uy = math.cos(ang), math.sin(ang)
+            px, py = -uy, ux
+
+            if shape in ("dash", "line", "beam"):
+                length = 330.0 if shape == "beam" else (145.0 if shape == "dash" else 220.0)
+                w = 11.0 if shape == "beam" else (9.0 if shape == "dash" else 4.0)
+                if shape in ("dash", "beam"):
+                    p1 = (self.x + px * w, self.y + py * w)
+                    p2 = (self.x - px * w, self.y - py * w)
+                    p3 = (self.x + ux * length - px * w, self.y + uy * length - py * w)
+                    p4 = (self.x + ux * length + px * w, self.y + uy * length + py * w)
+                    pygame.draw.aalines(screen, col, True, [p1, p2, p3, p4])
+                    # Advancing charge bar inside warning lane
+                    fill_len = length * prog
+                    pygame.draw.line(screen, (246, 246, 246), (int(self.x), int(self.y)), (int(self.x + ux * fill_len), int(self.y + uy * fill_len)), 2)
+                else:
+                    pygame.draw.aaline(screen, col, (self.x, self.y), (self.x + ux * length, self.y + uy * length))
+            elif shape == "circle":
+                tx, ty = self.telegraph_target if self.telegraph_target is not None else (self.x, self.y)
+                rad = 56 if self.enemy_type == "mortar_cultist" else 48
+                draw_aa_ring(screen, col, int(tx), int(ty), rad, 2)
+                inner_r = max(6, int(rad * (1.0 - 0.72 * prog)))
+                draw_aa_ring(screen, (244, 244, 244), int(tx), int(ty), inner_r, 1)
+                if math.hypot(tx - self.x, ty - self.y) > 12.0:
+                    pygame.draw.aaline(screen, (145, 145, 145), (self.x, self.y), (tx, ty))
+            elif shape == "cross":
+                rot = (math.pi * 0.25) if (int(self.age) % 2 == 1 and self.enemy_type == "clot") else 0.0
+                for k in range(4):
+                    a = rot + k * (math.pi * 0.5)
+                    pygame.draw.aaline(screen, col, (self.x, self.y), (self.x + math.cos(a) * 90.0, self.y + math.sin(a) * 90.0))
+            else:
+                rad = int(self.radius + 16 + 26 * prog)
+                draw_aa_ring(screen, col, int(self.x), int(self.y), rad, 2)
+        elif self.scheduler.is_vulnerable():
+            # Crisp recovery / counter-attack indicator beneath vulnerable enemy
+            r_v = int(self.radius + 9)
+            draw_aa_ring(screen, (238, 238, 238), int(self.x), int(self.y + 4), r_v, 1)
+            pts = [
+                (self.x, self.y + 4 - r_v - 3),
+                (self.x + r_v + 3, self.y + 4),
+                (self.x, self.y + 4 + r_v + 3),
+                (self.x - r_v - 3, self.y + 4),
+            ]
+            pygame.draw.aalines(screen, (168, 168, 168), True, pts)
 
     def draw(self, screen, light_sources=None):
         if not self.alive:
@@ -935,6 +1042,9 @@ class Enemy:
             light_sources=light_sources,
             telegraph=self._compute_telegraph(),
         )
+
+        if self.shield_linked_timer > 0.0:
+            draw_aa_ring(screen, (242, 242, 242), int(self.x), int(self.y - self.air_z), r + 6, 2)
 
         if self.tp_timer > 0.0 and self.tp_target is not None:
             # Faceted diamond teleport destination beacon (zero circles)

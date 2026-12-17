@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import pygame
@@ -8,6 +9,7 @@ from settings import (
     PALETTE,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    _prune_cache,
     blit_text_fitted,
     clamp,
     draw_aa_circle,
@@ -22,18 +24,20 @@ from settings import (
     get_world_offset_x,
     is_phone_layout,
     make_opaque_surface,
+    register_render_cache,
     render_4x_smooth,
     render_text_cached,
 )
 
 
-_HEART_SPRITE_CACHE = {}
+_HEART_SPRITE_CACHE = register_render_cache({})
 
 
 def _get_heart_sprite(fill_type):
     spr = _HEART_SPRITE_CACHE.get(fill_type)
     if spr is not None:
         return spr
+    _prune_cache(_HEART_SPRITE_CACHE, 16)
     lum = 244 if fill_type == "red" else (196 if fill_type == "soul" else (48 if fill_type == "black" else 42))
     rim = 200 if fill_type == "black" else 16
 
@@ -345,6 +349,7 @@ class UI:
         coop_mode_label="CO-OP",
         computer_hint=None,
         resonance=0.0,
+        oath_manager=None,
     ):
         self._touch_active = bool(touch_active)
         phone = self._phone_mode(touch_active)
@@ -557,6 +562,115 @@ class UI:
                 pygame.draw.line(screen, (14, 14, 14), (tx, rb_y), (tx, rb_y + 5), 1)
             pygame.draw.rect(screen, (120, 120, 120) if res_ready else (68, 68, 68), (rb_x, rb_y, rb_w, 6), 1, border_radius=3)
 
+        combo_obj = getattr(player, "combo", None)
+        combo_y = p1_rc.bottom + (26 if res_val > 0.5 else 5)
+        if combo_obj is not None and (combo_obj.count > 0 or combo_obj.break_flash > 0.0):
+            ch = 34
+            cb = combo_obj.get_buffs()
+            tier = cb["tier"]
+            if combo_obj.count > 0:
+                b_lum = 248 if tier >= 3 else (210 if tier == 2 else (172 if tier == 1 else 112))
+                c_panel = get_panel_surf(tl_w, ch, fill_lum=12, fill_alpha=214, border_lum=b_lum, radius=7)
+                screen.blit(c_panel, (p1_rc.x, combo_y))
+                pulse_k = 1.0 + (0.08 * (combo_obj.pulse_anim / 12.0))
+                cnt_txt = f"COMBO x{combo_obj.count}"
+                mul_txt = f"DMG x{cb['damage_mult']:.2f}"
+                c_lbl = fit_text_surf(
+                    self.font_small,
+                    cnt_txt,
+                    (255, 255, 255) if tier >= 2 or combo_obj.pulse_anim > 0 else PALETTE["text_main"],
+                    118,
+                    max_h=16,
+                )
+                m_lbl = fit_text_surf(self.font_tiny, mul_txt, (214, 214, 214), 78, max_h=13)
+                lbl_y = combo_y + (3 if pulse_k <= 1.02 else 2)
+                screen.blit(c_lbl, (p1_rc.x + 10, lbl_y))
+                screen.blit(m_lbl, (p1_rc.x + 16 + c_lbl.get_width(), combo_y + 5))
+
+                # Compact threshold tier badges (x5 SPD, x10 CRIT+AP, x20 NOVA)
+                badges = [
+                    ("x5", cb["x5_active"]),
+                    ("x10", cb["x10_active"]),
+                    ("x20", cb["x20_active"]),
+                ]
+                bx_cur = p1_rc.right - 10
+                for b_txt, b_on in reversed(badges):
+                    bw_tag = 30 if len(b_txt) >= 3 else 24
+                    bx_cur -= bw_tag
+                    trc = pygame.Rect(bx_cur, combo_y + 4, bw_tag, 14)
+                    pygame.draw.rect(screen, (242, 242, 242) if b_on else (24, 24, 24), trc, border_radius=3)
+                    pygame.draw.rect(screen, (255, 255, 255) if b_on else (72, 72, 72), trc, 1, border_radius=3)
+                    bt_s = fit_text_surf(self.font_tiny, b_txt, (12, 12, 12) if b_on else (112, 112, 112), bw_tag - 4, max_h=12)
+                    screen.blit(bt_s, (trc.centerx - bt_s.get_width() // 2, trc.centery - bt_s.get_height() // 2))
+                    bx_cur -= 4
+
+                # Decay timer gauge
+                bar_x = p1_rc.x + 10
+                bar_w = tl_w - 20
+                bar_y = combo_y + 23
+                ratio = combo_obj.timer_ratio()
+                pygame.draw.rect(screen, (28, 28, 28), (bar_x, bar_y, bar_w, 5), border_radius=2)
+                fill_w = max(2, int(bar_w * ratio))
+                fill_l = 250 if tier >= 3 else (228 if tier >= 1 else 186)
+                pygame.draw.rect(screen, (fill_l, fill_l, fill_l), (bar_x, bar_y, fill_w, 5), border_radius=2)
+                pygame.draw.rect(screen, (78, 78, 78), (bar_x, bar_y, bar_w, 5), 1, border_radius=2)
+            else:
+                b_panel = get_panel_surf(tl_w, 22, fill_lum=14, fill_alpha=186, border_lum=96, radius=6)
+                screen.blit(b_panel, (p1_rc.x, combo_y))
+                brk_txt = "КОМБО СБРОШЕНО" if lang == "ru" else "COMBO BROKEN"
+                brk_s = fit_text_surf(self.font_tiny, brk_txt, (186, 186, 186), tl_w - 20, max_h=14)
+                screen.blit(brk_s, (p1_rc.x + 10, combo_y + 4))
+                ch = 22
+            combo_y += ch + 4
+
+        debuffs = []
+        if getattr(player, "sealed_timer", 0.0) > 0.0:
+            debuffs.append(f"{'ПЕЧАТЬ' if lang == 'ru' else 'SEAL'} {int(math.ceil(player.sealed_timer / 60.0))}s")
+        if getattr(player, "snared_timer", 0.0) > 0.0:
+            debuffs.append(f"{'КАПКАН' if lang == 'ru' else 'SNARE'} {int(math.ceil(player.snared_timer / 60.0))}s")
+        if getattr(player, "inverted_timer", 0.0) > 0.0:
+            debuffs.append(f"{'ИНВЕРСИЯ' if lang == 'ru' else 'INVERT'} {int(math.ceil(player.inverted_timer / 60.0))}s")
+        if getattr(player, "blind_timer", 0.0) > 0.0:
+            debuffs.append(f"{'МРАК' if lang == 'ru' else 'BLIND'} {int(math.ceil(player.blind_timer / 60.0))}s")
+        if debuffs:
+            dx_d = p1_rc.x
+            for d_txt in debuffs[:4]:
+                ds = fit_text_surf(self.font_tiny, d_txt, (246, 246, 246), 116, max_h=14)
+                dw = ds.get_width() + 12
+                pygame.draw.rect(screen, (18, 18, 18), (dx_d, combo_y, dw, 17), border_radius=4)
+                pygame.draw.rect(screen, (216, 216, 216), (dx_d, combo_y, dw, 17), 1, border_radius=4)
+                screen.blit(ds, (dx_d + 6, combo_y + (17 - ds.get_height()) // 2))
+                dx_d += dw + 5
+            combo_y += 21
+
+        comps = [c for c in getattr(player, "companions", ()) if getattr(c, "alive", False)]
+        if comps:
+            cmd_tag = {"follow": "F", "guard": "G", "hold": "H"}.get(comps[0].command, "F")
+            names_short = ", ".join(c.display_name(lang).split()[0] for c in comps[:2])
+            sq_txt = (
+                f"[Z] ОТРЯД {len(comps)} ({cmd_tag}): {names_short}"
+                if lang == "ru"
+                else f"[Z] SQUAD {len(comps)} ({cmd_tag}): {names_short}"
+            )
+            sq_panel = get_panel_surf(tl_w, 19, fill_lum=12, fill_alpha=202, border_lum=128, radius=5)
+            screen.blit(sq_panel, (p1_rc.x, combo_y))
+            sq_s = fit_text_surf(self.font_tiny, sq_txt, (238, 238, 238), tl_w - 16, max_h=13)
+            screen.blit(sq_s, (p1_rc.x + 8, combo_y + 3))
+            combo_y += 22
+
+        if oath_manager is not None:
+            o_lines = oath_manager.get_summary_lines(lang)
+            if o_lines:
+                first_kind, first_txt = o_lines[0]
+                is_c = first_kind == "curse"
+                tag_prefix = ("ПРОКЛЯТИЕ: " if lang == "ru" else "CURSED: ") if is_c else ("ПРИСЯГА: " if lang == "ru" else "OATH: ")
+                b_lum = 248 if is_c else 178
+                o_panel = get_panel_surf(tl_w, 19, fill_lum=14 if not is_c else 24, fill_alpha=204, border_lum=b_lum, radius=5)
+                screen.blit(o_panel, (p1_rc.x, combo_y))
+                os_lbl = fit_text_surf(self.font_tiny, f"{tag_prefix}{first_txt}", (248, 248, 248) if is_c else (222, 222, 222), tl_w - 16, max_h=13)
+                screen.blit(os_lbl, (p1_rc.x + 8, combo_y + 3))
+                combo_y += 22
+
         mm_rc = hud_layout["minimap"]
         mm_panel = get_panel_surf(mm_rc.w, mm_rc.h, fill_lum=12, fill_alpha=206, border_lum=90, radius=10)
         mm_x = mm_rc.x
@@ -669,6 +783,7 @@ class UI:
             mod_lbl = fit_text_surf(self.font_tiny, f"[{mod_name.upper()}]", (226, 226, 226), bl_w - 24, max_h=14)
             screen.blit(mod_lbl, (bl_x + 12, bl_y + 46))
             item_y = bl_y + 64
+        pygame.draw.line(screen, (52, 52, 52), (bl_x + 12, item_y - 4), (bl_x + bl_w - 12, item_y - 4), 1)
 
         if player.active_item is not None:
             self._last_active_relic_rect = pygame.Rect(bl_x + 8, item_y - 3, bl_w - 16, 38)
@@ -771,6 +886,7 @@ class UI:
         pygame.draw.rect(screen, (28, 28, 28), page_rect, border_radius=4)
         pygame.draw.rect(screen, (96, 96, 96), page_rect, 1, border_radius=4)
         blit_text_fitted(screen, page_rect, self.font_tiny, f"PG {player.inventory_page + 1}/{page_cnt} [0]", PALETTE["text_main"], pad_x=4, pad_y=1)
+        pygame.draw.line(screen, (50, 50, 50), (br_hdr_x, br_y + 24), (br_x + br_w - 12, br_y + 24), 1)
 
         for i, rc in enumerate(slot_rects):
             abs_idx = start_idx + i
@@ -827,25 +943,30 @@ class UI:
 
         alive_bosses = [b for b in current_room.bosses if getattr(b, "alive", True)]
         if alive_bosses:
+            lead_b = alive_bosses[0]
             total_hp = sum(max(0.0, b.hp) for b in alive_bosses)
             total_max = max(1.0, sum(b.max_hp for b in alive_bosses))
             ratio = max(0.0, min(1.0, total_hp / total_max))
             self.boss_hp_trail += (ratio - self.boss_hp_trail) * 0.12
+            any_vuln = any(bool(getattr(b, "is_vulnerable", lambda: False)()) for b in alive_bosses)
+            phase_num = int(getattr(lead_b, "phase", 1))
 
             bw = 440
             bx = vw // 2 - bw // 2
             by = SCREEN_HEIGHT - 156 if phone else SCREEN_HEIGHT - 54
-            boss_panel = get_panel_surf(bw + 24, 44, fill_lum=10, fill_alpha=212, border_lum=102, radius=8)
+            boss_panel = get_panel_surf(bw + 24, 44, fill_lum=10, fill_alpha=212, border_lum=236 if any_vuln else 102, radius=8)
             screen.blit(boss_panel, (bx - 12, by - 14))
 
-            b_name = tr_boss(alive_bosses[0].boss_key)
-            b_lbl = fit_text_surf(self.font_med, f"{b_name}  —  {tr_boss_subtitle(alive_bosses[0].boss_key)}", PALETTE["text_main"], bw + 8, max_h=19)
+            b_name = tr_boss(lead_b.boss_key)
+            vuln_tag = (" · [ОКНО КОНТРАТАКИ]" if lang == "ru" else " · [COUNTER WINDOW]") if any_vuln else ""
+            b_title = f"{b_name} [PH {phase_num}/3]  —  {tr_boss_subtitle(lead_b.boss_key)}{vuln_tag}"
+            b_lbl = fit_text_surf(self.font_med, b_title, (255, 255, 255) if any_vuln else PALETTE["text_main"], bw + 8, max_h=19)
             screen.blit(b_lbl, (vw // 2 - b_lbl.get_width() // 2, by - 10))
 
             pygame.draw.rect(screen, (28, 28, 28), (bx, by + 12, bw, 11), border_radius=5)
             pygame.draw.rect(screen, (112, 112, 112), (bx, by + 12, int(bw * self.boss_hp_trail), 11), border_radius=5)
-            pygame.draw.rect(screen, (242, 242, 242), (bx, by + 12, int(bw * ratio), 11), border_radius=5)
-            pygame.draw.rect(screen, (186, 186, 186), (bx, by + 12, bw, 11), 1, border_radius=5)
+            pygame.draw.rect(screen, (252, 252, 252) if any_vuln else (242, 242, 242), (bx, by + 12, int(bw * ratio), 11), border_radius=5)
+            pygame.draw.rect(screen, (242, 242, 242) if any_vuln else (186, 186, 186), (bx, by + 12, bw, 11), 1, border_radius=5)
         else:
             self.boss_hp_trail = 1.0
 

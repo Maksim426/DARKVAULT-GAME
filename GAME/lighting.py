@@ -1,11 +1,11 @@
 import math
 import pygame
 import settings as _settings
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH, clamp, is_android
+from settings import SCREEN_HEIGHT, SCREEN_WIDTH, _prune_cache, clamp, is_android, register_render_cache
 
-_LOCAL_RADIAL_CACHE = {}
-_LOCAL_BLOOM_CACHE = {}
-_LOCAL_VIGNETTE_CACHE = {}
+_LOCAL_RADIAL_CACHE = register_render_cache({})
+_LOCAL_BLOOM_CACHE = register_render_cache({})
+_LOCAL_VIGNETTE_CACHE = register_render_cache({})
 
 
 def _blend_mult_flag():
@@ -52,6 +52,7 @@ def _radial_light_surf(radius, peak_lum=235):
     cached = _LOCAL_RADIAL_CACHE.get(key)
     if cached is not None:
         return cached
+    _prune_cache(_LOCAL_RADIAL_CACHE, 48)
     gs = 96
     buf = bytearray(gs * gs * 4)
     half = gs * 0.5
@@ -164,8 +165,8 @@ def _vignette_surf(w, h, strength):
     return surf
 
 
-_GOD_RAYS_CACHE = {}
-_FILM_GRAIN_CACHE = {}
+_GOD_RAYS_CACHE = register_render_cache({})
+_FILM_GRAIN_CACHE = register_render_cache({})
 
 
 def _get_god_rays_surf(w, h):
@@ -209,6 +210,7 @@ def _get_film_grain_surf(variant):
     cached = _FILM_GRAIN_CACHE.get(v)
     if cached is not None:
         return cached
+    _prune_cache(_FILM_GRAIN_CACHE, 8)
     tw, th = 160, 90
     surf = _make_opaque((tw, th))
     surf.fill((0, 0, 0))

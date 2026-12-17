@@ -1,7 +1,11 @@
 import hashlib
+import hmac
 import json
 import os
+import re
 import time
+import urllib.error
+import urllib.request
 import uuid
 
 from settings import (
@@ -15,6 +19,9 @@ from settings import (
 
 BACKUP_EXTENSION = ".dvbackup"
 BACKUP_FORMAT = "darkvault_full_backup_v1"
+
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.\-а-яА-ЯёЁ]{3,24}$")
+EMAIL_RE = re.compile(r"^[^\s@<>]{1,64}@[^\s@<>]{1,120}\.[^\s@<>]{2,24}$")
 
 EMBLEM_NAMES_RU = [
     "Око Бездны",
@@ -53,6 +60,77 @@ def _safe_write_json(path, data):
 def _compute_payload_sha256(payload_obj):
     canonical = json.dumps(payload_obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def validate_username(username, lang="ru"):
+    clean = str(username or "").strip()
+    if not clean:
+        return False, "username", ("Введите логин (3–24 символа)." if lang == "ru" else "Enter a username (3–24 chars).")
+    if len(clean) < 3 or len(clean) > 24:
+        return False, "username", ("Логин должен содержать от 3 до 24 символов." if lang == "ru" else "Username must be 3–24 characters.")
+    if not USERNAME_RE.match(clean):
+        return (
+            False,
+            "username",
+            ("Логин: только буквы, цифры и _ . -" if lang == "ru" else "Username: letters, digits, and _ . - only."),
+        )
+    return True, "", clean
+
+
+def validate_email(email, lang="ru"):
+    clean = str(email or "").strip().lower()
+    if not clean:
+        return False, "email", ("Укажите адрес электронной почты." if lang == "ru" else "Enter an email address.")
+    if len(clean) > 120 or not EMAIL_RE.match(clean):
+        return False, "email", ("Введите корректный email." if lang == "ru" else "Enter a valid email address.")
+    return True, "", clean
+
+
+def validate_password(password, confirm_password=None, require_confirm=False, lang="ru"):
+    pwd = password if isinstance(password, str) else ""
+    if not pwd:
+        return False, "password", ("Введите пароль (минимум 6 символов)." if lang == "ru" else "Enter a password (min 6 chars).")
+    if len(pwd) < 6:
+        return False, "password", ("Пароль слишком короткий (минимум 6 символов)." if lang == "ru" else "Password too short (min 6 chars).")
+    if len(pwd) > 128:
+        return False, "password", ("Пароль не должен превышать 128 символов." if lang == "ru" else "Password max length is 128.")
+    if require_confirm:
+        conf = confirm_password if isinstance(confirm_password, str) else ""
+        if pwd != conf:
+            return False, "confirm", ("Пароли не совпадают." if lang == "ru" else "Passwords do not match.")
+    return True, "", pwd
+
+
+def hash_password(password):
+    salt = os.urandom(16).hex()
+    pwd_bytes = str(password or "").encode("utf-8")
+    salt_bytes = salt.encode("utf-8")
+    if hasattr(hashlib, "scrypt"):
+        digest = hashlib.scrypt(pwd_bytes, salt=salt_bytes, n=16384, r=8, p=1, dklen=64).hex()
+        return f"scrypt${salt}${digest}"
+    digest = hashlib.pbkdf2_hmac("sha256", pwd_bytes, salt_bytes, 120000).hex()
+    return f"pbkdf2${salt}${digest}"
+
+
+def verify_password(password, stored_hash):
+    parts = str(stored_hash or "").split("$")
+    if len(parts) != 3:
+        return False
+    algo, salt, expected_hex = parts
+    if not salt or not expected_hex:
+        return False
+    pwd_bytes = str(password or "").encode("utf-8")
+    salt_bytes = salt.encode("utf-8")
+    try:
+        if algo == "scrypt" and hasattr(hashlib, "scrypt"):
+            actual_hex = hashlib.scrypt(pwd_bytes, salt=salt_bytes, n=16384, r=8, p=1, dklen=64).hex()
+        elif algo == "pbkdf2":
+            actual_hex = hashlib.pbkdf2_hmac("sha256", pwd_bytes, salt_bytes, 120000).hex()
+        else:
+            return False
+        return hmac.compare_digest(actual_hex, expected_hex)
+    except Exception:
+        return False
 
 
 DAILY_REWARD_TABLE = [
@@ -137,18 +215,39 @@ def _default_stats():
     }
 
 
-def _make_account(name="Скиталец", tag="DV-01", emblem=0):
+def _make_account(
+    name="Скиталец",
+    tag="DV-01",
+    emblem=0,
+    *,
+    acc_id=None,
+    auth_type="local",
+    is_guest=False,
+    sync_enabled=False,
+    username="",
+    email="",
+    password_hash="",
+):
     clean_name = (str(name).strip() or "Скиталец")[:20]
     clean_tag = (str(tag).strip() or "DV-01").upper()[:10]
     now = int(time.time())
+    guest_flag = bool(is_guest or auth_type == "guest")
     return {
-        "id": uuid.uuid4().hex[:12],
+        "id": str(acc_id) if acc_id else uuid.uuid4().hex[:12],
         "name": clean_name,
         "tag": clean_tag,
         "emblem": int(emblem) % 8,
+        "auth_type": "guest" if guest_flag else ("registered" if auth_type == "registered" else "local"),
+        "is_guest": guest_flag,
+        "sync_enabled": False if guest_flag else bool(sync_enabled),
+        "username": "" if guest_flag else str(username or clean_name)[:24],
+        "email": "" if guest_flag else str(email or "").strip().lower()[:120],
+        "password_hash": "" if guest_flag else str(password_hash or ""),
+        "cloud_uid": "",
         "created_at": now,
         "updated_at": now,
         "stats": _default_stats(),
+        "unlocked_heroes": ["isaac", "magdalene", "cain"],
         "achievements": {},
         "recent_runs": [],
         "pending_daily_bonus": None,
@@ -162,10 +261,15 @@ class AccountManager:
         self.backup_dir = os.path.join(self.data_dir, "backups")
         self.accounts = []
         self.active_id = None
+        self.remember_session = False
+        self.last_auth_mode = ""
         self.load()
 
     def load(self):
         raw = _safe_read_json(self.path, None)
+        if isinstance(raw, dict):
+            self.remember_session = bool(raw.get("remember_session", False))
+            self.last_auth_mode = str(raw.get("last_auth_mode", "") or "")
         if isinstance(raw, dict) and isinstance(raw.get("accounts"), list) and raw["accounts"]:
             self.accounts = []
             for acc in raw["accounts"]:
@@ -182,15 +286,35 @@ class AccountManager:
                             else:
                                 st[k] = v
                 pending = acc.get("pending_daily_bonus")
+                raw_uh = acc.get("unlocked_heroes")
+                uh_list = []
+                if isinstance(raw_uh, list):
+                    for hid in raw_uh:
+                        hs = str(hid).strip()
+                        if hs and hs not in uh_list:
+                            uh_list.append(hs)
+                is_guest = bool(acc.get("is_guest", False) or acc.get("auth_type") == "guest")
+                auth_type = "guest" if is_guest else (
+                    "registered" if acc.get("auth_type") == "registered" or acc.get("password_hash") else "local"
+                )
+                sync_enabled = False if is_guest else bool(acc.get("sync_enabled", auth_type == "registered"))
                 self.accounts.append(
                     {
                         "id": str(acc["id"]),
                         "name": str(acc.get("name", "Скиталец"))[:20],
                         "tag": str(acc.get("tag", "DV-01"))[:10],
                         "emblem": int(acc.get("emblem", 0)) % 8,
+                        "auth_type": auth_type,
+                        "is_guest": is_guest,
+                        "sync_enabled": sync_enabled,
+                        "username": "" if is_guest else str(acc.get("username", acc.get("name", "")) or "")[:24],
+                        "email": "" if is_guest else str(acc.get("email", "") or "").strip().lower()[:120],
+                        "password_hash": "" if is_guest else str(acc.get("password_hash", "") or ""),
+                        "cloud_uid": "" if is_guest else str(acc.get("cloud_uid", "") or ""),
                         "created_at": int(acc.get("created_at", int(time.time()))),
                         "updated_at": int(acc.get("updated_at", int(time.time()))),
                         "stats": st,
+                        "unlocked_heroes": uh_list,
                         "achievements": dict(acc.get("achievements", {})) if isinstance(acc.get("achievements"), dict) else {},
                         "recent_runs": list(acc.get("recent_runs", []))[:12] if isinstance(acc.get("recent_runs"), list) else [],
                         "pending_daily_bonus": dict(pending) if isinstance(pending, dict) else None,
@@ -198,10 +322,19 @@ class AccountManager:
                 )
             self.active_id = raw.get("active_id")
         if not self.accounts:
-            default_name = "Wanderer" if GAME_SETTINGS.get("language") == "en" else "Скиталец"
-            acc = _make_account(default_name, "DV-01", 0)
+            default_name = "Guest" if GAME_SETTINGS.get("language") == "en" else "Гость"
+            acc = _make_account(
+                default_name,
+                "GUEST",
+                0,
+                auth_type="guest",
+                is_guest=True,
+                sync_enabled=False,
+            )
             self.accounts = [acc]
             self.active_id = acc["id"]
+            self.remember_session = False
+            self.last_auth_mode = ""
             self.save()
         if not any(a["id"] == self.active_id for a in self.accounts):
             self.active_id = self.accounts[0]["id"]
@@ -212,8 +345,10 @@ class AccountManager:
             _safe_write_json(
                 self.path,
                 {
-                    "version": 1,
+                    "version": 2,
                     "active_id": self.active_id,
+                    "remember_session": bool(self.remember_session),
+                    "last_auth_mode": self.last_auth_mode,
                     "accounts": self.accounts,
                 },
             )
@@ -227,6 +362,30 @@ class AccountManager:
                 return acc
         return self.accounts[0]
 
+    def is_active_guest(self):
+        acc = self.get_active()
+        return bool(acc.get("is_guest", False) or acc.get("auth_type") == "guest")
+
+    def can_sync_active(self):
+        acc = self.get_active()
+        return bool(
+            not acc.get("is_guest", False)
+            and acc.get("auth_type") == "registered"
+            and acc.get("sync_enabled", False)
+        )
+
+    def has_registered_accounts(self):
+        return any(a.get("auth_type") == "registered" and not a.get("is_guest", False) for a in self.accounts)
+
+    def get_registered_accounts(self):
+        return [a for a in self.accounts if a.get("auth_type") == "registered" and not a.get("is_guest", False)]
+
+    def needs_auth_gate(self):
+        acc = self.get_active()
+        if self.remember_session and acc.get("auth_type") == "registered" and not acc.get("is_guest", False):
+            return False
+        return True
+
     def set_active(self, acc_id):
         for acc in self.accounts:
             if acc["id"] == acc_id:
@@ -235,10 +394,234 @@ class AccountManager:
                 return True
         return False
 
+    def register_account(self, username, email, password, confirm_password=None, tag="", emblem=0, lang=None, remember=True):
+        lang = lang or GAME_SETTINGS.get("language", "ru")
+        ok, field, res = validate_username(username, lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_user = res
+
+        ok, field, res = validate_email(email, lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_email = res
+
+        ok, field, res = validate_password(password, confirm_password, require_confirm=(confirm_password is not None), lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_pwd = res
+
+        u_low = clean_user.lower()
+        for existing in self.accounts:
+            if existing.get("is_guest"):
+                continue
+            ex_user = str(existing.get("username") or existing.get("name") or "").strip().lower()
+            ex_email = str(existing.get("email") or "").strip().lower()
+            if existing.get("auth_type") == "registered":
+                if ex_user == u_low:
+                    return {
+                        "ok": False,
+                        "field": "username",
+                        "error": "Пользователь с таким логином уже существует." if lang == "ru" else "Username already exists.",
+                    }
+                if ex_email and ex_email == clean_email:
+                    return {
+                        "ok": False,
+                        "field": "email",
+                        "error": "Этот email уже зарегистрирован." if lang == "ru" else "Email is already registered.",
+                    }
+
+        idx = len([a for a in self.accounts if not a.get("is_guest")]) + 1
+        auto_tag = str(tag).strip().upper()[:10] if str(tag).strip() else f"DV-{idx:02d}"
+        pwd_hash = hash_password(clean_pwd)
+        acc = _make_account(
+            clean_user[:20],
+            auto_tag,
+            emblem,
+            auth_type="registered",
+            is_guest=False,
+            sync_enabled=True,
+            username=clean_user,
+            email=clean_email,
+            password_hash=pwd_hash,
+        )
+        self.accounts.append(acc)
+        self.active_id = acc["id"]
+        self.remember_session = bool(remember)
+        self.last_auth_mode = "registered"
+        self.save()
+        return {"ok": True, "account": acc}
+
+    def login_account(self, login_or_email, password, lang=None, remember=True):
+        lang = lang or GAME_SETTINGS.get("language", "ru")
+        ident = str(login_or_email or "").strip().lower()
+        if not ident:
+            return {"ok": False, "field": "login", "error": "Введите логин или email." if lang == "ru" else "Enter username or email."}
+        if not isinstance(password, str) or not password:
+            return {"ok": False, "field": "password", "error": "Введите пароль." if lang == "ru" else "Enter password."}
+
+        matched = None
+        for acc in self.accounts:
+            if acc.get("is_guest") or acc.get("auth_type") != "registered":
+                continue
+            u_low = str(acc.get("username") or acc.get("name") or "").strip().lower()
+            e_low = str(acc.get("email") or "").strip().lower()
+            if ident in (u_low, e_low):
+                matched = acc
+                break
+
+        if matched is None or not verify_password(password, matched.get("password_hash", "")):
+            return {
+                "ok": False,
+                "field": "password",
+                "error": "Неверный логин/email или пароль." if lang == "ru" else "Invalid username/email or password.",
+            }
+
+        matched["updated_at"] = int(time.time())
+        self.active_id = matched["id"]
+        self.remember_session = bool(remember)
+        self.last_auth_mode = "registered"
+        self.save()
+        return {"ok": True, "account": matched}
+
+    def enter_guest_mode(self, lang=None):
+        lang = lang or GAME_SETTINGS.get("language", "ru")
+        guest = None
+        for acc in self.accounts:
+            if acc.get("is_guest") or acc.get("auth_type") == "guest":
+                guest = acc
+                break
+        if guest is None:
+            g_name = "Guest" if lang == "en" else "Гость"
+            guest = _make_account(
+                g_name,
+                "GUEST",
+                0,
+                auth_type="guest",
+                is_guest=True,
+                sync_enabled=False,
+            )
+            self.accounts.append(guest)
+        else:
+            guest["is_guest"] = True
+            guest["auth_type"] = "guest"
+            guest["sync_enabled"] = False
+            guest["password_hash"] = ""
+            guest["email"] = ""
+            guest["cloud_uid"] = ""
+        self.active_id = guest["id"]
+        self.remember_session = False
+        self.last_auth_mode = "guest"
+        self.save()
+        return {"ok": True, "account": guest}
+
+    def bind_guest_to_registered(self, username, email, password, confirm_password=None, lang=None, remember=True):
+        lang = lang or GAME_SETTINGS.get("language", "ru")
+        active = self.get_active()
+        if not active.get("is_guest"):
+            return self.register_account(username, email, password, confirm_password=confirm_password, lang=lang, remember=remember)
+
+        ok, field, res = validate_username(username, lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_user = res
+
+        ok, field, res = validate_email(email, lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_email = res
+
+        ok, field, res = validate_password(password, confirm_password, require_confirm=(confirm_password is not None), lang=lang)
+        if not ok:
+            return {"ok": False, "field": field, "error": res}
+        clean_pwd = res
+
+        u_low = clean_user.lower()
+        for existing in self.accounts:
+            if existing["id"] == active["id"] or existing.get("is_guest"):
+                continue
+            if existing.get("auth_type") == "registered":
+                if str(existing.get("username", "")).strip().lower() == u_low:
+                    return {"ok": False, "field": "username", "error": "Логин уже занят." if lang == "ru" else "Username already taken."}
+                if str(existing.get("email", "")).strip().lower() == clean_email:
+                    return {"ok": False, "field": "email", "error": "Email уже используется." if lang == "ru" else "Email already in use."}
+
+        idx = len([a for a in self.accounts if not a.get("is_guest")]) + 1
+        active["name"] = clean_user[:20]
+        active["username"] = clean_user
+        active["email"] = clean_email
+        active["password_hash"] = hash_password(clean_pwd)
+        active["tag"] = f"DV-{idx:02d}"
+        active["auth_type"] = "registered"
+        active["is_guest"] = False
+        active["sync_enabled"] = True
+        active["updated_at"] = int(time.time())
+        self.remember_session = bool(remember)
+        self.last_auth_mode = "registered"
+        self.save()
+        return {"ok": True, "account": active}
+
+    def logout_to_gate(self):
+        self.remember_session = False
+        self.last_auth_mode = ""
+        self.save()
+        return True
+
+    def sync_active_with_portal(self, portal_url="http://127.0.0.1:3000", password=None, timeout=2.5):
+        """
+        Optionally syncs a registered account with the DarkVault portal.
+        Strictly blocked in Guest Mode (is_guest=True / sync_enabled=False).
+        """
+        if not self.can_sync_active():
+            return {"ok": False, "reason": "guest_no_sync"}
+        acc = self.get_active()
+        base = str(portal_url or "").rstrip("/")
+        if not base.startswith(("http://", "https://")):
+            return {"ok": False, "reason": "invalid_url"}
+        summ = self.get_account_summary(acc)
+        progress_payload = {
+            "accountId": acc["id"],
+            "accountName": summ["name"],
+            "accountTag": summ["tag"],
+            "emblem": summ["emblem"],
+            "bestFloor": summ["best_floor"],
+            "bestWave": summ["best_wave"],
+            "runs": summ["runs"],
+            "wins": summ["wins"],
+            "coopWins": int(acc.get("stats", {}).get("coop_wins", 0)),
+            "kills": summ["kills"],
+            "bossesKilled": int(acc.get("stats", {}).get("bosses_killed", 0)),
+            "unlockedHeroes": summ["unlocked_heroes"],
+            "achievementsUnlocked": list((acc.get("achievements") or {}).keys()),
+        }
+        try:
+            body = json.dumps(
+                {
+                    "username": acc.get("username") or acc.get("name"),
+                    "email": acc.get("email"),
+                    "password": password or "",
+                    "confirmPassword": password or "",
+                    "accountTag": summ["tag"],
+                    "emblem": summ["emblem"],
+                    "guestProgress": progress_payload,
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                f"{base}/api/auth/login" if password else f"{base}/api/health",
+                data=json.dumps({"login": acc.get("username") or acc.get("email"), "password": password or "", "guestProgress": progress_payload, "mergeGuest": True}).encode("utf-8") if password else None,
+                headers={"Content-Type": "application/json"},
+                method="POST" if password else "GET",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                return {"ok": True, "data": data}
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            return {"ok": False, "reason": str(exc)}
+
     def create_account(self, name, tag="", emblem=0):
         idx = len(self.accounts) + 1
         auto_tag = tag.strip() if tag and tag.strip() else f"DV-{idx:02d}"
-        acc = _make_account(name, auto_tag, emblem)
+        acc = _make_account(name, auto_tag, emblem, auth_type="local", is_guest=False, sync_enabled=False)
         self.accounts.append(acc)
         self.active_id = acc["id"]
         self.save()
@@ -258,6 +641,15 @@ class AccountManager:
                 self.save()
                 return True
         return False
+
+    def cycle_emblem(self, acc_id, step=1):
+        for acc in self.accounts:
+            if acc["id"] == acc_id:
+                acc["emblem"] = (int(acc.get("emblem", 0)) + int(step)) % len(EMBLEM_NAMES_RU)
+                acc["updated_at"] = int(time.time())
+                self.save()
+                return acc["emblem"]
+        return None
 
     def delete_account(self, acc_id):
         if len(self.accounts) <= 1:
@@ -457,9 +849,29 @@ class AccountManager:
 
         quests_state = _safe_read_json(os.path.join(self.data_dir, "quests_state.json"), None)
 
+        export_accounts = []
+        try:
+            from heroes import HERO_ROSTER, is_hero_unlocked
+        except Exception:
+            HERO_ROSTER = ()
+            is_hero_unlocked = None
+
+        for acc in self.accounts:
+            copy_acc = dict(acc)
+            # Never leak credential hashes inside portable backups
+            copy_acc.pop("password_hash", None)
+            uh = list(copy_acc.get("unlocked_heroes") or [])
+            if is_hero_unlocked is not None:
+                for h in HERO_ROSTER:
+                    hid = h.get("id")
+                    if hid and hid not in uh and is_hero_unlocked(hid, copy_acc):
+                        uh.append(hid)
+            copy_acc["unlocked_heroes"] = uh
+            export_accounts.append(copy_acc)
+
         return {
             "active_id": self.active_id,
-            "accounts": self.accounts,
+            "accounts": export_accounts,
             "user_settings": user_settings,
             "saves": saves,
             "mods_config": mods_config,
@@ -467,6 +879,70 @@ class AccountManager:
             "shared_seeds": shared_seeds,
             "quests_state": quests_state,
         }
+
+    def get_account_summary(self, acc=None):
+        target = acc if isinstance(acc, dict) else self.get_active()
+        st = target.get("stats", {})
+        uh = list(target.get("unlocked_heroes") or [])
+        try:
+            from heroes import HERO_ROSTER, is_hero_unlocked
+
+            for h in HERO_ROSTER:
+                hid = h.get("id")
+                if hid and hid not in uh and is_hero_unlocked(hid, target):
+                    uh.append(hid)
+        except Exception:
+            pass
+        return {
+            "id": target.get("id", ""),
+            "name": target.get("name", "Скиталец"),
+            "tag": target.get("tag", "DV-01"),
+            "emblem": int(target.get("emblem", 0)) % len(EMBLEM_NAMES_RU),
+            "auth_type": target.get("auth_type", "guest" if target.get("is_guest") else "local"),
+            "is_guest": bool(target.get("is_guest", False)),
+            "sync_enabled": bool(target.get("sync_enabled", False) and not target.get("is_guest", False)),
+            "runs": int(st.get("runs", 0)),
+            "wins": int(st.get("wins", 0)),
+            "best_floor": int(st.get("best_floor", 1)),
+            "best_wave": int(st.get("best_wave", 0)),
+            "kills": int(st.get("kills", 0)),
+            "unlocked_heroes": uh,
+            "achievements_count": len(target.get("achievements", {})),
+        }
+
+    def get_leaderboard(self, sort_by="score"):
+        rows = []
+        active_id = self.active_id
+        for acc in self.accounts:
+            summ = self.get_account_summary(acc)
+            score = (
+                int(summ["wins"]) * 1200
+                + int(summ["best_floor"]) * 250
+                + int(summ["best_wave"]) * 180
+                + int(summ["kills"]) * 3
+                + int(summ["achievements_count"]) * 150
+            )
+            rows.append(
+                {
+                    **summ,
+                    "score": int(score),
+                    "is_active": summ["id"] == active_id,
+                    "heroes_count": len(summ["unlocked_heroes"]),
+                    "updated_at": int(acc.get("updated_at", 0) or 0),
+                }
+            )
+        key_map = {
+            "score": lambda r: (r["score"], r["wins"], r["best_floor"], r["kills"]),
+            "wins": lambda r: (r["wins"], r["score"], r["best_floor"], r["kills"]),
+            "floor": lambda r: (r["best_floor"], r["wins"], r["score"], r["kills"]),
+            "kills": lambda r: (r["kills"], r["score"], r["wins"], r["best_floor"]),
+            "wave": lambda r: (r["best_wave"], r["score"], r["wins"], r["best_floor"]),
+        }
+        sort_fn = key_map.get(str(sort_by), key_map["score"])
+        rows.sort(key=sort_fn, reverse=True)
+        for rank, row in enumerate(rows, 1):
+            row["rank"] = rank
+        return rows
 
     def export_full_backup(self, filename=None):
         os.makedirs(self.backup_dir, exist_ok=True)
@@ -552,6 +1028,10 @@ class AccountManager:
                             for elem in sv:
                                 if elem not in cur_list:
                                     cur_list.append(elem)
+                    cur_uh = cur.setdefault("unlocked_heroes", [])
+                    for hid in (inc.get("unlocked_heroes") or []):
+                        if hid not in cur_uh:
+                            cur_uh.append(hid)
                 else:
                     self.accounts.append(inc)
         else:

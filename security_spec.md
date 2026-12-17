@@ -21,3 +21,6 @@
 10. **Path ID Poisoning**: Client writes `/mod_submissions/bad$$id` or >128 char ID -> Denied by `isValidId(submissionId)`.
 11. **Oversized Code Bomb**: Client sends 1MB `code` string -> Denied by `data.code.size() <= 65000`.
 12. **Blanket Queue Scraping**: Non-admin runs `getDocs(collection(db, "mod_submissions"))` without filtering `status == "approved"` or `authorUid == uid` -> Denied by `allow list` resource evaluation.
+13. **Cross-Account Progress Tampering**: Signed-in user `bob` reads or writes `/users/alice/progress/main` or sets `uid: "alice"` -> Denied by `request.auth.uid == userId` and `data.uid == userId`.
+14. **Arbitrary Progress Payload Bomb**: Client injects unknown keys or >200 achievements / negative stats into `PlayerProgress` -> Denied by `isValidPlayerProgress()` field/bounds checks.
+

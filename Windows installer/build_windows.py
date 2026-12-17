@@ -48,7 +48,7 @@ def build_windows_setup(game_exe_path: str, icon_path: str) -> str:
             setup_ver_file,
             original_filename="DarkVault_Setup.exe",
             internal_name="DarkVault_Setup",
-            file_description="DarkVault Alpha 2.0 — Windows Installer (WeaveNode Lab)",
+            file_description="DarkVault Alpha 2.2 — Windows Installer (WeaveNode Lab)",
         )
         args.extend(["--version-file", setup_ver_file])
 

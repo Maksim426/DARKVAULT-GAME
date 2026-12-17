@@ -22,6 +22,7 @@ from settings import (
     _finalize_surf,
     _prune_cache,
     clamp,
+    register_render_cache,
     draw_aa_circle,
     draw_aa_ellipse,
     draw_aa_poly,
@@ -585,17 +586,17 @@ LAYOUT_TEMPLATES = {
     ],
 }
 
-_OBSTACLE_SPRITE_CACHE = {}
-_SHOPKEEPER_CACHE = {}
-_MACHINE_CACHE = {}
-_BEGGAR_CACHE = {}
-_MONOLITH_BODY_CACHE = {}
-_DOOR_CACHE = {}
-_DICE_CACHE = {}
-_SACRIFICE_CACHE = {}
-_FLAME_CACHE = {}
-_PORTAL_CACHE = {}
-_NPC_SCALED_CACHE = {}
+_OBSTACLE_SPRITE_CACHE = register_render_cache({})
+_SHOPKEEPER_CACHE = register_render_cache({})
+_MACHINE_CACHE = register_render_cache({})
+_BEGGAR_CACHE = register_render_cache({})
+_MONOLITH_BODY_CACHE = register_render_cache({})
+_DOOR_CACHE = register_render_cache({})
+_DICE_CACHE = register_render_cache({})
+_SACRIFICE_CACHE = register_render_cache({})
+_FLAME_CACHE = register_render_cache({})
+_PORTAL_CACHE = register_render_cache({})
+_NPC_SCALED_CACHE = register_render_cache({})
 
 
 def _get_flame_sprite(kind, step):
@@ -1813,9 +1814,9 @@ def draw_computer_screen_fx(screen, x, y, scale=1.0, age=0.0, playing=True, trac
             pygame.draw.rect(screen, (148, 148, 148), (sx0 + 3, sy0 + 4, max(3, int(4 * s)), max(2, int(2 * s))))
 
 
-def draw_npc_visual(screen, key, x, y, scale=1.0, age=0.0, activated=False):
+def draw_npc_visual(screen, key, x, y, scale=1.0, age=0.0, activated=False, near_player=False):
     s = float(scale)
-    draw_humanoid_npc(screen, key, x, y, scale=s, age=age, activated=activated)
+    draw_humanoid_npc(screen, key, x, y, scale=s, age=age, activated=activated, near_player=near_player)
     if key == "computer_terminal" and activated:
         draw_computer_screen_fx(screen, x, y, scale=s, age=age, playing=True, track_idx=0)
 
@@ -2416,6 +2417,8 @@ class Room:
         self.chests = []
         self.remains = []
         self.benches = []
+        self.floor_hazards = []
+        self.combat_totems = []
         self.sacrifice_spike = None
         self.dice_floor = None
         self.trapdoor_rect = None
@@ -2466,6 +2469,24 @@ class Room:
         p = Pickup(px, py, kind, price=price)
         self.pickups.append(p)
         return p
+
+    def add_floor_hazard(self, hazard, max_hazards=16):
+        if hazard is None:
+            return None
+        self.floor_hazards = [h for h in self.floor_hazards if getattr(h, "alive", True)]
+        if len(self.floor_hazards) >= max(1, int(max_hazards)):
+            self.floor_hazards.pop(0)
+        self.floor_hazards.append(hazard)
+        return hazard
+
+    def add_combat_totem(self, totem, max_totems=4):
+        if totem is None:
+            return None
+        self.combat_totems = [t for t in self.combat_totems if getattr(t, "alive", True)]
+        if len(self.combat_totems) >= max(1, int(max_totems)):
+            self.combat_totems.pop(0)
+        self.combat_totems.append(totem)
+        return totem
 
     def _is_safe_spawn(self, ox, oy):
         cx = (PLAYABLE_LEFT + PLAYABLE_RIGHT) // 2
@@ -3295,12 +3316,25 @@ class Room:
         for b in self.beggars:
             b.draw(screen)
 
+    def draw_floor_tactical(self, screen, time_acc=0.0):
+        """Draw floor hazard pools and crisp enemy/boss telegraph warnings beneath standing entities."""
+        for hz in getattr(self, "floor_hazards", ()):
+            if getattr(hz, "alive", True):
+                hz.draw(screen, time_acc=time_acc)
+        for en in self.enemies:
+            if getattr(en, "alive", False) and hasattr(en, "draw_floor_telegraph"):
+                en.draw_floor_telegraph(screen)
+        for b in self.bosses:
+            if getattr(b, "alive", False) and hasattr(b, "draw_floor_telegraph"):
+                b.draw_floor_telegraph(screen)
+
     def draw(self, screen, time_acc=0.0, light_sources=None, draw_dust=True):
         self.draw_floor(screen, time_acc=time_acc, draw_dust=draw_dust)
+        self.draw_floor_tactical(screen, time_acc=time_acc)
         self.draw_objects(screen, time_acc=time_acc, light_sources=light_sources)
 
 
-_WIDE_BACKDROP_CACHE = {}
+_WIDE_BACKDROP_CACHE = register_render_cache({})
 
 
 def draw_wide_backdrop(screen, view_w, world_ox, theme=None, extra_pad=28):

@@ -115,6 +115,30 @@ def _install_pygame_stub():
         def get_height(self):
             return self._size[1]
 
+        def copy(self):
+            return Surface(self._size)
+
+        def subsurface(self, rect):
+            r = Rect(rect)
+            return Surface((max(1, r.w), max(1, r.h)))
+
+        def get_rect(self, **kwargs):
+            r = Rect(0, 0, self._size[0], self._size[1])
+            if "center" in kwargs:
+                cx, cy = kwargs["center"]
+                r.x = int(cx - r.w // 2)
+                r.y = int(cy - r.h // 2)
+            return r
+
+        def set_at(self, pos, col):
+            self._draws += 1
+
+        def get_at(self, pos):
+            return (128, 128, 128, 255)
+
+        def get_bitsize(self):
+            return 32
+
     class FakeFont:
         def __init__(self, size=14):
             self._size = max(8, int(size or 14))
@@ -750,6 +774,7 @@ class TestTouchStealthBricksAndLan(unittest.TestCase):
                 if cand is not None and (cand["mx"] > 0.5 or cand["stealth"]):
                     got_in = cand
                     break
+                client.send_input(1.0, -0.5, 0.0, 1.0, dash=True, jump=False, stealth=False, bomb=False, relic=False)
                 time.sleep(0.02)
             self.assertIsNotNone(got_in)
             self.assertAlmostEqual(got_in["mx"], 1.0, places=2)

@@ -9,6 +9,7 @@ from bullet import (
     ShellCasingParticle,
     SplashParticle,
 )
+from combat_core import ComboTracker
 from hero_visuals import (
     draw_humanoid_hero,
     get_hero_ammo_profile,
@@ -41,13 +42,14 @@ from settings import (
     get_glow_surf,
     get_shadow_surf,
     gray,
+    register_render_cache,
     render_4x_smooth,
     spring_step,
 )
 from sound import play_sound
 
 
-_ORB_SPRITE_CACHE = {}
+_ORB_SPRITE_CACHE = register_render_cache({})
 
 
 def _get_orb_sprite(kind):
@@ -75,7 +77,7 @@ def _get_orb_sprite(kind):
     return spr
 
 
-_PLAYER_TAG_CACHE = {}
+_PLAYER_TAG_CACHE = register_render_cache({})
 
 
 def _get_player_tag_surf(tag):
@@ -221,6 +223,15 @@ class Player:
         self.kills = 0
         self.shots_fired = 0
         self.allies = []
+        self.companions = []
+        self._oath_crit_bonus = 0.0
+        self._oath_ap_bonus = 0.0
+        self._oath_fd_mult = 1.0
+        self._oath_coin_dmg = 0.0
+        self._oath_dmg_penalty = 0.0
+        self._oath_res_mult = 1.0
+        self._oath_combo_floor = 0
+        self._pending_oath_events = []
         self.player_tag = ""
 
         self.air_z = 0.0
@@ -272,6 +283,12 @@ class Player:
         self.invis_cd = 0.0
         self.invis_max_cd = float(hero.get("invis_max_cd", 360.0))
         self.ambush_mult = float(hero.get("ambush_mult", 2.0))
+        self.combo = ComboTracker()
+        self.sealed_timer = 0.0
+        self.snared_timer = 0.0
+        self.inverted_timer = 0.0
+        self.blind_timer = 0.0
+        self.melee_hit_events = []
 
         if hero["starting_active"]:
             act = get_item_by_id(hero["starting_active"])
@@ -509,8 +526,38 @@ class Player:
         self.air_vz = 0.0
         self.jump_empowered = False
         self.jump_slam_pending = None
+        self.sealed_timer = 0.0
+        self.snared_timer = 0.0
+        self.inverted_timer = 0.0
+        self.blind_timer = 0.0
+        self.melee_hit_events.clear()
         self.incubus_pos = (self.x - 32.0, self.y + 12.0)
         self.cloak_nodes = [(self.x, self.y + i * 3.5) for i in range(7)]
+        for idx_c, comp in enumerate(getattr(self, "companions", ())):
+            if getattr(comp, "alive", False):
+                comp.slot_index = idx_c
+                comp.x = self.x + (-28.0 if idx_c % 2 == 0 else 28.0)
+                comp.y = self.y + 18.0 + idx_c * 8.0
+                if getattr(comp, "command", "follow") == "hold":
+                    comp.command = "follow"
+                comp.pending_target = None
+                comp.telegraph_timer = 0.0
+
+    def apply_combat_debuff(self, kind, duration_frames=60.0):
+        if self.has_effect("godmode") or self.has_effect("shield") or self.book_shadows_timer > 0.0:
+            return False
+        dur = max(6.0, float(duration_frames))
+        if kind == "sealed":
+            self.sealed_timer = max(self.sealed_timer, dur)
+        elif kind == "snared":
+            self.snared_timer = max(self.snared_timer, dur)
+        elif kind == "inverted":
+            self.inverted_timer = max(self.inverted_timer, dur)
+        elif kind == "blind":
+            self.blind_timer = max(self.blind_timer, dur)
+        else:
+            return False
+        return True
 
     def reset_for_new_floor(self):
         self.bloody_lust_stacks = 0
@@ -527,6 +574,8 @@ class Player:
             dmg *= 1.65
         if self.has_effect("giant"):
             dmg *= 1.35
+        dmg += float(getattr(self, "_oath_coin_dmg", 0.0)) + float(getattr(self, "_oath_dmg_penalty", 0.0))
+        dmg *= self.combo.multiplier()
         return max(1.0, dmg)
 
     def get_effective_speed(self):
@@ -535,13 +584,17 @@ class Player:
             spd += 0.75
         if self.has_effect("haste"):
             spd += 2.1
-        return max(2.0, min(9.8, spd))
+        if self.snared_timer > 0.0:
+            spd *= 0.32
+        return max(1.1, min(9.8, spd))
 
     def get_effective_fire_delay(self):
         fd = self.fire_delay
         if self.has_effect("haste"):
             fd *= 0.55
-        return max(4.0, fd)
+        fd *= self.combo.get_buffs()["fire_delay_mult"]
+        fd *= float(getattr(self, "_oath_fd_mult", 1.0))
+        return max(3.6, fd)
 
     def get_effective_radius(self):
         return self.radius * (1.42 if self.has_effect("giant") else 1.0)
@@ -934,6 +987,9 @@ class Player:
         if self.active_item is None:
             self.last_active_status = ("no_item", "")
             return False
+        if self.sealed_timer > 0.0:
+            self.last_active_status = ("sealed", str(max(1, int(math.ceil(self.sealed_timer / 60.0)))))
+            return False
         if self.active_charge < self.max_charge:
             self.last_active_status = ("no_charge", f"{self.active_charge}/{self.max_charge}")
             return False
@@ -1160,7 +1216,10 @@ class Player:
     def heal_red(self, amount=1):
         if self.hp >= self.max_hp:
             return False
+        before = self.hp
         self.hp = min(self.max_hp, self.hp + int(max(1, amount)))
+        if self.hp > before:
+            self._pending_oath_events.append("heal_red")
         return True
 
     def try_dash(self, mx, my, particles, shots=None, enemies=None):
@@ -1173,6 +1232,7 @@ class Player:
         self.dash_vx = ux * impulse
         self.dash_vy = uy * impulse
         self.dash_timer = 12.0
+        self.snared_timer = 0.0
         cd_mult = float(getattr(self, "dash_cd_mult", 1.0)) * (0.6 if self.has_effect("haste") else 1.0)
         self.dash_cd = max(18.0, self.dash_max_cd * cd_mult)
         self.dash_crit_timer = 48.0
@@ -1277,9 +1337,10 @@ class Player:
         self.melee_is_finisher = self.melee_combo_step == 3
         self.melee_slash_dir = -1 if self.melee_combo_step == 2 else 1
 
+        cb = self.combo.get_buffs()
         haste_mult = 0.65 if self.has_effect("haste") else 1.0
         cd_mult = 1.18 if self.melee_is_finisher else 0.90
-        self.melee_cd = self.melee_max_cd * haste_mult * cd_mult
+        self.melee_cd = self.melee_max_cd * haste_mult * cd_mult * cb["melee_cd_mult"]
         self.melee_slash_timer = 14.0 if self.melee_is_finisher else 11.0
         self.melee_slash_angle = self.face_angle
         self.melee_slash_arc = 2.45 if self.melee_is_finisher else 1.95
@@ -1298,6 +1359,8 @@ class Player:
         is_ambush = self.invis_timer > 0.0
         combo_dmg_mul = 1.38 if self.melee_is_finisher else (1.12 if self.melee_combo_step == 2 else 1.0)
         dmg = self.get_effective_damage() * (1.60 if self.hero_id == "forgotten" else 1.38) * combo_dmg_mul * (self.ambush_mult if is_ambush else 1.0)
+        eff_crit_chance = min(0.85, self.crit_chance + cb["crit_bonus"] + float(getattr(self, "_oath_crit_bonus", 0.0)) + (0.20 if self.dash_crit_timer > 0.0 else 0.0))
+        eff_armor_pierce = min(0.95, cb["armor_pierce_bonus"] + float(getattr(self, "_oath_ap_bonus", 0.0)) + (0.25 if self.melee_is_finisher else 0.0))
         if is_ambush:
             self.invis_timer = min(self.invis_timer, 10.0)
 
@@ -1316,7 +1379,15 @@ class Player:
                 ang_diff = abs((math.atan2(ey, ex) - self.face_angle + math.pi) % (2.0 * math.pi) - math.pi)
                 if ed <= 38.0 or ang_diff <= half_arc:
                     was_alive = getattr(e, "alive", True)
-                    e.take_damage(dmg)
+                    is_crit = eff_crit_chance > 0.0 and random.random() < eff_crit_chance
+                    hit_dmg = dmg * (1.65 if is_crit else 1.0)
+                    is_vuln = bool(getattr(e, "is_vulnerable", lambda: False)())
+                    hp_before = float(getattr(e, "hp", 0.0))
+                    try:
+                        e.take_damage(hit_dmg, armor_pierce=eff_armor_pierce)
+                    except TypeError:
+                        e.take_damage(hit_dmg)
+                    dealt = max(0.5, hp_before - float(getattr(e, "hp", hp_before))) if hp_before > 0 else hit_dmg
                     kx = (ex / (ed or 1.0)) * kb_force
                     ky = (ey / (ed or 1.0)) * kb_force
                     if hasattr(e, "knockback_x"):
@@ -1327,6 +1398,15 @@ class Player:
                         e.y += ky * 2.0
                     enemies_hit += 1
                     self.melee_hits += 1
+                    self.combo.register_hit(1)
+                    self.melee_hit_events.append({
+                        "x": e.x,
+                        "y": e.y,
+                        "damage": dealt,
+                        "is_crit": is_crit,
+                        "is_counter": is_vuln,
+                        "is_armor_pierce": eff_armor_pierce > 0.05,
+                    })
                     if was_alive and not getattr(e, "alive", True):
                         kills += 1
                         self.melee_kills += 1
@@ -1446,6 +1526,7 @@ class Player:
         self.invuln_timer = 55.0
         self.hurt_flash = 14.0
         self.scale_vel -= 0.24
+        self.combo.break_on_damage()
         play_sound("hurt")
 
         if self.hp + self.soul_hp + self.black_hp <= 0 and self.has_lazarus_revive:
@@ -1473,7 +1554,10 @@ class Player:
         pierce_every = int(wp.get("pierce_every", 0))
         is_ash_bolt = (self.ash_bolt_every > 0 and self.shots_fired > 0 and (self.shots_fired % self.ash_bolt_every == 0))
         is_wp_pierce = (pierce_every > 0 and self.shots_fired > 0 and (self.shots_fired % pierce_every == 0))
-        is_crit = (self.crit_chance > 0.0 and random.random() < self.crit_chance)
+        cb = self.combo.get_buffs()
+        eff_crit_chance = min(0.85, self.crit_chance + cb["crit_bonus"] + float(getattr(self, "_oath_crit_bonus", 0.0)) + (0.20 if self.dash_crit_timer > 0.0 else 0.0))
+        eff_armor_pierce = min(0.95, float(ap.get("armor_pierce", 0.0)) + cb["armor_pierce_bonus"] + float(getattr(self, "_oath_ap_bonus", 0.0)))
+        is_crit = (eff_crit_chance > 0.0 and random.random() < eff_crit_chance)
         dmg = self.get_effective_damage() * scale_dmg * float(wp.get("dmg_mult", 1.0)) * (self.ambush_mult if is_ambush else 1.0)
         if is_ash_bolt:
             dmg *= 1.45
@@ -1542,8 +1626,9 @@ class Player:
                     wave_freq=float(wp.get("wave_freq", 0.0)),
                     accel=float(wp.get("accel", 0.0)),
                     ammo_type=str(ap.get("ammo_type", "default")),
-                    armor_pierce=float(ap.get("armor_pierce", 0.0)),
+                    armor_pierce=eff_armor_pierce,
                     knockback_mult=float(ap.get("knockback_mult", 1.0)),
+                    is_crit=is_crit,
                 )
             )
 
@@ -1702,6 +1787,19 @@ class Player:
             self.invis_timer = max(0.0, self.invis_timer - dt)
         if self.invis_cd > 0:
             self.invis_cd = max(0.0, self.invis_cd - dt)
+        if self.sealed_timer > 0.0:
+            self.sealed_timer = max(0.0, self.sealed_timer - dt)
+        if self.snared_timer > 0.0:
+            self.snared_timer = max(0.0, self.snared_timer - dt)
+        if self.inverted_timer > 0.0:
+            self.inverted_timer = max(0.0, self.inverted_timer - dt)
+            mx, my = -mx, -my
+        if self.blind_timer > 0.0:
+            self.blind_timer = max(0.0, self.blind_timer - dt)
+        self.combo.tick(dt)
+        o_floor = int(getattr(self, "_oath_combo_floor", 0))
+        if o_floor > 0 and self.combo.count < o_floor:
+            self.combo.set_value(o_floor)
 
         just_landed = False
         land_empowered = False
@@ -1775,44 +1873,60 @@ class Player:
                 self.vx *= 0.72 ** dt
                 self.vy *= 0.72 ** dt
 
-        self.x += self.vx * dt
-        self.y += self.vy * dt
+        if not math.isfinite(self.x):
+            self.x = (PLAYABLE_LEFT + PLAYABLE_RIGHT) * 0.5
+        if not math.isfinite(self.y):
+            self.y = (PLAYABLE_TOP + PLAYABLE_BOTTOM) * 0.5
+        if not math.isfinite(self.vx):
+            self.vx = 0.0
+        if not math.isfinite(self.vy):
+            self.vy = 0.0
 
         r = self.get_effective_radius()
-        self.x = max(PLAYABLE_LEFT + r, min(PLAYABLE_RIGHT - r, self.x))
-        self.y = max(PLAYABLE_TOP + r, min(PLAYABLE_BOTTOM - r, self.y))
+        dx_step = self.vx * dt
+        dy_step = self.vy * dt
+        step_dist = math.hypot(dx_step, dy_step)
+        max_sub = max(6.0, r * 0.55)
+        n_sub = max(1, min(6, int(math.ceil(step_dist / max_sub)))) if step_dist > max_sub else 1
+        sub_dx = dx_step / n_sub
+        sub_dy = dy_step / n_sub
+        collide_obs = (not self.has_effective_flight()) and self.air_z <= 8.0 and room is not None
 
-        if not self.has_effective_flight() and self.air_z <= 8.0 and room is not None:
-            for _pass in range(2):
-                for obs in room.obstacles:
-                    if not obs.alive or not obs.blocks_movement:
-                        continue
-                    rx = max(obs.rect.left, min(self.x, obs.rect.right))
-                    ry = max(obs.rect.top, min(self.y, obs.rect.bottom))
-                    ox = self.x - rx
-                    oy = self.y - ry
-                    dist = math.hypot(ox, oy)
-                    if dist < r:
-                        if dist > 0.001:
-                            push = r - dist
-                            self.x += (ox / dist) * push
-                            self.y += (oy / dist) * push
-                        else:
-                            d_left = abs(self.x - obs.rect.left)
-                            d_right = abs(obs.rect.right - self.x)
-                            d_top = abs(self.y - obs.rect.top)
-                            d_bot = abs(obs.rect.bottom - self.y)
-                            m_min = min(d_left, d_right, d_top, d_bot)
-                            if m_min == d_left:
-                                self.x = obs.rect.left - r - 1.0
-                            elif m_min == d_right:
-                                self.x = obs.rect.right + r + 1.0
-                            elif m_min == d_top:
-                                self.y = obs.rect.top - r - 1.0
+        for _sub in range(n_sub):
+            self.x = max(PLAYABLE_LEFT + r, min(PLAYABLE_RIGHT - r, self.x + sub_dx))
+            self.y = max(PLAYABLE_TOP + r, min(PLAYABLE_BOTTOM - r, self.y + sub_dy))
+            if collide_obs:
+                for _pass in range(2):
+                    for obs in room.obstacles:
+                        if not obs.alive or not obs.blocks_movement:
+                            continue
+                        rx = max(obs.rect.left, min(self.x, obs.rect.right))
+                        ry = max(obs.rect.top, min(self.y, obs.rect.bottom))
+                        ox = self.x - rx
+                        oy = self.y - ry
+                        dist2 = ox * ox + oy * oy
+                        if dist2 < r * r:
+                            if dist2 > 0.000001:
+                                dist = math.sqrt(dist2)
+                                push = r - dist
+                                self.x += (ox / dist) * push
+                                self.y += (oy / dist) * push
                             else:
-                                self.y = obs.rect.bottom + r + 1.0
-            self.x = max(PLAYABLE_LEFT + r, min(PLAYABLE_RIGHT - r, self.x))
-            self.y = max(PLAYABLE_TOP + r, min(PLAYABLE_BOTTOM - r, self.y))
+                                d_left = abs(self.x - obs.rect.left)
+                                d_right = abs(obs.rect.right - self.x)
+                                d_top = abs(self.y - obs.rect.top)
+                                d_bot = abs(obs.rect.bottom - self.y)
+                                m_min = min(d_left, d_right, d_top, d_bot)
+                                if m_min == d_left:
+                                    self.x = obs.rect.left - r - 1.0
+                                elif m_min == d_right:
+                                    self.x = obs.rect.right + r + 1.0
+                                elif m_min == d_top:
+                                    self.y = obs.rect.top - r - 1.0
+                                else:
+                                    self.y = obs.rect.bottom + r + 1.0
+                self.x = max(PLAYABLE_LEFT + r, min(PLAYABLE_RIGHT - r, self.x))
+                self.y = max(PLAYABLE_TOP + r, min(PLAYABLE_BOTTOM - r, self.y))
 
         if just_landed:
             self.scale_vel -= 0.24
@@ -2164,164 +2278,5 @@ def draw_network_hero_character(
 
     label_surf = _get_player_tag_surf(player_tag)
     screen.blit(label_surf, (int(round(x - label_surf.get_width() * 0.5)), int(round(dy - 46))))
-
-
-def _draw_hero_distinct_kit(screen, hero_id, x, dy, head_cx, head_cy, hand_swing, sway_x, gscale, acc_lum, cloak_lum, idle_phase):
-    """Draw signature headgear, torso gear, and handheld weapons so every hero has an unmistakable silhouette."""
-    s = float(gscale)
-    lx = x - 14.0 * s + sway_x
-    ly = dy + 6.0 - hand_swing
-    rx = x + 14.0 * s + sway_x
-    ry = dy + 6.0 + hand_swing
-    wave = math.sin(idle_phase * 1.4) * 2.2 * s
-
-    if hero_id == "isaac":
-        # Ash-wanderer scarf + diagonal satchel strap + glowing belt lantern
-        pygame.draw.line(screen, (226, 226, 226), (int(x - 10 * s + sway_x), int(dy - 1)), (int(x + 10 * s + sway_x), int(dy + 12 * s)), max(2, int(round(2.0 * s))))
-        draw_aa_poly(screen, (42, 42, 42), [(head_cx - 12 * s, dy - 1), (head_cx + 12 * s, dy - 1), (head_cx + 9 * s, dy + 4 * s), (head_cx - 9 * s, dy + 4 * s)])
-        draw_aa_poly(screen, (148, 148, 148), [(head_cx - 9 * s, dy + 2 * s), (head_cx - 15 * s, dy + 11 * s + wave), (head_cx - 7 * s, dy + 10 * s)])
-        pygame.draw.rect(screen, (18, 18, 18), (int(rx - 2 * s), int(ry + 1 * s), max(4, int(6 * s)), max(5, int(7 * s))), border_radius=2)
-        draw_aa_circle(screen, (252, 252, 252), rx + 1 * s, ry + 4.5 * s, 2.0 * s)
-
-    elif hero_id == "magdalene":
-        # Blood-warden veil ribbons + chest cross + round buckler shield on left arm
-        draw_aa_poly(screen, (228, 228, 228), [(head_cx - 14 * s, head_cy - 10 * s), (head_cx - 19 * s, dy + 10 * s + wave), (head_cx - 11 * s, dy + 4 * s)])
-        draw_aa_poly(screen, (228, 228, 228), [(head_cx + 14 * s, head_cy - 10 * s), (head_cx + 19 * s, dy + 10 * s - wave), (head_cx + 11 * s, dy + 4 * s)])
-        pygame.draw.line(screen, (250, 250, 250), (int(x + sway_x), int(dy + 2 * s)), (int(x + sway_x), int(dy + 11 * s)), 2)
-        pygame.draw.line(screen, (250, 250, 250), (int(x - 4 * s + sway_x), int(dy + 6 * s)), (int(x + 4 * s + sway_x), int(dy + 6 * s)), 2)
-        draw_aa_circle(screen, (18, 18, 18), lx - 2 * s, ly, 6.2 * s)
-        draw_aa_circle(screen, (232, 232, 232), lx - 2 * s, ly, 4.4 * s)
-        draw_aa_circle(screen, (28, 28, 28), lx - 2 * s, ly, 1.8 * s)
-
-    elif hero_id == "cain":
-        # Rogue tricorn cap + chin bandana + twin curved daggers
-        draw_aa_poly(screen, (18, 18, 18), [(head_cx - 18 * s, head_cy - 11 * s), (head_cx - 6 * s, head_cy - 22 * s), (head_cx + 10 * s, head_cy - 20 * s), (head_cx + 18 * s, head_cy - 10 * s), (head_cx, head_cy - 8 * s)])
-        pygame.draw.line(screen, (216, 216, 216), (int(head_cx - 12 * s), int(head_cy - 11 * s)), (int(head_cx + 12 * s), int(head_cy - 11 * s)), 2)
-        for hx, hy, sd in ((lx, ly, -1), (rx, ry, 1)):
-            draw_aa_poly(screen, (16, 16, 16), [(hx, hy), (hx + sd * 10 * s, hy - 9 * s), (hx + sd * 5 * s, hy + 2 * s)])
-            draw_aa_poly(screen, (242, 242, 242), [(hx + sd * 1 * s, hy - 1 * s), (hx + sd * 9 * s, hy - 8 * s), (hx + sd * 4.5 * s, hy + 1 * s)])
-
-    elif hero_id == "lazarus":
-        # Funerary mummy linen wraps across torso & glowing forehead ash-brand
-        for wy in (2, 7, 12):
-            pygame.draw.line(screen, (232, 232, 232), (int(x - 10 * s + sway_x), int(dy + wy * s)), (int(x + 10 * s + sway_x), int(dy + (wy - 2) * s)), 2)
-        draw_aa_poly(screen, (226, 226, 226), [(rx, ry), (rx + 7 * s, ry + 9 * s + wave), (rx + 2 * s, ry + 11 * s)])
-        draw_aa_circle(screen, (255, 255, 255), head_cx, head_cy - 11 * s, 2.2 * s)
-
-    elif hero_id == "samson":
-        # Spiked iron pauldrons + trailing headband tails + heavy battle-axe
-        for sd in (-1, 1):
-            px_s = x + sd * 12 * s + sway_x
-            draw_aa_poly(screen, (16, 16, 16), [(px_s - sd * 3 * s, dy - 2), (px_s + sd * 7 * s, dy - 7 * s), (px_s + sd * 5 * s, dy + 4 * s)])
-            draw_aa_poly(screen, (206, 206, 206), [(px_s - sd * 2 * s, dy - 1), (px_s + sd * 5 * s, dy - 5 * s), (px_s + sd * 3.5 * s, dy + 3 * s)])
-        draw_aa_poly(screen, (236, 236, 236), [(head_cx - 14 * s, head_cy - 9 * s), (head_cx - 24 * s, head_cy - 5 * s + wave), (head_cx - 20 * s, head_cy - 1 * s + wave)])
-        pygame.draw.line(screen, (20, 20, 20), (int(rx), int(ry + 6 * s)), (int(rx + 8 * s), int(ry - 16 * s)), 4)
-        pygame.draw.line(screen, (214, 214, 214), (int(rx), int(ry + 6 * s)), (int(rx + 8 * s), int(ry - 16 * s)), 2)
-        draw_aa_poly(screen, (242, 242, 242), [(rx + 7 * s, ry - 15 * s), (rx + 17 * s, ry - 19 * s), (rx + 15 * s, ry - 8 * s), (rx + 5 * s, ry - 10 * s)])
-
-    elif hero_id == "eve":
-        # Pointed raven-witch hat + feathered collar + perched shoulder crow silhouette
-        draw_aa_ellipse(screen, (14, 14, 14), head_cx, head_cy - 13 * s, 20 * s, 4.8 * s)
-        draw_aa_poly(screen, (14, 14, 14), [(head_cx - 12 * s, head_cy - 13 * s), (head_cx - 2 * s, head_cy - 34 * s), (head_cx + 12 * s, head_cy - 13 * s)])
-        pygame.draw.line(screen, (220, 220, 220), (int(head_cx - 10 * s), int(head_cy - 14 * s)), (int(head_cx + 10 * s), int(head_cy - 14 * s)), 2)
-        draw_aa_circle(screen, (18, 18, 18), lx - 1 * s, dy - 4 * s, 3.8 * s)
-        draw_aa_circle(screen, (248, 248, 248), lx - 2 * s, dy - 4.5 * s, 1.0 * s)
-
-    elif hero_id == "judas":
-        # High inquisitor collar + floating open grimoire beside right hand
-        draw_aa_poly(screen, (16, 16, 16), [(x - 13 * s + sway_x, dy - 1), (x - 16 * s + sway_x, dy - 10 * s), (x - 6 * s + sway_x, dy - 3 * s)])
-        draw_aa_poly(screen, (16, 16, 16), [(x + 13 * s + sway_x, dy - 1), (x + 16 * s + sway_x, dy - 10 * s), (x + 6 * s + sway_x, dy - 3 * s)])
-        bx, by = rx + 6 * s, ry - 7 * s + wave * 0.7
-        pygame.draw.rect(screen, (16, 16, 16), (int(bx - 6 * s), int(by - 5 * s), max(6, int(12 * s)), max(5, int(10 * s))), border_radius=2)
-        pygame.draw.rect(screen, (242, 242, 242), (int(bx - 4.5 * s), int(by - 3.5 * s), max(4, int(9 * s)), max(3, int(7 * s))), border_radius=1)
-        pygame.draw.line(screen, (28, 28, 28), (int(bx), int(by - 4 * s)), (int(bx), int(by + 4 * s)), 1)
-
-    elif hero_id == "bethany":
-        # Scholar's white ribbon stole + floating glowing candle sparks
-        pygame.draw.line(screen, (248, 248, 248), (int(x - 5 * s + sway_x), int(dy)), (int(x - 6 * s + sway_x), int(dy + 13 * s)), 2)
-        pygame.draw.line(screen, (248, 248, 248), (int(x + 5 * s + sway_x), int(dy)), (int(x + 6 * s + sway_x), int(dy + 13 * s)), 2)
-        for sd in (-1, 1):
-            draw_aa_circle(screen, (252, 252, 252), x + sd * 18 * s, head_cy - 6 * s + sd * wave, 2.6 * s)
-
-    elif hero_id == "apollyon":
-        # Cracked void-stone mask fissure + orbiting obsidian shoulder shards
-        pygame.draw.line(screen, (252, 252, 252), (int(head_cx), int(head_cy - 14 * s)), (int(head_cx + 2 * s), int(head_cy - 5 * s)), 2)
-        pygame.draw.line(screen, (252, 252, 252), (int(head_cx + 2 * s), int(head_cy - 5 * s)), (int(head_cx - 1 * s), int(head_cy + 4 * s)), 1)
-        for sd in (-1, 1):
-            sx = x + sd * 19 * s
-            sy = dy - 4 * s + sd * wave
-            draw_aa_poly(screen, (14, 14, 14), [(sx, sy - 7 * s), (sx + sd * 4 * s, sy), (sx, sy + 7 * s), (sx - sd * 3 * s, sy)])
-            draw_aa_poly(screen, (210, 210, 210), [(sx, sy - 4 * s), (sx + sd * 2 * s, sy), (sx, sy + 4 * s)])
-
-    elif hero_id == "keeper":
-        # Battered merchant bowler hat + silver cane + coin pouch
-        pygame.draw.rect(screen, (16, 16, 16), (int(head_cx - 16 * s), int(head_cy - 16 * s), max(12, int(32 * s)), max(3, int(4.5 * s))), border_radius=2)
-        draw_aa_ellipse(screen, (28, 28, 28), head_cx, head_cy - 19 * s, 11 * s, 6.5 * s)
-        pygame.draw.line(screen, (236, 236, 236), (int(rx + 2 * s), int(ry - 8 * s)), (int(rx + 2 * s), int(ry + 12 * s)), 2)
-        draw_aa_circle(screen, (248, 248, 248), rx + 2 * s, ry - 9 * s, 2.6 * s)
-
-    elif hero_id == "nocturne":
-        # Long flowing shadow scarf + twin reversed kunai blades
-        draw_aa_poly(screen, (24, 24, 24), [(x - 8 * s, dy + 1), (x - 24 * s, dy + 9 * s + wave), (x - 18 * s, dy + 14 * s + wave), (x - 4 * s, dy + 5 * s)])
-        for hx, hy, sd in ((lx, ly, -1), (rx, ry, 1)):
-            pygame.draw.line(screen, (248, 248, 248), (int(hx), int(hy)), (int(hx + sd * 11 * s), int(hy + 6 * s)), 2)
-
-    elif hero_id == "alchemist":
-        # Wide plague-chemist brimmed hat + 3 glowing chest vials + bubbling flask
-        draw_aa_ellipse(screen, (20, 20, 20), head_cx, head_cy - 14 * s, 19 * s, 4.5 * s)
-        pygame.draw.rect(screen, (34, 34, 34), (int(head_cx - 10 * s), int(head_cy - 24 * s), max(8, int(20 * s)), max(6, int(10 * s))), border_radius=3)
-        for vi in (-5, 0, 5):
-            draw_aa_circle(screen, (248, 248, 248), x + vi * s + sway_x, dy + (6 + vi * 0.4) * s, 1.8 * s)
-        draw_aa_circle(screen, (16, 16, 16), rx + 3 * s, ry + 1 * s, 4.8 * s)
-        draw_aa_circle(screen, (244, 244, 244), rx + 3 * s, ry + 2 * s, 3.1 * s)
-
-    elif hero_id == "forgotten":
-        # Ribbed bone-cage cuirass on chest
-        for rby in (2, 6, 10):
-            pygame.draw.line(screen, (244, 244, 244), (int(x - 8 * s + sway_x), int(dy + rby * s)), (int(x + 8 * s + sway_x), int(dy + rby * s)), 2)
-        pygame.draw.line(screen, (244, 244, 244), (int(x + sway_x), int(dy + 1 * s)), (int(x + sway_x), int(dy + 12 * s)), 2)
-
-    elif hero_id == "chrono":
-        # Clockwork astrolabe gear ring behind head + hourglass staff
-        draw_aa_ring(screen, (230, 230, 230), head_cx, head_cy - 2 * s, int(round(20 * s)), 1)
-        for ti in range(4):
-            ang = idle_phase * 0.45 + ti * (math.pi * 0.5)
-            draw_aa_circle(screen, (248, 248, 248), head_cx + math.cos(ang) * 20 * s, head_cy - 2 * s + math.sin(ang) * 20 * s, 1.8 * s)
-        pygame.draw.line(screen, (236, 236, 236), (int(rx + 2 * s), int(ry - 14 * s)), (int(rx + 2 * s), int(ry + 10 * s)), 2)
-        draw_aa_ring(screen, (248, 248, 248), rx + 2 * s, ry - 15 * s, max(3, int(4 * s)), 1)
-
-    elif hero_id == "warden":
-        # Greathelm crest plume + riveted tower shield + iron spear
-        draw_aa_poly(screen, (238, 238, 238), [(head_cx - 3 * s, head_cy - 16 * s), (head_cx, head_cy - 28 * s), (head_cx + 8 * s, head_cy - 20 * s), (head_cx + 3 * s, head_cy - 15 * s)])
-        pygame.draw.rect(screen, (16, 16, 16), (int(lx - 7 * s), int(ly - 8 * s), max(6, int(11 * s)), max(10, int(17 * s))), border_radius=3)
-        pygame.draw.rect(screen, (206, 206, 206), (int(lx - 5.5 * s), int(ly - 6.5 * s), max(4, int(8 * s)), max(8, int(14 * s))), border_radius=2)
-        pygame.draw.line(screen, (238, 238, 238), (int(rx + 3 * s), int(ry + 11 * s)), (int(rx + 3 * s), int(ry - 20 * s)), 2)
-        draw_aa_poly(screen, (250, 250, 250), [(rx, ry - 19 * s), (rx + 3 * s, ry - 27 * s), (rx + 6 * s, ry - 19 * s)])
-
-    elif hero_id == "veil":
-        # Flowing translucent phantom veil + floating mirror shard
-        draw_aa_poly(screen, (224, 224, 224), [(head_cx - 15 * s, head_cy - 12 * s), (head_cx - 22 * s, dy + 16 * s + wave), (head_cx - 12 * s, dy + 12 * s)])
-        draw_aa_poly(screen, (224, 224, 224), [(head_cx + 15 * s, head_cy - 12 * s), (head_cx + 22 * s, dy + 16 * s - wave), (head_cx + 12 * s, dy + 12 * s)])
-        draw_aa_poly(screen, (252, 252, 252), [(rx + 6 * s, ry - 10 * s + wave), (rx + 10 * s, ry - 4 * s + wave), (rx + 6 * s, ry + 2 * s + wave), (rx + 2 * s, ry - 4 * s + wave)])
-
-    elif hero_id == "seraph":
-        # Double radiant halo + spear of light
-        draw_aa_ellipse(screen, (252, 252, 252), head_cx, head_cy - 25 * s, 16 * s, 3.2 * s)
-        draw_aa_ellipse(screen, (24, 24, 24), head_cx, head_cy - 25 * s, 11 * s, 1.8 * s)
-        pygame.draw.line(screen, (252, 252, 252), (int(rx + 3 * s), int(ry + 10 * s)), (int(rx + 3 * s), int(ry - 22 * s)), 2)
-
-    elif hero_id == "maelstrom":
-        # Twin crackling storm-coil collar antennas + orbiting spark nodes
-        for sd in (-1, 1):
-            pygame.draw.line(screen, (238, 238, 238), (int(x + sd * 11 * s), int(dy - 2)), (int(x + sd * 17 * s), int(dy - 14 * s)), 2)
-            draw_aa_circle(screen, (255, 255, 255), x + sd * 17 * s, dy - 15 * s + sd * wave * 0.4, 2.5 * s)
-        pygame.draw.line(screen, (252, 252, 252), (int(x - 16 * s), int(dy - 15 * s)), (int(head_cx), int(head_cy - 22 * s + wave * 0.5)), 1)
-        pygame.draw.line(screen, (252, 252, 252), (int(head_cx), int(head_cy - 22 * s + wave * 0.5)), (int(x + 16 * s), int(dy - 15 * s)), 1)
-
-    elif hero_id == "lost":
-        # Floating broken spectral chain links near hands
-        for sd in (-1, 1):
-            draw_aa_ring(screen, (234, 234, 234), x + sd * 18 * s, dy + 8 * s + sd * wave, max(2, int(3 * s)), 1)
-            draw_aa_ring(screen, (200, 200, 200), x + sd * 21 * s, dy + 13 * s + sd * wave, max(2, int(2.6 * s)), 1)
 
 

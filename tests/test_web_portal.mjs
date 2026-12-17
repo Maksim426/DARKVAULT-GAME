@@ -261,10 +261,12 @@ test('web_local_moderation.mjs supports local anketa CRUD, approval catalog, and
   assert.equal(loadLocalSubmissions(mockStorage).length, 0);
 });
 
-test('index.html has zero Firebase runtime imports and Vite LICENSE middleware is configured', async () => {
+test('index.html wires Account & Progress tab, local moderation, and Vite LICENSE middleware', async () => {
   const fs = await import('node:fs');
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.equal(/firebase/i.test(html), false, 'index.html should have zero Firebase references');
+  assert.ok(html.includes('tab-btn-account'), 'index.html should include Account tab button');
+  assert.ok(html.includes('panel-account'), 'index.html should include Account & Progress panel');
+  assert.ok(html.includes('./src/accountPanel.ts'), 'index.html should mount src/accountPanel.ts');
   assert.ok(html.includes('web_local_moderation.mjs'), 'index.html should import web_local_moderation.mjs');
 
   assert.ok(html.includes('https://darkvault-1.ai.studio/'), 'index.html should reference canonical site URL');
@@ -291,6 +293,23 @@ test('index.html has zero Firebase runtime imports and Vite LICENSE middleware i
   assert.ok(html.includes('id="support-fab"'), 'index.html should include floating circular support button');
   assert.ok(html.includes('id="support-popover"'), 'index.html should include floating support popover');
   assert.ok(html.includes('.dvmod'), 'index.html should support .dvmod mod files');
+  for (const authId of [
+    'id="auth-modal"',
+    'id="auth-tab-register"',
+    'id="auth-tab-login"',
+    'id="auth-tab-guest"',
+    'id="reg-username-input"',
+    'id="reg-email-input"',
+    'id="reg-password-input"',
+    'id="reg-confirm-input"',
+    'id="btn-auth-register"',
+    'id="btn-auth-login"',
+    'id="btn-auth-guest"',
+    'id="acc-guest-banner"',
+    'id="btn-acc-bind-guest"',
+  ]) {
+    assert.ok(html.includes(authId), `index.html should contain ${authId}`);
+  }
 });
 
 

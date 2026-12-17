@@ -771,11 +771,15 @@ def get_hero_unlock_progress(hero_id, acc_or_stats):
     if h.get("id") != hero_id or h.get("starter", True):
         return True, 1, 1
     unlock = h.get("unlock")
+    target = max(1, int(unlock.get("target", 1))) if isinstance(unlock, dict) else 1
+    if isinstance(acc_or_stats, dict):
+        explicit_heroes = acc_or_stats.get("unlocked_heroes")
+        if isinstance(explicit_heroes, (list, tuple, set)) and hero_id in explicit_heroes:
+            return True, target, target
     if not isinstance(unlock, dict):
         return True, 1, 1
     stats, _ = _extract_stats_and_ach(acc_or_stats)
     stat_key = unlock.get("stat", "")
-    target = max(1, int(unlock.get("target", 1)))
     val = stats.get(stat_key, 0)
     if isinstance(val, list):
         cur = len(val)

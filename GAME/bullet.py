@@ -17,11 +17,13 @@ from settings import (
     get_shadow_surf,
     gray,
     m,
+    register_render_cache,
     render_4x_smooth,
+    render_text_cached,
 )
 
 
-_ENEMY_PROJ_CACHE = {}
+_ENEMY_PROJ_CACHE = register_render_cache({})
 
 
 def _get_enemy_proj_sprite(r):
@@ -266,6 +268,73 @@ class MuzzleFlashParticle:
         draw_aa_circle(screen, (255, 255, 255), self.x + ux * 1.8, self.y + uy * 1.8, max(1.5, ln * 0.22))
 
 
+_DMG_FONT_CACHE = register_render_cache({})
+
+
+def _get_dmg_font(size, bold=False):
+    key = (int(size), bool(bold))
+    cached = _DMG_FONT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    _prune_cache(_DMG_FONT_CACHE, 16)
+    try:
+        f = pygame.font.SysFont("dejavusans,liberationsans,arial,helvetica,sans-serif", int(size), bold=bool(bold))
+    except Exception:
+        f = pygame.font.Font(None, max(12, int(size)))
+    _DMG_FONT_CACHE[key] = f
+    return f
+
+
+class DamageNumberParticle:
+    def __init__(self, x, y, amount, is_crit=False, is_counter=False, is_armor_pierce=False, is_shockwave=False):
+        self.x = float(x) + random.uniform(-8.0, 8.0)
+        self.y = float(y) - random.uniform(6.0, 14.0)
+        self.vx = random.uniform(-0.32, 0.32)
+        self.vy = -1.65 if (is_crit or is_counter) else -1.25
+        val = max(0.1, float(amount))
+        num_txt = f"{val:.1f}" if abs(val - round(val)) >= 0.05 else f"{int(round(val))}"
+        prefix = "*" if is_shockwave else ""
+        suffix = ""
+        if is_crit:
+            suffix += "!"
+        if is_counter:
+            suffix += " ^"
+        elif is_armor_pierce:
+            suffix += " AP"
+        self.text = f"{prefix}{num_txt}{suffix}"
+        self.is_crit = bool(is_crit or is_counter)
+        self.is_counter = bool(is_counter)
+        self.is_shockwave = bool(is_shockwave)
+        self.life = 34.0 if self.is_crit else 26.0
+        self.max_life = self.life
+        self.alive = True
+        self._font = _get_dmg_font(18 if self.is_crit else 14, bold=self.is_crit)
+
+    def update(self, dt=1.0):
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vy *= 0.93 ** dt
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+
+    def draw(self, screen):
+        if not self.alive:
+            return
+        ratio = max(0.0, min(1.0, self.life / max(1.0, self.max_life)))
+        base_lum = 252 if (self.is_crit or self.is_shockwave) else 232
+        lum = int(max(96, base_lum * (0.45 + 0.55 * ratio)))
+        fg = render_text_cached(self._font, self.text, (lum, lum, lum))
+        bg = render_text_cached(self._font, self.text, (10, 10, 10))
+        tx = int(round(self.x - fg.get_width() * 0.5))
+        ty = int(round(self.y - fg.get_height() * 0.5))
+        screen.blit(bg, (tx - 1, ty))
+        screen.blit(bg, (tx + 1, ty))
+        screen.blit(bg, (tx, ty - 1))
+        screen.blit(bg, (tx, ty + 1))
+        screen.blit(fg, (tx, ty))
+
+
 class Projectile:
     def __init__(
         self,
@@ -305,6 +374,7 @@ class Projectile:
         armor_pierce=0.0,
         knockback_mult=1.0,
         can_hit_owner=False,
+        is_crit=False,
     ):
         self.x = float(x)
         self.y = float(y)
@@ -337,6 +407,7 @@ class Projectile:
         self.armor_pierce = float(armor_pierce)
         self.knockback_mult = float(knockback_mult)
         self.can_hit_owner = bool(can_hit_owner)
+        self.is_crit = bool(is_crit)
         self.bounces_done = 0
         self.owner_hit_grace = 0.0
         self.ricochet_spark = False
@@ -368,15 +439,21 @@ class Projectile:
             self.trail.pop(0)
         self.trail.append((self.x, self.y))
 
+        if not (math.isfinite(self.x) and math.isfinite(self.y) and math.isfinite(self.vx) and math.isfinite(self.vy)):
+            self.alive = False
+            return
+
         if self.homing and enemies:
             best_e = None
-            best_d = 210.0
+            best_d2 = 210.0 * 210.0
             for e in enemies:
                 if not getattr(e, "alive", True) or id(e) in self.hit_ids:
                     continue
-                d = math.hypot(e.x - self.x, e.y - self.y)
-                if d < best_d:
-                    best_d = d
+                dx_h = e.x - self.x
+                dy_h = e.y - self.y
+                d2 = dx_h * dx_h + dy_h * dy_h
+                if d2 < best_d2:
+                    best_d2 = d2
                     best_e = e
             if best_e is not None:
                 spd = math.hypot(self.vx, self.vy) or 6.5
@@ -430,73 +507,88 @@ class Projectile:
             wx_off = px * wv
             wy_off = py * wv
 
-        nx = self.x + self.vx * dt + wx_off
-        ny = self.y + self.vy * dt + wy_off
-        self.traveled += math.hypot(nx - self.x, ny - self.y)
-        self.x = nx
-        self.y = ny
-
-        if self.lobbed:
-            prog = min(1.0, self.traveled / max(1.0, self.max_range))
-            self.air_z = math.sin(prog * math.pi) * self.lob_peak
-        else:
-            self.air_z = 0.0
+        dx_tot = self.vx * dt + wx_off
+        dy_tot = self.vy * dt + wy_off
+        step_dist = math.hypot(dx_tot, dy_tot)
+        max_sub = max(5.0, self.radius * 0.9)
+        n_sub = max(1, min(6, int(math.ceil(step_dist / max_sub)))) if (step_dist > max_sub and not self.spectral) else 1
+        sub_dx = dx_tot / n_sub
+        sub_dy = dy_tot / n_sub
+        sub_travel = step_dist / n_sub
 
         hit_wall = False
         did_bounce = False
-        if self.x - self.radius < PLAYABLE_LEFT:
-            self.x = PLAYABLE_LEFT + self.radius
-            if self.bounces_left > 0:
-                self.vx = abs(self.vx)
-                self.bounces_left -= 1
-                did_bounce = True
-            else:
-                hit_wall = True
-        elif self.x + self.radius > PLAYABLE_RIGHT:
-            self.x = PLAYABLE_RIGHT - self.radius
-            if self.bounces_left > 0:
-                self.vx = -abs(self.vx)
-                self.bounces_left -= 1
-                did_bounce = True
-            else:
-                hit_wall = True
+        pad_r = max(2, int(round(self.radius * 0.65)))
+        for _sub in range(n_sub):
+            self.x += sub_dx
+            self.y += sub_dy
+            self.traveled += sub_travel
 
-        if self.y - self.radius < PLAYABLE_TOP:
-            self.y = PLAYABLE_TOP + self.radius
-            if self.bounces_left > 0:
-                self.vy = abs(self.vy)
-                self.bounces_left -= 1
-                did_bounce = True
+            if self.lobbed:
+                prog = min(1.0, self.traveled / max(1.0, self.max_range))
+                self.air_z = math.sin(prog * math.pi) * self.lob_peak
             else:
-                hit_wall = True
-        elif self.y + self.radius > PLAYABLE_BOTTOM:
-            self.y = PLAYABLE_BOTTOM - self.radius
-            if self.bounces_left > 0:
-                self.vy = -abs(self.vy)
-                self.bounces_left -= 1
-                did_bounce = True
-            else:
-                hit_wall = True
+                self.air_z = 0.0
 
-        if not self.spectral and self.air_z < 12.0 and not hit_wall and room is not None:
-            for obs in room.obstacles:
-                if not obs.alive or not obs.blocks_shots:
-                    continue
-                if obs.rect.collidepoint(self.x, self.y):
-                    if obs.kind in ("poop", "urn", "barrier", "turret", "broken_wall", "crate"):
-                        obs.damage(1)
-                    if self.bounces_left > 0:
-                        if abs(self.x - obs.rect.centerx) > abs(self.y - obs.rect.centery):
-                            self.vx = -self.vx
-                            self.x += 4.0 if self.vx > 0 else -4.0
+            if self.x - self.radius < PLAYABLE_LEFT:
+                self.x = PLAYABLE_LEFT + self.radius
+                if self.bounces_left > 0:
+                    self.vx = abs(self.vx)
+                    self.bounces_left -= 1
+                    did_bounce = True
+                else:
+                    hit_wall = True
+            elif self.x + self.radius > PLAYABLE_RIGHT:
+                self.x = PLAYABLE_RIGHT - self.radius
+                if self.bounces_left > 0:
+                    self.vx = -abs(self.vx)
+                    self.bounces_left -= 1
+                    did_bounce = True
+                else:
+                    hit_wall = True
+
+            if self.y - self.radius < PLAYABLE_TOP:
+                self.y = PLAYABLE_TOP + self.radius
+                if self.bounces_left > 0:
+                    self.vy = abs(self.vy)
+                    self.bounces_left -= 1
+                    did_bounce = True
+                else:
+                    hit_wall = True
+            elif self.y + self.radius > PLAYABLE_BOTTOM:
+                self.y = PLAYABLE_BOTTOM - self.radius
+                if self.bounces_left > 0:
+                    self.vy = -abs(self.vy)
+                    self.bounces_left -= 1
+                    did_bounce = True
+                else:
+                    hit_wall = True
+
+            if not self.spectral and self.air_z < 12.0 and not hit_wall and room is not None:
+                for obs in room.obstacles:
+                    if not obs.alive or not obs.blocks_shots:
+                        continue
+                    rx = max(obs.rect.left, min(self.x, obs.rect.right))
+                    ry = max(obs.rect.top, min(self.y, obs.rect.bottom))
+                    ox = self.x - rx
+                    oy = self.y - ry
+                    if ox * ox + oy * oy <= pad_r * pad_r:
+                        if obs.kind in ("poop", "urn", "barrier", "turret", "broken_wall", "crate"):
+                            obs.damage(1)
+                        if self.bounces_left > 0:
+                            if abs(self.x - obs.rect.centerx) > abs(self.y - obs.rect.centery):
+                                self.vx = -self.vx
+                                self.x += 4.0 if self.vx > 0 else -4.0
+                            else:
+                                self.vy = -self.vy
+                                self.y += 4.0 if self.vy > 0 else -4.0
+                            self.bounces_left -= 1
+                            did_bounce = True
                         else:
-                            self.vy = -self.vy
-                            self.y += 4.0 if self.vy > 0 else -4.0
-                        self.bounces_left -= 1
-                        did_bounce = True
-                    else:
-                        hit_wall = True
-                    break
+                            hit_wall = True
+                        break
+            if hit_wall or did_bounce:
+                break
 
         if did_bounce:
             self.bounces_done += 1

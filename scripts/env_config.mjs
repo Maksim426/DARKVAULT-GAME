@@ -216,10 +216,20 @@ export function resolveDarkVaultEnv(rawEnv = process.env, options = {}) {
     warnings.push("GEMINI_API_KEY не задан — для анонсов и ответов ботов используется шаблонный режим.");
   }
 
+  const capabilities = {
+    aiMode: geminiApiKey ? "gemini" : "template_engine",
+    telegramMode: telegramBotToken ? "live" : "local_simulator",
+    vkMode: vkGroupToken ? "live" : "local_simulator",
+    itchMode: butlerApiKey ? "butler_auto" : "github_releases_only",
+    webhookSecurityMode: telegramWebhookSecret ? "token_verified" : "local_dev",
+    vkSecurityMode: vkSecret ? "secret_verified" : "confirmation_only",
+  };
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
+    capabilities,
     env,
   };
 }
