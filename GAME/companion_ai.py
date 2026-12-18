@@ -186,22 +186,119 @@ COMPANION_ARCHETYPES = {
 }
 
 
-class NpcCompanion:
-    """Recruited NPC squadmate with hazard avoidance, attack cooldowns, and tactical commands."""
+def find_free_companion_pos(player, room=None, slot_index=0, base_dist=44.0, occupied=None, radius=15.0):
+    """Find a valid free playable coordinate near player, clear of walls, blocking obstacles, hazards, and sibling companions."""
+    pad = float(radius) + 10.0
+    min_x, max_x = PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad
+    min_y, max_y = PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad
+    px = clamp(float(getattr(player, "x", (min_x + max_x) * 0.5)), min_x, max_x)
+    py = clamp(float(getattr(player, "y", (min_y + max_y) * 0.5)), min_y, max_y)
+    # Prefer positions pointing toward the room center when player is near a doorway/wall
+    rcx = (PLAYABLE_LEFT + PLAYABLE_RIGHT) * 0.5
+    rcy = (PLAYABLE_TOP + PLAYABLE_BOTTOM) * 0.5
+    base_ang = math.atan2(rcy - py, rcx - px)
+    if abs(rcx - px) < 20.0 and abs(rcy - py) < 20.0:
+        base_ang = 2.35
+    slot_offsets = (0.0, 0.72, -0.72, 1.44, -1.44, 2.15, -2.15, math.pi)
+    start_idx = int(slot_index) % len(slot_offsets)
+    ordered_offs = slot_offsets[start_idx:] + slot_offsets[:start_idx]
+    obstacles = [o for o in getattr(room, "obstacles", ()) if getattr(o, "alive", False) and getattr(o, "blocks_movement", False)] if room is not None else []
+    hazards = [h for h in getattr(room, "floor_hazards", ()) if getattr(h, "alive", False)] if room is not None else []
+    taken = list(occupied or ())
 
-    def __init__(self, npc_key, x, y, command="follow", slot_index=0):
+    def _is_clear(cx, cy, check_hazards=True):
+        if cx < min_x or cx > max_x or cy < min_y or cy > max_y:
+            return False
+        for obs in obstacles:
+            if obs.rect.inflate(int(radius * 2 + 6), int(radius * 2 + 6)).collidepoint(cx, cy):
+                return False
+        if check_hazards:
+            for hz in hazards:
+                hr = float(getattr(hz, "radius", 36.0)) + radius + 8.0
+                if (cx - hz.x) ** 2 + (cy - hz.y) ** 2 < hr * hr:
+                    return False
+        for tx, ty in taken:
+            if (cx - tx) ** 2 + (cy - ty) ** 2 < (radius * 2.1) ** 2:
+                return False
+        return True
+
+    for dist in (base_dist, base_dist + 22.0, base_dist + 46.0, 26.0):
+        for off in ordered_offs:
+            ang = base_ang + off
+            cx = clamp(px + math.cos(ang) * dist, min_x, max_x)
+            cy = clamp(py + math.sin(ang) * dist, min_y, max_y)
+            if _is_clear(cx, cy, check_hazards=True):
+                return cx, cy
+
+    # Fallback: ignore hazards but still avoid solid obstacles and walls
+    for dist in (base_dist, base_dist + 26.0, 24.0):
+        for off in ordered_offs:
+            ang = base_ang + off
+            cx = clamp(px + math.cos(ang) * dist, min_x, max_x)
+            cy = clamp(py + math.sin(ang) * dist, min_y, max_y)
+            if _is_clear(cx, cy, check_hazards=False):
+                return cx, cy
+
+    return px, py
+
+
+def reindex_companions(player):
+    """Remove dead companions, deduplicate by npc_key, enforce MAX_COMPANIONS, and assign contiguous slot_index."""
+    if player is None or not hasattr(player, "companions"):
+        return []
+    seen = set()
+    cleaned = []
+    for comp in player.companions:
+        if not getattr(comp, "alive", False):
+            continue
+        key = str(getattr(comp, "npc_key", "pale_wanderer"))
+        if key in seen:
+            comp.alive = False
+            continue
+        seen.add(key)
+        cleaned.append(comp)
+    if len(cleaned) > MAX_COMPANIONS:
+        for old_c in cleaned[:-MAX_COMPANIONS]:
+            old_c.alive = False
+        cleaned = cleaned[-MAX_COMPANIONS:]
+    for idx, comp in enumerate(cleaned):
+        comp.slot_index = idx
+    player.companions = cleaned
+    return cleaned
+
+
+def sync_companions_to_room(player, room):
+    """Strictly bind all active squad companions to player's new room on transitions, floor changes, or save loads."""
+    if player is None:
+        return []
+    if room is not None:
+        player.current_room = room
+    cleaned = reindex_companions(player)
+    occupied = []
+    for idx, comp in enumerate(cleaned):
+        comp.reset_for_room(player, room, slot_index=idx, occupied=occupied)
+        occupied.append((comp.x, comp.y))
+    return cleaned
+
+
+class NpcCompanion:
+    """Recruited NPC squadmate with hazard avoidance, attack cooldowns, room binding, and tactical commands."""
+
+    def __init__(self, npc_key, x, y, command="follow", slot_index=0, room_ref=None):
         self.npc_key = npc_key if npc_key in COMPANION_ARCHETYPES else "pale_wanderer"
         self.spec = COMPANION_ARCHETYPES[self.npc_key]
-        self.x = float(x)
-        self.y = float(y)
+        self.radius = 15.0
+        pad = self.radius + 8.0
+        self.x = clamp(float(x), PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad)
+        self.y = clamp(float(y), PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad)
         self.vx = 0.0
         self.vy = 0.0
-        self.radius = 15.0
         self.alive = True
         self.command = command if command in ("follow", "guard", "hold") else "follow"
-        self.hold_x = float(x)
-        self.hold_y = float(y)
+        self.hold_x = float(self.x)
+        self.hold_y = float(self.y)
         self.slot_index = int(slot_index)
+        self.room_ref = room_ref
         self.age = random.uniform(0.0, 6.28)
         self.attack_cd = random.uniform(8.0, 20.0)
         self.gcd_timer = 0.0
@@ -213,10 +310,64 @@ class NpcCompanion:
         self.hit_flash = 0.0
         self.dodged_hazards = 0
 
+    def reset_for_room(self, player, room, slot_index=None, occupied=None):
+        """Immediately relocate companion to a valid free tile near player and purge all stale room state."""
+        if slot_index is not None:
+            self.slot_index = int(slot_index)
+        self.room_ref = room
+        nx, ny = find_free_companion_pos(player, room, slot_index=self.slot_index, occupied=occupied, radius=self.radius)
+        self.x = nx
+        self.y = ny
+        self.vx = 0.0
+        self.vy = 0.0
+        self.hold_x = nx
+        self.hold_y = ny
+        if self.command == "hold":
+            self.command = "follow"
+        self.pending_target = None
+        self.telegraph_timer = 0.0
+        self.dodge_cd = 0.0
+        self.attack_cd = max(float(self.attack_cd), 10.0)
+        self.gcd_timer = max(float(self.gcd_timer), 4.0)
+
+    def _push_clear_of_obstacles(self, room):
+        """Keep companion strictly inside playable bounds and outside solid obstacle rects."""
+        pad = self.radius + 6.0
+        self.x = clamp(self.x, PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad)
+        self.y = clamp(self.y, PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad)
+        if room is None:
+            return
+        for obs in getattr(room, "obstacles", ()):
+            if not getattr(obs, "alive", False) or not getattr(obs, "blocks_movement", False):
+                continue
+            r = obs.rect
+            closest_x = clamp(self.x, r.left, r.right)
+            closest_y = clamp(self.y, r.top, r.bottom)
+            dx = self.x - closest_x
+            dy = self.y - closest_y
+            dist_sq = dx * dx + dy * dy
+            if dist_sq < self.radius * self.radius:
+                if dist_sq > 1e-4:
+                    dist = math.sqrt(dist_sq)
+                    push = self.radius - dist + 0.5
+                    self.x += (dx / dist) * push
+                    self.y += (dy / dist) * push
+                else:
+                    # Inside rect center: eject toward nearest edge
+                    ox = self.x - r.centerx
+                    oy = self.y - r.centery
+                    if abs(ox) >= abs(oy):
+                        self.x = (r.right + self.radius + 1.0) if ox >= 0 else (r.left - self.radius - 1.0)
+                    else:
+                        self.y = (r.bottom + self.radius + 1.0) if oy >= 0 else (r.top - self.radius - 1.0)
+        self.x = clamp(self.x, PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad)
+        self.y = clamp(self.y, PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad)
+
     def set_command(self, cmd):
         c = str(cmd or "").strip().lower()
         if c == "dismiss":
             self.alive = False
+            self.pending_target = None
             return "dismiss"
         if c in ("follow", "guard", "hold"):
             self.command = c
@@ -307,6 +458,7 @@ class NpcCompanion:
             lunge = min(56.0, max(16.0, d * 0.75))
             self.x = clamp(self.x + ux * lunge, PLAYABLE_LEFT + self.radius + 4, PLAYABLE_RIGHT - self.radius - 4)
             self.y = clamp(self.y + uy * lunge, PLAYABLE_TOP + self.radius + 4, PLAYABLE_BOTTOM - self.radius - 4)
+            self._push_clear_of_obstacles(room)
             hp_b = float(getattr(target, "hp", 0.0))
             try:
                 target.take_damage(dmg, ux * 3.8, uy * 3.8, armor_pierce=0.30)
@@ -355,6 +507,8 @@ class NpcCompanion:
     def update(self, player, room, enemies, enemy_projectiles=None, player_shots=None, particles=None, dt=1.0):
         if not self.alive or player is None:
             return
+        if room is not None and self.room_ref is not room:
+            self.reset_for_room(player, room)
         self.age += 0.09 * dt
         if self.hit_flash > 0.0:
             self.hit_flash = max(0.0, self.hit_flash - dt)
@@ -413,16 +567,31 @@ class NpcCompanion:
 
         self.vx = mvx
         self.vy = mvy
-        self.x = clamp(self.x + self.vx * dt, PLAYABLE_LEFT + self.radius + 6.0, PLAYABLE_RIGHT - self.radius - 6.0)
-        self.y = clamp(self.y + self.vy * dt, PLAYABLE_TOP + self.radius + 6.0, PLAYABLE_BOTTOM - self.radius - 6.0)
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self._push_clear_of_obstacles(room)
 
-        # Telegraph & fire with individual cooldowns + GCD
+        # Telegraph & fire with individual cooldowns + GCD (strictly validate target belongs to current room)
         if self.telegraph_timer > 0.0:
-            self.telegraph_timer = max(0.0, self.telegraph_timer - dt)
-            if self.telegraph_timer <= 0.0:
-                atk_tgt = self.pending_target if (self.pending_target is not None and getattr(self.pending_target, "alive", False)) else target
-                self.pending_target = None
-                self._execute_attack(player, atk_tgt, room, player_shots, particles)
+            cancelled = False
+            if self.pending_target is not None:
+                valid_tgt = False
+                if getattr(self.pending_target, "alive", False):
+                    if self.pending_target in (enemies or ()):
+                        valid_tgt = True
+                    elif room is not None and self.pending_target in getattr(room, "combat_totems", ()):
+                        valid_tgt = True
+                if not valid_tgt:
+                    self.pending_target = None
+                    self.telegraph_timer = 0.0
+                    cancelled = True
+            if not cancelled:
+                self.telegraph_timer = max(0.0, self.telegraph_timer - dt)
+                if self.telegraph_timer <= 0.0:
+                    atk_tgt = self.pending_target if (self.pending_target is not None and getattr(self.pending_target, "alive", False)) else target
+                    self.pending_target = None
+                    if atk_tgt is not None:
+                        self._execute_attack(player, atk_tgt, room, player_shots, particles)
         elif target is not None and self.attack_cd <= 0.0 and self.gcd_timer <= 0.0:
             reach = float(self.spec.get("range", 300.0)) + (60.0 if self.spec.get("style") == "melee" else 0.0)
             if math.hypot(target.x - self.x, target.y - self.y) <= reach:
@@ -485,16 +654,21 @@ def recruit_npc_companion(player, npc_key, room=None, source_obj=None):
         return None
     if not hasattr(player, "companions"):
         player.companions = []
+    cur_room = room if room is not None else getattr(player, "current_room", None)
+    active = reindex_companions(player)
     # Avoid duplicate companion of same npc_key if already present
-    for existing in player.companions:
-        if getattr(existing, "alive", False) and existing.npc_key == npc_key:
+    for existing in active:
+        if existing.npc_key == npc_key:
+            existing.room_ref = cur_room
             return existing
     if len(player.companions) >= MAX_COMPANIONS:
         player.companions.pop(0)
-    sx = float(getattr(source_obj, "x", player.x + 36.0)) if source_obj is not None else float(player.x + 36.0)
-    sy = float(getattr(source_obj, "y", player.y + 12.0)) if source_obj is not None else float(player.y + 12.0)
-    comp = NpcCompanion(npc_key, sx, sy, command="follow", slot_index=len(player.companions))
+        reindex_companions(player)
+    occ = [(c.x, c.y) for c in player.companions if getattr(c, "alive", False)]
+    sx, sy = find_free_companion_pos(player, cur_room, slot_index=len(player.companions), occupied=occ)
+    comp = NpcCompanion(npc_key, sx, sy, command="follow", slot_index=len(player.companions), room_ref=cur_room)
     player.companions.append(comp)
+    reindex_companions(player)
     if npc_key == "ancient_oracle":
         player.compass_reveal = True
     elif npc_key == "pale_wanderer":
@@ -528,7 +702,7 @@ def apply_companion_command(player, command, target_idx=None, lang="ru"):
 
     for c in targets:
         c.set_command(raw)
-    player.companions = [c for c in player.companions if getattr(c, "alive", False)]
+    reindex_companions(player)
 
     labels_ru = {
         "follow": "Отряд: СЛЕДОВАТЬ (Follow)",

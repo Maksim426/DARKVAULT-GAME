@@ -98,25 +98,40 @@ class TouchControls:
     def invalidate_layout(self):
         self._layout_key = None
 
+    def get_safe_insets(self, vw=None):
+        """Compute adaptive safe-area margins (left, right, top, bottom) for Android cutouts/notches/gesture bars."""
+        cur_vw = int(vw if vw is not None else get_view_width())
+        wide_extra = max(0, cur_vw - SCREEN_WIDTH)
+        if is_android():
+            # Reserve side inset for punch-hole/notch cameras on 20:9/21:9 devices and bottom inset for gesture bar
+            side_in = 36 if wide_extra >= 140 else (24 if wide_extra >= 60 else 16)
+            top_in = 14
+            bot_in = 18
+            return (side_in, side_in, top_in, bot_in)
+        if wide_extra >= 160:
+            return (18, 18, 8, 8)
+        return (6, 6, 6, 6)
+
     def _compute_base_layout(self, phone, vw):
+        safe_l, safe_r, safe_t, safe_b = self.get_safe_insets(vw)
         wide_extra = max(0, vw - SCREEN_WIDTH)
-        left_x = 122.0 if wide_extra >= 120 else 136.0
-        right_x = float(vw) - (122.0 if wide_extra >= 120 else (142.0 if phone else 138.0))
+        left_x = float(max(safe_l + 86, 122 if wide_extra >= 120 else 136))
+        right_x = float(min(vw - safe_r - 86, vw - (122 if wide_extra >= 120 else (142 if phone else 138))))
         if phone:
             stick_r = 64.0
             knob_r = 24.0
             btn_col_x = int(right_x - 190) if wide_extra >= 120 else int(right_x - 200)
             centers = {
-                "move": (left_x, 488.0),
-                "aim": (right_x, 490.0),
-                "dash": (btn_col_x, 534),
-                "jump": (btn_col_x, 620),
+                "move": (left_x, float(min(488, SCREEN_HEIGHT - safe_b - 84))),
+                "aim": (right_x, float(min(490, SCREEN_HEIGHT - safe_b - 84))),
+                "dash": (btn_col_x, 534 - min(10, safe_b // 2)),
+                "jump": (btn_col_x, min(620, SCREEN_HEIGHT - safe_b - 36)),
                 "bomb": (btn_col_x, 446),
                 "stealth": (int(right_x - 166), 366),
                 "relic": (int(right_x - 74), 366),
-                "melee": (int(right_x - 102), 608),
+                "melee": (int(right_x - 102), min(608, SCREEN_HEIGHT - safe_b - 38)),
                 "interact": (int(btn_col_x - 74), 446),
-                "pause": (vw - 242, 44),
+                "pause": (min(vw - safe_r - 34, vw - 242), max(safe_t + 30, 44)),
             }
             radii = {
                 "move": 66,
@@ -166,12 +181,13 @@ class TouchControls:
         effective_touch = bool(self.customizer_active or GAME_SETTINGS.get("touch_controls") == "on" or self.is_active())
         phone = is_phone_layout(effective_touch)
         vw = get_view_width()
+        safe_l, safe_r, safe_t, safe_b = self.get_safe_insets(vw)
         preset = str(GAME_SETTINGS.get("touch_layout_preset", "wide"))
         if preset not in TOUCH_LAYOUT_PRESETS:
             preset = "wide"
         custom_offsets = GAME_SETTINGS.get("touch_custom_offsets")
         custom_sig = tuple(sorted((str(k), tuple(v)) for k, v in custom_offsets.items() if isinstance(v, (list, tuple)) and len(v) == 2)) if (preset == "custom" and isinstance(custom_offsets, dict)) else ()
-        key = (phone, vw, preset, custom_sig)
+        key = (phone, vw, preset, custom_sig, safe_l, safe_r, safe_t, safe_b)
         if key == self._layout_key:
             return
         self._layout_key = key
@@ -200,11 +216,11 @@ class TouchControls:
                     except Exception:
                         pass
 
-        # Clamp all controls cleanly inside the entire screen view bounds (0 to vw, 0 to SCREEN_HEIGHT)
+        # Clamp all controls cleanly inside the safe-area bounds (avoiding Android cutouts/notches/gesture bars)
         for nid, (cx, cy) in list(centers.items()):
             r = radii[nid]
-            cx = clamp(cx, r, vw - r)
-            cy = clamp(cy, r, SCREEN_HEIGHT - r)
+            cx = clamp(cx, safe_l + r, vw - safe_r - r)
+            cy = clamp(cy, safe_t + r, SCREEN_HEIGHT - safe_b - r)
             centers[nid] = (cx, cy)
 
         self.move_base_default = (float(centers["move"][0]), float(centers["move"][1]))

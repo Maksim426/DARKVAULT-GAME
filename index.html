@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DarkVault — Подземелье Тьмы · Редактор кода &amp; Releases</title>
-  <meta name="description" content="Процедурный монохромный нуар-рогалик DarkVault: 22 героя, 123 артефакта, 66 боссов, 7 режимов, локальный и сетевой кооператив, редактор кода модов с ИИ-агентом и кроссплатформенные сборки." />
+  <title>DarkVault — Подземелье Тьмы · Alpha 2.7</title>
+  <meta name="description" content="Процедурный монохромный нуар-рогалик DarkVault: 22 героя, 123 артефакта, 66 боссов, 21 NPC со спутниками и присягами, авторские режимы, кооператив и кроссплатформенные сборки." />
   <meta property="og:title" content="DarkVault — Подземелье Тьмы" />
-  <meta property="og:description" content="Процедурный монохромный нуар-рогалик DarkVault: 22 героя, 123 артефакта, 66 боссов, 7 режимов, кооператив и встроенный IDE-редактор модов." />
+  <meta property="og:description" content="Процедурный монохромный нуар-рогалик DarkVault: 22 героя, 123 артефакта, 66 боссов, 21 NPC, присяги, авторские режимы и кооператив." />
   <meta property="og:url" content="https://darkvault-1.ai.studio/" />
   <link rel="canonical" href="https://darkvault-1.ai.studio/" />
   <script>
@@ -39,17 +39,17 @@
   </script>
   <style>
     :root {
-      --bg: #070707;
-      --panel: #101010;
-      --panel-alt: #151515;
-      --border: #3a3a3a;
-      --text: #f2f2f2;
-      --muted: #a6a6a6;
-      --dim: #7a7a7a;
-      --accent: #e5e5e5;
-      --ok: #9ed9b1;
-      --err: #e59898;
-      --warn: #e5c687;
+      --bg: #050505;
+      --panel: #0e0e0e;
+      --panel-alt: #141414;
+      --border: #3c3c3c;
+      --text: #f5f5f5;
+      --muted: #b0b0b0;
+      --dim: #787878;
+      --accent: #f0f0f0;
+      --ok: #ececec;
+      --err: #c8c8c8;
+      --warn: #d8d8d8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
@@ -195,11 +195,11 @@
     }
     .btn-secondary:hover { background: #222222; border-color: #6b6b6b; transform: translateY(-1px); }
     .btn-danger {
-      background: #231414;
-      color: var(--err);
-      border: 1px solid #593333;
+      background: #181818;
+      color: #e8e8e8;
+      border: 1px dashed #7a7a7a;
     }
-    .btn-danger:hover { background: #331b1b; border-color: #8c4a4a; }
+    .btn-danger:hover { background: #262626; border-color: #f0f0f0; color: #ffffff; }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -582,8 +582,8 @@
       font-size: 12.5px;
       color: var(--muted);
     }
-    .editor-status.valid { border-color: #2f523b; color: var(--ok); }
-    .editor-status.invalid { border-color: #663636; color: var(--err); }
+    .editor-status.valid { border-color: #dcdcdc; color: var(--ok); }
+    .editor-status.invalid { border-color: #787878; border-style: dashed; color: var(--err); }
     .modal-footer {
       display: flex;
       flex-wrap: wrap;
@@ -1346,7 +1346,7 @@
       <div class="hero-body">
         <h1>Подземелье Тьмы · DarkVault</h1>
         <p class="subtitle">
-          Процедурный монохромный нуар-рогалик с мягкими динамическими тенями по силуэту, 3-ударным ближним комбо с отражением снарядов, процедурным саундтреком (OST), 60 FPS на ПК, адаптивным широким режимом на Android (30 FPS) и встроенным IDE-редактором модов.
+          Процедурный монохромный нуар-рогалик с мягкими динамическими тенями по силуэту, комбо-системой, отрядом из 21 NPC, присягами, авторскими режимами, процедурным саундтреком (OST), 60 FPS на ПК и адаптивным режимом на Android (30 FPS).
         </p>
         <div class="stats-strip" aria-label="Ключевые показатели DarkVault">
           <div class="stat-cell">
@@ -2620,7 +2620,7 @@
       const metaSpan = document.createElement("span");
       metaSpan.className = "meta";
       const hookInfo = Array.isArray(sub.hooks) && sub.hooks.length ? ` · ${sub.hooks.join(", ")}` : "";
-      const sourceLabel = sub.source === "telegram" ? " · Telegram" : sub.source === "vk" ? " · ВК" : sub.source === "web" ? " · Сайт" : "";
+      const sourceLabel = sub.source === "telegram" ? " · Telegram" : sub.source === "web" ? " · Сайт" : "";
       metaSpan.textContent = `${sub.filename} · ${sub.authorName} · v${sub.version} · ${getCategoryLabel(sub.category)}${sourceLabel}${hookInfo}`;
 
       const statusSpan = document.createElement("span");

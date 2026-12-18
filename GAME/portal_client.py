@@ -212,17 +212,34 @@ class PortalClient:
         try:
             st, res = self._request("POST", f"{base_url}/api/auth/sync", payload, token=token)
             if 200 <= st < 300 and res.get("ok"):
-                return {"ok": True, "offline": False, "user": res.get("user")}
-            return {"ok": False, "offline": False, "error": res.get("error", "sync_failed")}
+                return {"ok": True, "offline": False, "status": st, "user": res.get("user")}
+            if st == 401:
+                acc["portal_token"] = ""
+                account_manager.save()
+            return {"ok": False, "offline": False, "status": st, "error": res.get("error", "sync_failed")}
         except Exception as exc:
             self._queue_outbox("sync_profile", acc["id"], payload)
             return {"ok": False, "offline": True, "queued": True, "error": str(exc)}
 
-    def login_or_register(self, account_manager, mode: str, username: str, email: str, password: str) -> dict:
+    def login_or_register(
+        self,
+        account_manager,
+        mode: str,
+        username: str,
+        email: str,
+        password: str,
+        target_account_id: str | None = None,
+    ) -> dict:
         base_url = get_portal_base_url(account_manager)
         endpoint = "/api/auth/register" if mode == "register" else "/api/auth/login"
         body = (
-            {"username": username, "email": email, "password": password, "displayName": username}
+            {
+                "username": username,
+                "email": email,
+                "password": password,
+                "confirmPassword": password,
+                "displayName": username,
+            }
             if mode == "register"
             else {"login": username or email, "password": password}
         )
@@ -232,16 +249,29 @@ class PortalClient:
                 user = res.get("user") or {}
                 token = str(res.get("token", "") or "")
                 if account_manager is not None:
-                    acc = account_manager.get_active()
-                    if not self._is_guest(acc):
+                    acc = None
+                    if target_account_id:
+                        acc = next(
+                            (a for a in getattr(account_manager, "accounts", []) if a.get("id") == target_account_id),
+                            None,
+                        )
+                    else:
+                        acc = account_manager.get_active()
+                    if acc is not None and not self._is_guest(acc):
                         acc["portal_uid"] = str(user.get("uid", "") or "")
                         acc["portal_token"] = token
                         acc["sync_enabled"] = True
                         account_manager.save()
-                return {"ok": True, "offline": False, "user": user, "token": token}
-            return {"ok": False, "offline": False, "error": res.get("error", "auth_failed")}
+                return {"ok": True, "offline": False, "status": st, "user": user, "token": token}
+            return {
+                "ok": False,
+                "offline": False,
+                "status": st,
+                "field": str(res.get("field", "") or ""),
+                "error": res.get("error", "auth_failed"),
+            }
         except Exception as exc:
-            return {"ok": False, "offline": True, "error": str(exc)}
+            return {"ok": False, "offline": True, "status": 0, "error": str(exc)}
 
     # ------------------------------------------------------------------
     # Public Profiles & Friends

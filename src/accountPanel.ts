@@ -51,6 +51,47 @@ function writePortalToken(token: string) {
   } catch (_) {}
 }
 
+const PORTAL_USERNAME_RE = /^[a-zA-Z0-9_.\-а-яА-ЯёЁ]{3,24}$/;
+const PORTAL_EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,120}\.[^\s@<>]{2,24}$/;
+
+async function readJsonSafe(res: Response): Promise<{ okJson: boolean; data: Record<string, any> | null }> {
+  const raw = await res.text();
+  if (!raw.trim()) return { okJson: false, data: null };
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? { okJson: true, data: parsed as Record<string, any> }
+      : { okJson: false, data: null };
+  } catch (_) {
+    return { okJson: false, data: null };
+  }
+}
+
+function formatGoogleAuthError(err: unknown): { message: string; tone: "err" | "muted" } {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code?: unknown }).code || "")
+      : "";
+  const msg = err instanceof Error ? err.message : String(err);
+  const combined = `${code} ${msg}`;
+  if (combined.includes("popup-closed-by-user") || combined.includes("cancelled-popup-request")) {
+    return { message: "Вход через Google отменён.", tone: "muted" };
+  }
+  if (combined.includes("popup-blocked")) {
+    return { message: "Браузер заблокировал окно входа Google. Разрешите всплывающие окна.", tone: "err" };
+  }
+  if (combined.includes("unauthorized-domain")) {
+    return { message: "Домен не авторизован для входа Google. Используйте вход по логину/паролю.", tone: "err" };
+  }
+  if (combined.includes("operation-not-allowed")) {
+    return { message: "Вход через Google сейчас отключён. Используйте регистрацию или вход по паролю.", tone: "err" };
+  }
+  if (combined.includes("network-request-failed")) {
+    return { message: "Нет связи с сервером Google. Проверьте интернет или продолжите как гость.", tone: "err" };
+  }
+  return { message: "Google-вход недоступен. Используйте регистрацию, вход по паролю или гостевой режим.", tone: "err" };
+}
+
 function initAccountPortal() {
   const elHeaderBtn = document.getElementById("btn-header-account") as HTMLButtonElement | null;
   const elSignInBtn = document.getElementById("btn-account-signin") as HTMLButtonElement | null;
@@ -986,9 +1027,9 @@ function initAccountPortal() {
       writePortalToken("");
       throw new Error("Сессия аккаунта истекла.");
     }
-    const data = await res.json();
+    const { data } = await readJsonSafe(res);
     if (!res.ok || !data?.ok) {
-      throw new Error(data?.error || "Не удалось синхронизировать с сервером.");
+      throw new Error(data?.error || `Не удалось синхронизировать с сервером (HTTP ${res.status}).`);
     }
     return normalizePlayerProgress(data.progress, data.user?.uid || currentProgress.uid);
   };
@@ -1127,32 +1168,37 @@ function initAccountPortal() {
   });
 
   elSignInBtn?.addEventListener("click", async () => {
+    elSignInBtn.disabled = true;
     try {
       setFeedback("Открываем окно входа Google...", "muted");
-      await signInWithGoogleAccount();
+      const user = await signInWithGoogleAccount();
+      guestMode = setGuestModeEnabled(false);
+      currentUser = { uid: user.uid, displayName: user.displayName, email: user.email };
+      renderProgress();
+      setFeedback("Вход через Google выполнен.", "ok");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("popup-closed")) {
-        setFeedback("Вход отменён пользователем.", "muted");
-      } else {
-        setFeedback("Не удалось выполнить вход (используется локальный профиль).", "err");
-      }
+      const formatted = formatGoogleAuthError(err);
+      setFeedback(formatted.message, formatted.tone);
+    } finally {
+      elSignInBtn.disabled = false;
     }
   });
 
   elAuthModalGoogleBtn?.addEventListener("click", async () => {
+    elAuthModalGoogleBtn.disabled = true;
     try {
       setModalStatus("Открываем окно входа Google...", "muted");
+      const user = await signInWithGoogleAccount();
       guestMode = setGuestModeEnabled(false);
-      await signInWithGoogleAccount();
+      currentUser = { uid: user.uid, displayName: user.displayName, email: user.email };
       closeAuthModal();
+      renderProgress();
+      setFeedback("Вход через Google выполнен.", "ok");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("popup-closed")) {
-        setModalStatus("Вход через Google отменён.", "muted");
-      } else {
-        setModalStatus("Google-вход недоступен. Используйте регистрацию или гостевой режим.", "err");
-      }
+      const formatted = formatGoogleAuthError(err);
+      setModalStatus(formatted.message, formatted.tone);
+    } finally {
+      elAuthModalGoogleBtn.disabled = false;
     }
   });
 
@@ -1204,7 +1250,7 @@ function initAccountPortal() {
   });
 
   elOpenAuthBtn?.addEventListener("click", () => {
-    openAuthModal(guestMode ? "register" : "register");
+    openAuthModal(guestMode ? "register" : "login");
   });
 
   elBindGuestBtn?.addEventListener("click", () => {
@@ -1245,11 +1291,11 @@ function initAccountPortal() {
     const confirm = elRegConfirm?.value || "";
 
     let hasErr = false;
-    if (!/^[a-zA-Z0-9_.\-а-яА-ЯёЁ]{3,24}$/.test(username)) {
+    if (!PORTAL_USERNAME_RE.test(username)) {
       if (elRegUserErr) elRegUserErr.textContent = "Логин: 3–24 символа (буквы, цифры, _, ., -).";
       hasErr = true;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    if (email.length > 120 || !PORTAL_EMAIL_RE.test(email)) {
       if (elRegEmailErr) elRegEmailErr.textContent = "Укажите корректный email.";
       hasErr = true;
     }
@@ -1283,13 +1329,19 @@ function initAccountPortal() {
           guestProgress: mergeGuest ? currentProgress : undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        const msg = data?.error || "Ошибка регистрации.";
+      const { okJson, data } = await readJsonSafe(res);
+      if (!res.ok || !okJson || !data?.ok) {
+        const msg =
+          data?.error ||
+          (res.ok && !okJson
+            ? "Сервер вернул некорректный ответ. Убедитесь, что портал запущен с backend API."
+            : `Ошибка регистрации (HTTP ${res.status}).`);
         if (data?.field === "username" && elRegUserErr) elRegUserErr.textContent = msg;
         if (data?.field === "email" && elRegEmailErr) elRegEmailErr.textContent = msg;
         if (data?.field === "password" && elRegPassErr) elRegPassErr.textContent = msg;
-        if (data?.field === "confirmPassword" && elRegConfirmErr) elRegConfirmErr.textContent = msg;
+        if ((data?.field === "confirmPassword" || data?.field === "confirm") && elRegConfirmErr) {
+          elRegConfirmErr.textContent = msg;
+        }
         setModalStatus(msg, "err");
         return;
       }
@@ -1324,7 +1376,7 @@ function initAccountPortal() {
     const password = elLoginPass?.value || "";
 
     let hasErr = false;
-    if (login.length < 3) {
+    if (!login) {
       if (elLoginIdentErr) elLoginIdentErr.textContent = "Введите логин или email.";
       hasErr = true;
     }
@@ -1351,9 +1403,15 @@ function initAccountPortal() {
           guestProgress: mergeGuest ? currentProgress : undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        const msg = data?.error || "Неверный логин или пароль.";
+      const { okJson, data } = await readJsonSafe(res);
+      if (!res.ok || !okJson || !data?.ok) {
+        const msg =
+          data?.error ||
+          (res.ok && !okJson
+            ? "Сервер вернул некорректный ответ. Убедитесь, что портал запущен с backend API."
+            : res.status === 401
+            ? "Неверный логин/почта или пароль."
+            : `Не удалось выполнить вход (HTTP ${res.status}).`);
         if (data?.field === "login" && elLoginIdentErr) elLoginIdentErr.textContent = msg;
         if (data?.field === "password" && elLoginPassErr) elLoginPassErr.textContent = msg;
         setModalStatus(msg, "err");
@@ -1431,15 +1489,16 @@ function initAccountPortal() {
       const res = await fetch("/api/auth/me", {
         headers: { Authorization: `Bearer ${portalToken}` },
       });
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
         portalToken = "";
         portalUser = null;
         writePortalToken("");
         renderProgress();
         return;
       }
-      const data = await res.json();
-      if (data?.ok && data.user) {
+      if (!res.ok) return;
+      const { okJson, data } = await readJsonSafe(res);
+      if (okJson && data?.ok && data.user) {
         portalUser = data.user;
         if (data.progress) {
           currentProgress = saveLocalAccountProgress(

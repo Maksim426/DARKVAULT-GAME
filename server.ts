@@ -421,10 +421,52 @@ export async function createDarkVaultApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "256kb" }));
+  app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError && "body" in (err as object)) {
+      res.status(400).json({ ok: false, error: "Некорректный JSON-запрос." });
+      return;
+    }
+    next(err);
+  });
+
+  const allowedOriginsEnv = new Set(
+    String(process.env.DARKVAULT_ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean)
+  );
+  const isAllowedAuthOrigin = (req: Request): string => {
+    const origin = String(req.header("origin") || "").trim().replace(/\/+$/, "");
+    if (!origin) return "";
+    if (allowedOriginsEnv.has(origin)) return origin;
+    try {
+      const parsed = new URL(origin);
+      const reqHost = String(req.header("host") || "").trim().toLowerCase();
+      if (reqHost && parsed.host.toLowerCase() === reqHost) return origin;
+      if (
+        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
+        (parsed.protocol === "http:" || parsed.protocol === "https:")
+      ) {
+        return origin;
+      }
+    } catch (_) {}
+    return "";
+  };
+
   app.use("/api", (req: Request, res: Response, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    if (req.path.startsWith("/auth")) {
+      const allowedOrigin = isAllowedAuthOrigin(req);
+      if (allowedOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+        res.setHeader("Vary", "Origin");
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    } else {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    }
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -492,7 +534,11 @@ export async function createDarkVaultApp() {
   };
 
   app.use("/api/auth", (req: Request, res: Response, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    const allowedOrigin = isAllowedAuthOrigin(req);
+    if (allowedOrigin) {
+      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      res.setHeader("Vary", "Origin");
+    }
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") {

@@ -177,6 +177,97 @@ class TestGameAuthGateFlow(_IsolatedDataMixin, unittest.TestCase):
         self.assertFalse(game.account_manager.is_active_guest())
         self.assertTrue(game.account_manager.can_sync_active())
 
+    def test_auth_gate_textinput_dedup_and_long_email(self):
+        q = _ensure_event_queue()
+        q.clear()
+
+        game = main_mod.Game()
+        game._open_auth_gate(tab=1, bind_guest=False, return_to_menu=False)
+        game.auth_active_field = "reg_email"
+        long_email = ("a" * 78) + "@darkvault.local"
+        # First event pair: KEYDOWN + matching TEXTINPUT must NOT double-type
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_x, mod=0, unicode="x"))
+        if hasattr(pygame, "TEXTINPUT"):
+            pygame.event.post(pygame.event.Event(pygame.TEXTINPUT, text="x"))
+        self.assertTrue(game.handle_events())
+        self.assertEqual(game.auth_fields["reg_email"], "x")
+        # Direct TEXTINPUT without KEYDOWN works (e.g. IME / Cyrillic / Android)
+        if hasattr(pygame, "TEXTINPUT"):
+            game.auth_fields["reg_email"] = ""
+            pygame.event.post(pygame.event.Event(pygame.TEXTINPUT, text=long_email))
+            self.assertTrue(game.handle_events())
+            self.assertEqual(game.auth_fields["reg_email"], long_email)
+            self.assertGreater(len(game.auth_fields["reg_email"]), 80)
+
+    def test_sync_active_with_portal_registers_on_401_and_blocks_409(self):
+        import io
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            am = accounts_mod.AccountManager(data_dir=tmpdir)
+            reg = am.register_account("offline_hero", "offline@vault.local", "secret123", "secret123", lang="ru")
+            self.assertTrue(reg["ok"])
+
+            calls = []
+
+            class _FakeResp:
+                def __init__(self, status, payload):
+                    self.status = status
+                    self._body = json.dumps(payload).encode("utf-8")
+
+                def read(self):
+                    return self._body
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+            def _fake_urlopen(req, timeout=2.5):
+                calls.append(req.full_url)
+                if req.full_url.endswith("/api/auth/login"):
+                    raise urllib.error.HTTPError(
+                        req.full_url,
+                        401,
+                        "Unauthorized",
+                        {},
+                        io.BytesIO(json.dumps({"ok": False, "error": "bad"}).encode("utf-8")),
+                    )
+                if req.full_url.endswith("/api/auth/register"):
+                    return _FakeResp(201, {"ok": True, "user": {"uid": "dv_new"}, "token": "tok_123"})
+                raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+            with patch.object(accounts_mod.urllib.request, "urlopen", _fake_urlopen):
+                out = am.sync_active_with_portal("http://127.0.0.1:3000", password="secret123")
+            self.assertTrue(out["ok"])
+            self.assertEqual(am.get_active()["portal_uid"], "dv_new")
+            self.assertEqual(am.get_active()["portal_token"], "tok_123")
+            self.assertEqual(len(calls), 2)
+
+            # On 409 Conflict during fallback register, must return ok=False
+            def _fake_urlopen_409(req, timeout=2.5):
+                if req.full_url.endswith("/api/auth/login"):
+                    raise urllib.error.HTTPError(
+                        req.full_url,
+                        401,
+                        "Unauthorized",
+                        {},
+                        io.BytesIO(json.dumps({"ok": False, "error": "wrong"}).encode("utf-8")),
+                    )
+                raise urllib.error.HTTPError(
+                    req.full_url,
+                    409,
+                    "Conflict",
+                    {},
+                    io.BytesIO(json.dumps({"ok": False, "error": "exists"}).encode("utf-8")),
+                )
+
+            with patch.object(accounts_mod.urllib.request, "urlopen", _fake_urlopen_409):
+                out_409 = am.sync_active_with_portal("http://127.0.0.1:3000", password="wrongpassword")
+            self.assertFalse(out_409["ok"])
+            self.assertEqual(out_409["status"], 401)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -168,9 +168,28 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
   const resolvedDir = path.resolve(String(dataDir || "data"));
   const filePath = path.join(resolvedDir, "accounts_auth.json");
   const lbFilePath = path.join(resolvedDir, "leaderboards.json");
-  const signingKey =
-    String(sessionSecret || process.env.DARKVAULT_SESSION_SECRET || process.env.SESSION_SECRET || "").trim() ||
-    crypto.randomBytes(32).toString("hex");
+  const envSecret = String(
+    sessionSecret || process.env.DARKVAULT_SESSION_SECRET || process.env.SESSION_SECRET || ""
+  ).trim();
+  const secretFilePath = path.join(resolvedDir, ".session_secret");
+  let signingKey = envSecret;
+  if (!signingKey) {
+    try {
+      if (fs.existsSync(secretFilePath)) {
+        const stored = fs.readFileSync(secretFilePath, "utf8").trim();
+        if (stored.length >= 32) {
+          signingKey = stored;
+        }
+      }
+      if (!signingKey) {
+        signingKey = crypto.randomBytes(32).toString("hex");
+        fs.mkdirSync(resolvedDir, { recursive: true });
+        fs.writeFileSync(secretFilePath, signingKey, { encoding: "utf8", mode: 0o600 });
+      }
+    } catch (_) {
+      signingKey = crypto.randomBytes(32).toString("hex");
+    }
+  }
 
   let state = {
     version: 2,

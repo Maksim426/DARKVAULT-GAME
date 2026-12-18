@@ -246,6 +246,30 @@ test('server_auth validates, hashes with scrypt, issues HMAC tokens, merges gues
 
     store.revokeToken(okLogin.token);
     assert.equal(store.authenticateToken(okLogin.token), null);
+
+    // Guest placeholder with more runs must NOT overwrite registered name/tag
+    const mergedSafe = mergeProgressSnapshots(
+      { accountName: 'Гость', accountTag: 'GUEST', runs: 5, bestFloor: 9 },
+      { accountName: 'NoirWalker', accountTag: 'DV-01', runs: 0, bestFloor: 1 },
+      'uid_reg'
+    );
+    assert.equal(mergedSafe.accountName, 'NoirWalker');
+    assert.equal(mergedSafe.accountTag, 'DV-01');
+    assert.equal(mergedSafe.runs, 5);
+    assert.equal(mergedSafe.bestFloor, 9);
+
+    // Persistent session secret survives store restart when env secret is unset
+    const restartStoreA = createAuthStore(tmpDir);
+    const rReg = restartStoreA.registerUser({
+      username: 'PersistHero',
+      email: 'persist@vault.local',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+    });
+    assert.equal(rReg.ok, true);
+    const restartStoreB = createAuthStore(tmpDir);
+    assert.ok(restartStoreB.authenticateToken(rReg.token));
+    assert.ok(fs.existsSync(path.join(tmpDir, '.session_secret')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

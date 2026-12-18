@@ -183,8 +183,13 @@ export function mergeProgressSnapshots(localData = {}, cloudData = {}, uidOverri
     if (runsSet.length >= 12) break;
   }
 
-  // Prefer non-default name/tag from cloud if cloud has meaningful progress, otherwise keep local edit
-  const preferBName = b.runs >= a.runs && b.accountName !== "Скиталец";
+  // Prefer real non-guest name/tag from cloud if local is a guest/default placeholder, or if cloud has >= runs
+  const defaultNames = new Set(["Скиталец", "Гость", "Guest", "Wanderer"]);
+  const aIsPlaceholder = defaultNames.has(a.accountName) || a.accountTag === "GUEST";
+  const bIsPlaceholder = defaultNames.has(b.accountName) || b.accountTag === "GUEST";
+  const preferBName =
+    (!bIsPlaceholder && aIsPlaceholder) ||
+    (!bIsPlaceholder && b.runs >= a.runs);
   return normalizePlayerProgress(
     {
       uid: a.uid,

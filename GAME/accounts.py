@@ -619,27 +619,78 @@ class AccountManager:
             "unlockedHeroes": summ["unlocked_heroes"],
             "achievementsUnlocked": list((acc.get("achievements") or {}).keys()),
         }
-        try:
-            body = json.dumps(
-                {
-                    "username": acc.get("username") or acc.get("name"),
-                    "email": acc.get("email"),
-                    "password": password or "",
-                    "confirmPassword": password or "",
-                    "accountTag": summ["tag"],
-                    "emblem": summ["emblem"],
-                    "guestProgress": progress_payload,
-                }
-            ).encode("utf-8")
+        def _post_json(url, payload):
             req = urllib.request.Request(
-                f"{base}/api/auth/login" if password else f"{base}/api/health",
-                data=json.dumps({"login": acc.get("username") or acc.get("email"), "password": password or "", "guestProgress": progress_payload, "mergeGuest": True}).encode("utf-8") if password else None,
-                headers={"Content-Type": "application/json"},
-                method="POST" if password else "GET",
+                url,
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json; charset=utf-8", "Accept": "application/json"},
+                method="POST",
             )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                return {"ok": True, "data": data}
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace")
+                    return int(getattr(resp, "status", 200)), (json.loads(raw) if raw.strip() else {})
+            except urllib.error.HTTPError as herr:
+                raw = ""
+                try:
+                    raw = herr.read().decode("utf-8", errors="replace")
+                except Exception:
+                    pass
+                try:
+                    parsed = json.loads(raw) if raw.strip() else {"ok": False, "error": str(herr)}
+                except Exception:
+                    parsed = {"ok": False, "error": raw or str(herr)}
+                return int(herr.code), parsed
+
+        try:
+            if not password:
+                req = urllib.request.Request(f"{base}/api/health", headers={"Accept": "application/json"}, method="GET")
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    return {"ok": True, "data": data}
+
+            ident = acc.get("username") or acc.get("email") or acc.get("name")
+            st, data = _post_json(
+                f"{base}/api/auth/login",
+                {
+                    "login": ident,
+                    "password": password,
+                    "guestProgress": progress_payload,
+                    "mergeGuest": True,
+                },
+            )
+            if st == 401 and acc.get("email"):
+                reg_st, reg_data = _post_json(
+                    f"{base}/api/auth/register",
+                    {
+                        "username": acc.get("username") or acc.get("name"),
+                        "email": acc.get("email"),
+                        "password": password,
+                        "confirmPassword": password,
+                        "accountTag": summ["tag"],
+                        "emblem": summ["emblem"],
+                        "guestProgress": progress_payload,
+                    },
+                )
+                if 200 <= reg_st < 300 and reg_data.get("ok"):
+                    st, data = reg_st, reg_data
+                elif reg_st == 409:
+                    # Existing portal account uses a different password; do not claim success.
+                    return {"ok": False, "status": 401, "reason": data.get("error", "invalid_credentials")}
+                else:
+                    return {"ok": False, "status": reg_st, "reason": reg_data.get("error", "register_failed")}
+
+            if 200 <= st < 300 and data.get("ok"):
+                usr = data.get("user") or {}
+                if usr.get("uid"):
+                    acc["portal_uid"] = str(usr.get("uid"))
+                if data.get("token"):
+                    acc["portal_token"] = str(data.get("token"))
+                acc["portal_url"] = base
+                acc["sync_enabled"] = True
+                self.save()
+                return {"ok": True, "status": st, "data": data}
+            return {"ok": False, "status": st, "reason": data.get("error", "auth_failed")}
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
             return {"ok": False, "reason": str(exc)}
 

@@ -27,7 +27,11 @@ export async function signInWithGoogleAccount() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   const cred = await signInWithPopup(auth, provider);
-  await ensureUserProfileDoc(cred.user);
+  try {
+    await ensureUserProfileDoc(cred.user);
+  } catch (_) {
+    // Allow Firebase Auth session to succeed with local fallback if Firestore is temporarily unreachable.
+  }
   return cred.user;
 }
 

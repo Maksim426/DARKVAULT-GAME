@@ -1239,6 +1239,13 @@ def load_run_from_slot(slot_idx, game):
         game.enemy_projectiles.clear()
         game.bombs.clear()
         game.particles.clear()
+        try:
+            from companion_ai import sync_companions_to_room
+            for cp in (getattr(game, "player", None), getattr(game, "player2", None)):
+                if cp is not None:
+                    sync_companions_to_room(cp, game.current_room)
+        except Exception:
+            pass
         if game.current_room is not None and hasattr(game.current_room, "_bake_background"):
             game.current_room._bake_background()
         try:

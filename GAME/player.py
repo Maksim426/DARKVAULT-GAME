@@ -518,7 +518,7 @@ class Player:
     def has_effective_flight(self):
         return bool(self.has_flight or self.noclip or self.has_effect("flight") or getattr(self, "_mode_flight", False))
 
-    def reset_for_new_room(self):
+    def reset_for_new_room(self, room=None):
         self.room_dmg_bonus = 0.0
         self.room_extra_familiars = 0
         self.room_extra_orbitals = 0
@@ -535,15 +535,28 @@ class Player:
         self.melee_hit_events.clear()
         self.incubus_pos = (self.x - 32.0, self.y + 12.0)
         self.cloak_nodes = [(self.x, self.y + i * 3.5) for i in range(7)]
-        for idx_c, comp in enumerate(getattr(self, "companions", ())):
-            if getattr(comp, "alive", False):
-                comp.slot_index = idx_c
-                comp.x = self.x + (-28.0 if idx_c % 2 == 0 else 28.0)
-                comp.y = self.y + 18.0 + idx_c * 8.0
-                if getattr(comp, "command", "follow") == "hold":
-                    comp.command = "follow"
-                comp.pending_target = None
-                comp.telegraph_timer = 0.0
+        if room is not None:
+            self.current_room = room
+        comps = getattr(self, "companions", None)
+        if comps:
+            try:
+                from companion_ai import sync_companions_to_room
+                sync_companions_to_room(self, room if room is not None else getattr(self, "current_room", None))
+            except Exception:
+                for idx_c, comp in enumerate(comps):
+                    if getattr(comp, "alive", False):
+                        comp.slot_index = idx_c
+                        pad = float(getattr(comp, "radius", 15.0)) + 10.0
+                        comp.x = clamp(self.x + (-28.0 if idx_c % 2 == 0 else 28.0), PLAYABLE_LEFT + pad, PLAYABLE_RIGHT - pad)
+                        comp.y = clamp(self.y + (-20.0 if self.y > (PLAYABLE_TOP + PLAYABLE_BOTTOM) * 0.5 else 20.0), PLAYABLE_TOP + pad, PLAYABLE_BOTTOM - pad)
+                        comp.vx = 0.0
+                        comp.vy = 0.0
+                        comp.hold_x = comp.x
+                        comp.hold_y = comp.y
+                        if getattr(comp, "command", "follow") == "hold":
+                            comp.command = "follow"
+                        comp.pending_target = None
+                        comp.telegraph_timer = 0.0
 
     def apply_combat_debuff(self, kind, duration_frames=60.0):
         if self.has_effect("godmode") or self.has_effect("shield") or self.book_shadows_timer > 0.0:

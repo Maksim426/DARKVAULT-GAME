@@ -2022,10 +2022,15 @@ class Game:
         self.enemy_projectiles.clear()
         self.bombs.clear()
         self.particles.clear()
+        cx_f = (PLAYABLE_LEFT + PLAYABLE_RIGHT) // 2
+        cy_f = (PLAYABLE_TOP + PLAYABLE_BOTTOM) // 2
         for cp in (self.player, self.player2):
             if cp is not None:
+                cp.x = (cx_f - 34 if cp is self.player else cx_f + 34) if (self.coop_enabled and self.player2 is not None) else cx_f
+                cp.y = cy_f
+                self._nudge_clear_of_obstacles(cp, self.current_room)
                 cp.reset_for_new_floor()
-                cp.reset_for_new_room()
+                cp.reset_for_new_room(self.current_room)
         self._revive_fallen_coop_player(0.5)
         self.floor_took_damage = False
         self.room_took_damage = False
@@ -2119,7 +2124,7 @@ class Game:
         self._dismissed_pedestals.clear()
         for cp in (self.player, self.player2):
             if cp is not None:
-                cp.reset_for_new_room()
+                cp.current_room = self.current_room
         if getattr(self, "lighting", None) is not None and hasattr(self.lighting, "_silhouette_cache"):
             self.lighting._silhouette_cache.clear()
         self.fade_alpha = 210.0
@@ -2148,10 +2153,12 @@ class Game:
                 self.player2.y = clamp(sy + 20, PLAYABLE_TOP + 30, PLAYABLE_BOTTOM - 30)
             for cp in (self.player, self.player2):
                 self._nudge_clear_of_obstacles(cp, self.current_room)
+                cp.reset_for_new_room(self.current_room)
         else:
             self.player.x = sx
             self.player.y = sy
             self._nudge_clear_of_obstacles(self.player, self.current_room)
+            self.player.reset_for_new_room(self.current_room)
 
         if not was_visited:
             for cp in self._get_active_players():
@@ -4312,7 +4319,9 @@ class Game:
                 spawn_obstacle_shards(self.particles, sx, sy, skind, count=8)
             play_sound("block_break", min_interval=0.05)
             pending_sh.clear()
-        if len(self.particles) < 80 and random.random() < 0.14 * dt:
+        dust_cap = 24 if is_android() else 80
+        dust_prob = (0.06 if is_android() else 0.14) * dt
+        if len(self.particles) < dust_cap and random.random() < dust_prob:
             self.particles.append(
                 DustParticle(
                     random.uniform(PLAYABLE_LEFT + 24, PLAYABLE_RIGHT - 24),
@@ -4368,36 +4377,54 @@ class Game:
                 self._on_run_end(won=False)
 
     def _collect_lights(self, room):
+        android = is_android()
+        max_lights = 10 if android else 28
         extras = []
-        for ent in room.enemies + room.bosses + room.monoliths + room.mystical_npcs:
-            if hasattr(ent, "get_light_source"):
-                ls = ent.get_light_source()
-                if ls is not None:
-                    extras.append(ls)
+        for group in (room.bosses, room.monoliths, room.mystical_npcs, room.enemies):
+            for ent in group:
+                if len(extras) >= max_lights:
+                    return extras
+                if hasattr(ent, "get_light_source"):
+                    ls = ent.get_light_source()
+                    if ls is not None:
+                        extras.append(ls)
         for tot in getattr(room, "combat_totems", ()):
+            if len(extras) >= max_lights:
+                return extras
             if getattr(tot, "alive", False):
                 extras.append((tot.x, tot.y - 6, 132.0, 140))
         altar_pos = getattr(room, "oath_altar_pos", None)
-        if altar_pos is not None:
+        if altar_pos is not None and len(extras) < max_lights:
             extras.append((altar_pos[0], altar_pos[1] - 6, 144.0, 122))
         for ch in getattr(room, "chests", ()):
+            if len(extras) >= max_lights:
+                return extras
             if getattr(ch, "alive", False) and not getattr(ch, "opened", False):
                 extras.append((ch.x, ch.y, 92.0, 86))
         for bn in getattr(room, "benches", ()):
+            if len(extras) >= max_lights:
+                return extras
             if getattr(bn, "alive", True):
                 extras.append((getattr(bn, "x", 0.0), getattr(bn, "y", 0.0), 104.0, 92))
-        for shot in getattr(self, "shots", ())[:12]:
+        shot_cap = 4 if android else 12
+        for shot in getattr(self, "shots", ())[:shot_cap]:
+            if len(extras) >= max_lights:
+                return extras
             if hasattr(shot, "get_light_source"):
                 ls = shot.get_light_source()
                 if ls is not None:
                     extras.append(ls)
-        for eshot in getattr(self, "enemy_projectiles", ())[:12]:
+        for eshot in getattr(self, "enemy_projectiles", ())[:shot_cap]:
+            if len(extras) >= max_lights:
+                return extras
             if hasattr(eshot, "get_light_source"):
                 ls = eshot.get_light_source()
                 if ls is not None:
                     extras.append(ls)
         for cp in self._get_active_players():
             for comp in getattr(cp, "companions", ()):
+                if len(extras) >= max_lights:
+                    return extras
                 if getattr(comp, "alive", False) and hasattr(comp, "get_light_source"):
                     ls = comp.get_light_source()
                     if ls is not None:
@@ -5259,9 +5286,31 @@ class Game:
             acc = res["account"]
             self.menu_notice = f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')} · {tr('auth_sync_badge')}"
             self.menu_notice_timer = 180.0
-            def _bg_login(u=acc.get("username", acc.get("name", "")), em=acc.get("email", ""), pw=raw_pwd):
+            def _bg_login(
+                u=acc.get("username", acc.get("name", "")),
+                em=acc.get("email", ""),
+                pw=raw_pwd,
+                acc_id=acc.get("id", ""),
+                has_puid=bool(acc.get("portal_uid")),
+            ):
                 try:
-                    self.portal_client.login_or_register(self.account_manager, "login", u, em, pw)
+                    p_res = self.portal_client.login_or_register(
+                        self.account_manager,
+                        "login",
+                        u,
+                        em,
+                        pw,
+                        target_account_id=acc_id,
+                    )
+                    if not p_res.get("ok") and p_res.get("status") == 401 and not has_puid and em:
+                        self.portal_client.login_or_register(
+                            self.account_manager,
+                            "register",
+                            u,
+                            em,
+                            pw,
+                            target_account_id=acc_id,
+                        )
                     self.portal_client.flush_outbox(self.account_manager)
                     self.portal_client.sync_account(self.account_manager)
                 except Exception:
@@ -5311,9 +5360,21 @@ class Game:
         acc = res["account"]
         self.menu_notice = f"[{acc.get('tag', 'DV-01')}] {acc.get('name', '')} · {tr('auth_sync_badge')}"
         self.menu_notice_timer = 180.0
-        def _bg_reg(u=acc.get("username", acc.get("name", "")), em=acc.get("email", ""), pw=raw_reg_pwd):
+        def _bg_reg(
+            u=acc.get("username", acc.get("name", "")),
+            em=acc.get("email", ""),
+            pw=raw_reg_pwd,
+            acc_id=acc.get("id", ""),
+        ):
             try:
-                self.portal_client.login_or_register(self.account_manager, "register", u, em, pw)
+                self.portal_client.login_or_register(
+                    self.account_manager,
+                    "register",
+                    u,
+                    em,
+                    pw,
+                    target_account_id=acc_id,
+                )
                 self.portal_client.flush_outbox(self.account_manager)
                 self.portal_client.sync_account(self.account_manager)
             except Exception:
@@ -5479,9 +5540,9 @@ class Game:
 
         if self.auth_error:
             err_rc = pygame.Rect(prc.x + 36, prc.bottom - 74, prc.w - 72, 34)
-            pygame.draw.rect(self.screen, (36, 18, 18), err_rc, border_radius=6)
-            pygame.draw.rect(self.screen, (226, 152, 152), err_rc, 1, border_radius=6)
-            blit_text_fitted(self.screen, err_rc, self.ui.font_small, self.auth_error, (245, 190, 190), pad_x=10, min_scale=0.52)
+            pygame.draw.rect(self.screen, (26, 26, 26), err_rc, border_radius=6)
+            pygame.draw.rect(self.screen, (212, 212, 212), err_rc, 1, border_radius=6)
+            blit_text_fitted(self.screen, err_rc, self.ui.font_small, self.auth_error, (245, 245, 245), pad_x=10, min_scale=0.52)
         else:
             h_s = fit_text_surf(self.ui.font_tiny, tr("auth_hint"), PALETTE["text_dim"], prc.w - 72, max_h=16, min_scale=0.52)
             self.screen.blit(h_s, (prc.centerx - h_s.get_width() // 2, prc.bottom - 34))
@@ -8802,6 +8863,7 @@ class Game:
                             except Exception:
                                 pass
                             self.auth_bind_guest = False
+                            self.auth_error = ""
                             self.state = "MENU"
                     elif self.state in ("CODEX", "CHRONICLE", "SAVES", "ACCOUNTS", "LAN_LOBBY", "GAME_MODES", "LEADERBOARD"):
                         if self.state == "LAN_LOBBY":
@@ -8839,7 +8901,12 @@ class Game:
                     self._apply_display_mode(not GAME_SETTINGS.get("fullscreen", False))
                     continue
 
-            if GAME_SETTINGS.get("console_enabled", False) and self.state != "MODS" and self.console.is_toggle_key(event):
+            if (
+                GAME_SETTINGS.get("console_enabled", False)
+                and self.state != "MODS"
+                and not (self.state == "AUTH_GATE" and self.auth_active_field in self.auth_fields)
+                and self.console.is_toggle_key(event)
+            ):
                 self.console.toggle()
                 continue
 
@@ -8866,7 +8933,36 @@ class Game:
                     continue
                 arc = self._auth_gate_rects()
                 field_order = ("login", "password") if self.auth_tab == 0 else (("reg_user", "reg_email", "reg_pass", "reg_pass2") if self.auth_tab == 1 else ())
+                max_lens = {
+                    "login": 120,
+                    "password": 128,
+                    "reg_user": 24,
+                    "reg_email": 120,
+                    "reg_pass": 128,
+                    "reg_pass2": 128,
+                }
+                def _append_auth_text(txt):
+                    if not txt or self.auth_active_field not in self.auth_fields:
+                        return
+                    lim = max_lens.get(self.auth_active_field, 120)
+                    cur = self.auth_fields[self.auth_active_field]
+                    clean = "".join(c for c in str(txt) if c >= " " and c not in "\r\n\t")
+                    if clean and len(cur) < lim:
+                        self.auth_fields[self.auth_active_field] = (cur + clean)[:lim]
+                        self.auth_error = ""
+
+                if event.type == getattr(pygame, "TEXTINPUT", -1) and self.auth_active_field in self.auth_fields:
+                    ti_txt = getattr(event, "text", "")
+                    last_u = getattr(self, "_auth_last_kd_unicode", "")
+                    if ti_txt and ti_txt == last_u:
+                        self._auth_last_kd_unicode = ""
+                    else:
+                        _append_auth_text(ti_txt)
+                    continue
                 if event.type == pygame.KEYDOWN:
+                    self._auth_last_kd_unicode = ""
+                    mods_k = getattr(event, "mod", 0)
+                    ctrl_k = bool(mods_k & (pygame.KMOD_CTRL | getattr(pygame, "KMOD_META", 0)))
                     if event.key == pygame.K_ESCAPE:
                         if getattr(self, "auth_return_to_menu", False) or self.auth_bind_guest:
                             try:
@@ -8874,9 +8970,9 @@ class Game:
                             except Exception:
                                 pass
                             self.auth_bind_guest = False
+                            self.auth_error = ""
                             self.state = "MENU"
                     elif event.key == pygame.K_TAB and field_order:
-                        mods_k = getattr(event, "mod", 0)
                         step_f = -1 if (mods_k & pygame.KMOD_SHIFT) else 1
                         cur_idx = field_order.index(self.auth_active_field) if self.auth_active_field in field_order else 0
                         self.auth_active_field = field_order[(cur_idx + step_f) % len(field_order)]
@@ -8887,22 +8983,29 @@ class Game:
                     elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                         self._submit_auth_gate()
                     elif event.key == pygame.K_BACKSPACE and self.auth_active_field in self.auth_fields:
-                        self.auth_fields[self.auth_active_field] = self.auth_fields[self.auth_active_field][:-1]
+                        if ctrl_k:
+                            self.auth_fields[self.auth_active_field] = ""
+                        else:
+                            self.auth_fields[self.auth_active_field] = self.auth_fields[self.auth_active_field][:-1]
                         self.auth_error = ""
-                    elif self.auth_active_field in self.auth_fields:
+                    elif ctrl_k and event.key == pygame.K_v and self.auth_active_field in self.auth_fields:
+                        try:
+                            if hasattr(pygame, "scrap"):
+                                if not pygame.scrap.get_init():
+                                    pygame.scrap.init()
+                                if pygame.scrap.get_init():
+                                    scrap_type = getattr(pygame, "SCRAP_TEXT", "text/plain")
+                                    raw_clip = pygame.scrap.get(scrap_type)
+                                    if raw_clip:
+                                        pasted = raw_clip.decode("utf-8", errors="ignore").replace("\x00", "")
+                                        _append_auth_text(pasted)
+                        except Exception:
+                            pass
+                    elif not ctrl_k and self.auth_active_field in self.auth_fields:
                         ch = getattr(event, "unicode", "")
                         if ch and ch >= " " and ch not in "\r\n\t":
-                            max_lens = {
-                                "login": 64,
-                                "password": 128,
-                                "reg_user": 24,
-                                "reg_email": 80,
-                                "reg_pass": 128,
-                                "reg_pass2": 128,
-                            }
-                            if len(self.auth_fields[self.auth_active_field]) < max_lens.get(self.auth_active_field, 64):
-                                self.auth_fields[self.auth_active_field] += ch
-                                self.auth_error = ""
+                            self._auth_last_kd_unicode = ch
+                            _append_auth_text(ch)
                 elif event.type == pygame.MOUSEMOTION:
                     mx_pos, my_pos = self._mouse_pos(event)
                     self.hover_auth_btn = ""

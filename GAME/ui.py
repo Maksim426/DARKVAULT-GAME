@@ -214,8 +214,15 @@ class UI:
                 bw = min(desired_bw, avail_w)
                 bx = gap_left + max(0, (avail_w - bw) // 2)
         else:
-            bw = desired_bw
-            bx = vw // 2 - bw // 2
+            gap_left = p1_rect.right + 10
+            gap_right = (vw - 262 if ta else mm_x) - 10
+            avail_w = max(240, gap_right - gap_left)
+            if desired_bw <= avail_w and (vw // 2 - desired_bw // 2) >= gap_left and (vw // 2 + desired_bw // 2) <= gap_right:
+                bw = desired_bw
+                bx = vw // 2 - bw // 2
+            else:
+                bw = min(desired_bw, avail_w)
+                bx = gap_left + max(0, (avail_w - bw) // 2)
 
         return {
             "p1": p1_rect,

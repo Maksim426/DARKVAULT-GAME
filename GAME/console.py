@@ -1549,6 +1549,10 @@ class DevConsole:
             else:
                 game.current_coord = target_c
                 game.current_room = rooms[target_c]
+                from companion_ai import sync_companions_to_room
+                for cp in (getattr(game, "player", None), getattr(game, "player2", None)):
+                    if cp is not None:
+                        sync_companions_to_room(cp, game.current_room)
             self.log(f"Moved to room {target_c} ({getattr(game.current_room, 'room_type', '?')}).", 242)
             return
 

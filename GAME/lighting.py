@@ -938,8 +938,16 @@ class LightingSystem:
                 self._blit_light(ped.x, ped.y - 8, 130.0, 116)
 
         if extra_lights:
+            max_extra = 10 if _settings.is_android() else 28
+            blitted = 0
             for lx, ly, lrad, lalpha in extra_lights:
-                self._blit_light(lx, ly, max(85.0, lrad * 1.25), int(clamp(lalpha * 0.78, 42, 195)))
+                if blitted >= max_extra:
+                    break
+                r_eff = max(85.0, lrad * 1.25)
+                if lx + r_eff < 0.0 or lx - r_eff > self.width or ly + r_eff < 0.0 or ly - r_eff > self.height:
+                    continue
+                self._blit_light(lx, ly, r_eff, int(clamp(lalpha * 0.78, 42, 195)))
+                blitted += 1
 
         if cfg.get("vignette", True):
             vig_mult = float(cfg.get("vignette_mult", 1.0))

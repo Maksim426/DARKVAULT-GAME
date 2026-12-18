@@ -1277,20 +1277,37 @@ class GameModeManager:
             if player is not None:
                 player.damage = round(player.damage + 0.6, 2)
                 player.soul_hp += 2
-                from companion_ai import NpcCompanion
-                comp = NpcCompanion(
-                    "pale_wanderer",
-                    player.x + 28.0,
-                    player.y + 12.0,
-                    command="guard",
-                    slot_index=len(player.companions),
-                )
-                comp.spec = dict(comp.spec)
-                comp.spec["name_ru"] = "Тень Стража"
-                comp.spec["name_en"] = "Warden Shade"
-                comp.spec["dmg_mult"] = max(1.0, float(comp.spec.get("dmg_mult", 0.85)) * (1.05 + 0.05 * floor_lv))
-                comp.spec["spectral"] = True
-                player.companions.append(comp)
+                from companion_ai import MAX_COMPANIONS, NpcCompanion, find_free_companion_pos, reindex_companions
+                cur_room = getattr(player, "current_room", None)
+                active_comps = reindex_companions(player)
+                existing_shade = next((c for c in active_comps if c.npc_key == "pale_wanderer"), None)
+                if existing_shade is not None:
+                    existing_shade.spec = dict(existing_shade.spec)
+                    existing_shade.spec["name_ru"] = "Тень Стража"
+                    existing_shade.spec["name_en"] = "Warden Shade"
+                    existing_shade.spec["dmg_mult"] = max(1.0, float(existing_shade.spec.get("dmg_mult", 0.85)) * (1.05 + 0.05 * floor_lv))
+                    existing_shade.spec["spectral"] = True
+                    existing_shade.room_ref = cur_room
+                else:
+                    if len(player.companions) >= MAX_COMPANIONS:
+                        player.companions.pop(0)
+                    occ = [(c.x, c.y) for c in player.companions if getattr(c, "alive", False)]
+                    sx, sy = find_free_companion_pos(player, cur_room, slot_index=len(player.companions), occupied=occ)
+                    comp = NpcCompanion(
+                        "pale_wanderer",
+                        sx,
+                        sy,
+                        command="guard",
+                        slot_index=len(player.companions),
+                        room_ref=cur_room,
+                    )
+                    comp.spec = dict(comp.spec)
+                    comp.spec["name_ru"] = "Тень Стража"
+                    comp.spec["name_en"] = "Warden Shade"
+                    comp.spec["dmg_mult"] = max(1.0, float(comp.spec.get("dmg_mult", 0.85)) * (1.05 + 0.05 * floor_lv))
+                    comp.spec["spectral"] = True
+                    player.companions.append(comp)
+                    reindex_companions(player)
             msg_hdr = "ДУХ ПОДЧИНЁН" if ru else "SPIRIT SUBJUGATED"
             msg_sub = "Призван спектральный Страж-союзник и +0.6 Урон" if ru else "Summoned Spectral Warden Ally & +0.6 DMG"
         else:  # execute

@@ -144,10 +144,12 @@ class Alpha22NarrativeSystemsTests(_IsolatedDataMixin, unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(p.companions[0].command, "hold")
 
-        # Moving to new room repositions active companions with player
+        # Moving to new room repositions active companions safely near player (away from walls) and resets hold
         p.x, p.y = 640.0, 420.0
-        p.reset_for_new_room()
-        self.assertAlmostEqual(p.companions[0].y, 438.0, delta=4.0)
+        p.reset_for_new_room(rm)
+        self.assertEqual(p.companions[0].command, "follow")
+        self.assertLess(abs(p.companions[0].x - p.x) + abs(p.companions[0].y - p.y), 96.0)
+        self.assertIsNone(p.companions[0].pending_target)
 
         # Recruit melee Shadow and verify melee strike registers
         sh_comp = companion_ai.recruit_npc_companion(p, "silent_shadow", room=rm)

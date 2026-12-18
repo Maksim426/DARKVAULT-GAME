@@ -499,7 +499,11 @@ class _IsolatedDataMixin:
             settings._DESKTOP_BOUNDS = (0, 0)
         _DISP_INFO.current_w = self._old_disp_w
         _DISP_INFO.current_h = self._old_disp_h
-        self._td.cleanup()
+        try:
+            self._td.cleanup()
+        except OSError:
+            import shutil
+            shutil.rmtree(self._td.name, ignore_errors=True)
 
 
 class TestAndroidResolutionAndMobileUI(unittest.TestCase, _IsolatedDataMixin):
