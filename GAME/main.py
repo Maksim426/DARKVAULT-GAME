@@ -3969,7 +3969,7 @@ class Game:
             if getattr(self.current_room, "floor_hazards", None):
                 kept_hz = []
                 for hz in self.current_room.floor_hazards:
-                    events = hz.update(alive_players, sim_dt, room=self.current_room)
+                    events = hz.update(sim_dt, alive_players)
                     for ev_kind, ev_obj in events:
                         if ev_kind == "player_damaged":
                             self._trigger_shake(4.5, 9.0)
@@ -3984,7 +3984,7 @@ class Game:
                 live_units = [e for e in self.current_room.enemies if e.alive] + [b for b in self.current_room.bosses if b.alive]
                 kept_tt = []
                 for tt in self.current_room.combat_totems:
-                    tt.update(live_units, sim_dt)
+                    tt.update(sim_dt, live_units)
                     if tt.alive:
                         kept_tt.append(tt)
                     else:
@@ -4552,8 +4552,9 @@ class Game:
             p.draw(world, self.ui.font_tiny, has_sale)
         for ped in self.current_room.pedestals:
             ped.draw(world, self.ui.font_tiny, has_sale)
+        totem_targets = self.current_room.enemies + self.current_room.bosses
         for tt in getattr(self.current_room, "combat_totems", ()):
-            tt.draw(world)
+            tt.draw(world, enemies=totem_targets, time_acc=self.time_acc)
         for b_obj in self.bombs:
             b_obj.draw(world)
         for e in self.current_room.enemies:

@@ -118,34 +118,37 @@ class TouchControls:
         left_x = float(max(safe_l + 86, 122 if wide_extra >= 120 else 136))
         right_x = float(min(vw - safe_r - 86, vw - (122 if wide_extra >= 120 else (142 if phone else 138))))
         if phone:
-            stick_r = 64.0
-            knob_r = 24.0
-            btn_col_x = int(right_x - 190) if wide_extra >= 120 else int(right_x - 200)
+            stick_r = 66.0
+            knob_r = 25.0
+            move_y = float(min(536, SCREEN_HEIGHT - safe_b - 86))
+            aim_y = float(min(536, SCREEN_HEIGHT - safe_b - 86))
+            left_x = float(max(safe_l + 90, 128 if wide_extra >= 120 else 136))
+            right_x = float(min(vw - safe_r - 90, vw - (128 if wide_extra >= 120 else 136)))
             centers = {
-                "move": (left_x, float(min(488, SCREEN_HEIGHT - safe_b - 84))),
-                "aim": (right_x, float(min(490, SCREEN_HEIGHT - safe_b - 84))),
-                "dash": (btn_col_x, 534 - min(10, safe_b // 2)),
-                "jump": (btn_col_x, min(620, SCREEN_HEIGHT - safe_b - 36)),
-                "bomb": (btn_col_x, 446),
-                "stealth": (int(right_x - 166), 366),
-                "relic": (int(right_x - 74), 366),
-                "melee": (int(right_x - 102), min(608, SCREEN_HEIGHT - safe_b - 38)),
-                "interact": (int(btn_col_x - 74), 446),
-                "pause": (min(vw - safe_r - 34, vw - 242), max(safe_t + 30, 44)),
+                "move": (left_x, move_y),
+                "interact": (int(left_x), int(max(safe_t + 170, move_y - 196))),
+                "aim": (right_x, aim_y),
+                "melee": (int(right_x - 124), int(min(622, SCREEN_HEIGHT - safe_b - 42))),
+                "dash": (int(right_x - 148), int(aim_y - 22)),
+                "jump": (int(right_x - 120), int(aim_y - 134)),
+                "relic": (int(right_x - 16), int(aim_y - 154)),
+                "bomb": (int(right_x - 248), int(min(578, aim_y + 24))),
+                "stealth": (int(right_x - 230), int(aim_y - 92)),
+                "pause": (min(vw - safe_r - 36, vw - 242), max(safe_t + 30, 44)),
             }
             radii = {
                 "move": 66,
                 "aim": 66,
-                "dash": 33,
+                "dash": 32,
                 "jump": 30,
                 "bomb": 30,
-                "stealth": 30,
-                "relic": 33,
+                "stealth": 29,
+                "relic": 32,
                 "melee": 32,
-                "interact": 28,
+                "interact": 30,
                 "pause": 28,
             }
-            hit_pad = 16
+            hit_pad = 10
         else:
             stick_r = 58.0
             knob_r = 22.0
@@ -239,8 +242,14 @@ class TouchControls:
         self.melee_radius = radii["melee"]
         self.interact_center = (int(round(centers["interact"][0])), int(round(centers["interact"][1])))
         self.interact_radius = radii["interact"]
-        self.eclipse_radius = max(23, int(self.interact_radius) - 1)
-        self.eclipse_center = (self.interact_center[0], max(84, self.interact_center[1] - (self.interact_radius + self.eclipse_radius + 22)))
+        self.eclipse_radius = max(24, int(self.interact_radius) - 1)
+        if phone:
+            self.eclipse_center = (
+                int(min(vw // 2 - 220, self.interact_center[0] + self.interact_radius + self.eclipse_radius + 42)),
+                self.interact_center[1],
+            )
+        else:
+            self.eclipse_center = (self.interact_center[0], max(84, self.interact_center[1] - (self.interact_radius + self.eclipse_radius + 26)))
         self.pause_center = (int(round(centers["pause"][0])), int(round(centers["pause"][1])))
         self.pause_radius = radii["pause"]
 
@@ -376,59 +385,41 @@ class TouchControls:
             return False
         x, y = p
 
-        if self._hit_circle((x, y), self.pause_center, self.pause_radius):
-            self.btn_fingers[finger_id] = "pause"
-            self.pause_triggered = True
+        # Nearest-center button hit selection prevents any neighbor button from stealing taps
+        candidates = [
+            ("pause", self.pause_center, self.pause_radius, "pause_triggered"),
+            ("dash", self.dash_center, self.dash_radius, "dash_pressed"),
+            ("jump", self.jump_center, self.jump_radius, "jump_triggered"),
+            ("bomb", self.bomb_center, self.bomb_radius, "bomb_triggered"),
+            ("stealth", self.stealth_center, self.stealth_radius, "stealth_triggered"),
+            ("relic", self.relic_center, self.relic_radius, "relic_triggered"),
+            ("melee", self.melee_center, self.melee_radius, "melee_triggered"),
+            ("interact", self.interact_center, self.interact_radius, "interact_triggered"),
+        ]
+        if self._last_resonance >= 100.0:
+            candidates.append(("eclipse", self.eclipse_center, self.eclipse_radius + 4, "eclipse_triggered"))
+
+        best_btn = None
+        best_dist = float("inf")
+        for bname, bcenter, bradius, battr in candidates:
+            d = math.hypot(x - bcenter[0], y - bcenter[1])
+            if d <= bradius + self.hit_pad and d < best_dist:
+                best_dist = d
+                best_btn = (bname, battr)
+        if best_btn is not None:
+            bname, battr = best_btn
+            self.btn_fingers[finger_id] = bname
+            setattr(self, battr, True)
             return True
 
-        if self._hit_circle((x, y), self.dash_center, self.dash_radius):
-            self.btn_fingers[finger_id] = "dash"
-            self.dash_pressed = True
-            return True
-
-        if self._hit_circle((x, y), self.jump_center, self.jump_radius):
-            self.btn_fingers[finger_id] = "jump"
-            self.jump_triggered = True
-            return True
-
-        if self._hit_circle((x, y), self.bomb_center, self.bomb_radius):
-            self.btn_fingers[finger_id] = "bomb"
-            self.bomb_triggered = True
-            return True
-
-        if self._hit_circle((x, y), self.stealth_center, self.stealth_radius):
-            self.btn_fingers[finger_id] = "stealth"
-            self.stealth_triggered = True
-            return True
-
-        if self._hit_circle((x, y), self.relic_center, self.relic_radius):
-            self.btn_fingers[finger_id] = "relic"
-            self.relic_triggered = True
-            return True
-
-        if self._hit_circle((x, y), self.melee_center, self.melee_radius):
-            self.btn_fingers[finger_id] = "melee"
-            self.melee_triggered = True
-            return True
-
-        if self._hit_circle((x, y), self.interact_center, self.interact_radius):
-            self.btn_fingers[finger_id] = "interact"
-            self.interact_triggered = True
-            return True
-
-        if self._last_resonance >= 100.0 and self._hit_circle((x, y), self.eclipse_center, self.eclipse_radius + 4):
-            self.btn_fingers[finger_id] = "eclipse"
-            self.eclipse_triggered = True
-            return True
-
-        # Direct hit on Move or Aim stick always engages regardless of custom position
-        if self.move_finger is None and self._hit_circle((x, y), self.move_base_default, self.stick_radius + 22):
+        # Direct hit on Move or Aim stick engages smoothly
+        if self.move_finger is None and self._hit_circle((x, y), self.move_base_default, self.stick_radius + 16):
             self.move_finger = finger_id
             self.move_base = self.move_base_default
             self._update_move((x, y))
             return True
 
-        if self.aim_finger is None and self._hit_circle((x, y), self.aim_base_default, self.stick_radius + 22):
+        if self.aim_finger is None and self._hit_circle((x, y), self.aim_base_default, self.stick_radius + 16):
             self.aim_finger = finger_id
             self.aim_base = self.aim_base_default
             self._update_aim((x, y))
@@ -442,14 +433,14 @@ class TouchControls:
         if not self._layout_phone and x >= vw - 420 and y >= SCREEN_HEIGHT - 118:
             return False
 
-        if x < vw * 0.44 and 150 <= y <= SCREEN_HEIGHT - 6 and self.move_finger is None:
+        # Tighter fallback stick zones so taps near action buttons never hijack aim/move sticks
+        if x < vw * 0.34 and 220 <= y <= SCREEN_HEIGHT - 6 and self.move_finger is None:
             self.move_finger = finger_id
-            # Anchor move_base cleanly at move_base_default so the ring never jumps over seams or smears
             self.move_base = self.move_base_default
             self._update_move((x, y))
             return True
 
-        if x >= vw * 0.56 and 150 <= y <= SCREEN_HEIGHT - 6 and self.aim_finger is None:
+        if x >= vw * 0.66 and 220 <= y <= SCREEN_HEIGHT - 6 and self.aim_finger is None:
             self.aim_finger = finger_id
             self.aim_base = self.aim_base_default
             self._update_aim((x, y))

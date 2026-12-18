@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import tempfile
@@ -167,6 +168,18 @@ class TestAlpha27Audit(unittest.TestCase):
                 self.assertLessEqual(cx + r, 1600 - safe_r)
                 self.assertGreaterEqual(cy - r, safe_t)
                 self.assertLessEqual(cy + r, SCREEN_HEIGHT - safe_b)
+            # Zero overlapping hitboxes between any two touch controls (including Eclipse Nova)
+            all_nodes = tc.get_customizer_nodes() + [("eclipse", "NOVA", tc.eclipse_center, tc.eclipse_radius)]
+            for i in range(len(all_nodes)):
+                n1, _, c1, r1 = all_nodes[i]
+                for j in range(i + 1, len(all_nodes)):
+                    n2, _, c2, r2 = all_nodes[j]
+                    dist = math.hypot(c1[0] - c2[0], c1[1] - c2[1])
+                    self.assertGreaterEqual(
+                        dist,
+                        (r1 + tc.hit_pad) + (r2 + tc.hit_pad),
+                        f"Touch hitbox overlap: {n1} <-> {n2} (dist={dist:.1f})",
+                    )
 
     def test_lighting_android_extra_light_cap_and_culling(self):
         screen = pygame.Surface((1280, 720))
@@ -196,6 +209,33 @@ class TestAlpha27Audit(unittest.TestCase):
         bx, bw = layout["banner_x"], layout["banner_w"]
         self.assertGreaterEqual(bx, p1_rc.right)
         self.assertLessEqual(bx + bw, mm_rc.left)
+
+    def test_floor_hazard_and_totem_update_in_game_loop(self):
+        import main as main_mod
+        from combat_core import CombatTotem, FloorHazard
+
+        game = main_mod.Game()
+        game.account_manager.enter_guest_mode()
+        game.start_new_run()
+        self.assertIsNotNone(game.current_room)
+        hz_acid = FloorHazard("acid_pool", game.player.x, game.player.y, radius=46.0, ttl=120.0, active_delay=0.0)
+        hz_mortar = FloorHazard("mortar_zone", game.player.x + 80.0, game.player.y, radius=48.0, ttl=24.0, active_delay=1.0)
+        tt_shield = CombatTotem("shield_link", game.player.x + 120.0, game.player.y, hp=18.0, link_radius=260.0)
+        tt_haste = CombatTotem("haste_beacon", game.player.x - 120.0, game.player.y, hp=18.0, link_radius=260.0)
+        game.current_room.add_floor_hazard(hz_acid)
+        game.current_room.add_floor_hazard(hz_mortar)
+        game.current_room.add_combat_totem(tt_shield)
+        game.current_room.add_combat_totem(tt_haste)
+        game.current_room.enemies.append(create_enemy("runner", game.player.x + 110.0, game.player.y, 1))
+        game.state = "PLAYING"
+        # Must not raise TypeError for reversed args or unexpected kwargs
+        game._update_playing(1.5)
+        game._update_playing(1.5)
+        self.assertTrue(hz_mortar.detonated)
+        self.assertGreater(tt_shield.age, 0.0)
+        # Verify drawing totems with enemy links also succeeds cleanly
+        surf = pygame.Surface((1024, 720))
+        tt_shield.draw(surf, enemies=game.current_room.enemies, time_acc=2.0)
 
 
 if __name__ == "__main__":

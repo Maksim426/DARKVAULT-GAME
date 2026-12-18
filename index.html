@@ -167,19 +167,22 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 10px 12px;
+      min-height: 42px;
+      padding: 10px 14px;
       border-radius: 8px;
       font-weight: 700;
-      font-size: 12.5px;
+      font-size: 13px;
       text-decoration: none;
       letter-spacing: 0.02em;
       transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
       cursor: pointer;
       white-space: nowrap;
+      touch-action: manipulation;
     }
     .btn-sm {
-      padding: 7px 12px;
-      font-size: 12px;
+      min-height: 36px;
+      padding: 8px 13px;
+      font-size: 12.5px;
     }
     .btn-primary {
       background: #f4f4f4;
@@ -628,24 +631,26 @@
     .portal-tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
-      padding: 4px;
+      gap: 6px;
+      padding: 6px;
       background: #0c0c0c;
       border: 1px solid #282828;
-      border-radius: 8px;
+      border-radius: 10px;
       align-items: center;
     }
     .tab-btn {
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
-      border-radius: 6px;
-      padding: 7px 12px;
-      font-size: 12.5px;
+      border-radius: 7px;
+      min-height: 40px;
+      padding: 8px 14px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
+      touch-action: manipulation;
       transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
     }
     .tab-btn:hover { color: var(--text); }
@@ -713,13 +718,18 @@
       body { padding: 14px 10px 32px; }
       .hero-img { max-height: 190px; }
       .hero-body, .mod-loader-section, .contacts-section { padding: 16px; }
-      .actions { flex-direction: column; }
+      .btn, .btn-sm, .tab-btn { min-height: 44px; padding: 10px 14px; }
+      .portal-tabs { gap: 8px; }
+      .portal-tabs .tab-btn { flex: 1 1 calc(50% - 8px); text-align: center; justify-content: center; }
+      .actions { flex-direction: column; gap: 10px; }
       .actions .btn { width: 100%; }
-      .mod-toolbar { flex-direction: column; align-items: stretch; }
-      .mod-item { flex-direction: column; align-items: stretch; }
-      .mod-controls { justify-content: space-between; flex-wrap: wrap; }
-      .modal-footer { flex-direction: column; align-items: stretch; }
-      .modal-footer-group { justify-content: flex-end; }
+      .mod-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+      .mod-item { flex-direction: column; align-items: stretch; gap: 10px; }
+      .mod-controls { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+      .player-card-actions { width: 100%; gap: 8px; }
+      .player-card-actions .btn { flex: 1 1 auto; }
+      .modal-footer { flex-direction: column; align-items: stretch; gap: 10px; }
+      .modal-footer-group { justify-content: stretch; flex-wrap: wrap; gap: 8px; }
       .form-grid-2 { grid-template-columns: 1fr; }
     }
     /* Account Friends, Career Profiles, Honest Leaderboards & Support UI */

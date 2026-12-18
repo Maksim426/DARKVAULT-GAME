@@ -160,6 +160,18 @@ def _check_game_contracts() -> list[str]:
     if c1.room_ref is not new_room or c1.pending_target is not None:
         errs.append("Companion room transition failed to update room_ref/clear pending_target")
 
+    # Guard against reversed args / bad kwargs on FloorHazard.update and CombatTotem.update
+    main_src = open(os.path.join(GAME_DIR, "main.py"), encoding="utf-8").read()
+    if "hz.update(alive_players" in main_src or "room=self.current_room" in re.findall(r"hz\.update\([^)]*\)", main_src).__repr__():
+        errs.append("GAME/main.py has invalid hz.update(...) call signature")
+    if "tt.update(live_units" in main_src:
+        errs.append("GAME/main.py has reversed args in tt.update(...)")
+    from combat_core import CombatTotem, FloorHazard
+    hz = FloorHazard("mortar_zone", 400.0, 300.0, radius=48.0, ttl=24.0, active_delay=1.0)
+    hz.update(2.0, [SimpleNamespace(x=400.0, y=300.0, radius=14.0, air_z=0.0, noclip=False, is_dead=lambda: False, take_damage=lambda *_: True)])
+    tt = CombatTotem("shield_link", 420.0, 300.0)
+    tt.update(1.0, [SimpleNamespace(x=430.0, y=300.0, alive=True, shield_linked_timer=0.0)])
+
     return errs
 
 
