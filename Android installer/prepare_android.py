@@ -13,10 +13,11 @@ APK_MARKER_PATH = os.path.join(GAME_DIR, "android_build.json")
 if GAME_DIR not in sys.path:
     sys.path.insert(0, GAME_DIR)
 
-from build_common import _render_emblem_image
+from build_common import _render_emblem_image, preflight_bundle_check, verify_packaged_artifact
 
 
 def generate_android_assets():
+    preflight_bundle_check()
     try:
         from PIL import Image, ImageDraw, ImageFilter
     except ImportError:
@@ -107,16 +108,18 @@ def collect_apks():
         if stale.endswith(".apk"):
             os.remove(os.path.join(DIST_ANDROID, stale))
 
-    # Take the latest built APK directly as signed by Buildozer/Gradle
+    # Take the latest built APK directly as signed by Buildozer/Gradle (preferring newest mtime)
+    apks.sort(key=lambda p: os.path.getmtime(p))
     latest = apks[-1]
     dest_clean = os.path.join(DIST_ANDROID, "DarkVault.apk")
     shutil.copy2(latest, dest_clean)
 
-    # Verify zip integrity
+    # Verify zip integrity, manifest, dex, assets, and minimum file size
+    verify_packaged_artifact(dest_clean, "apk", min_bytes=2_097_152, strict_magic=True)
     res = subprocess.run(["unzip", "-tq", dest_clean], capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"APK zip integrity check failed:\n{res.stdout}\n{res.stderr}")
-    print(f"[+] APK zip integrity verified successfully: {dest_clean} ({os.path.getsize(dest_clean)} bytes)")
+    print(f"[+] APK integrity verified successfully: {dest_clean} ({os.path.getsize(dest_clean)} bytes)")
 
     if os.path.exists(APK_MARKER_PATH):
         try:

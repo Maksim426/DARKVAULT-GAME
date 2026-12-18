@@ -514,7 +514,7 @@ class Player:
         return self.active_effects.get(eid, 0.0) > 0.0
 
     def has_effective_flight(self):
-        return bool(self.has_flight or self.noclip or self.has_effect("flight"))
+        return bool(self.has_flight or self.noclip or self.has_effect("flight") or getattr(self, "_mode_flight", False))
 
     def reset_for_new_room(self):
         self.room_dmg_bonus = 0.0
@@ -575,6 +575,7 @@ class Player:
         if self.has_effect("giant"):
             dmg *= 1.35
         dmg += float(getattr(self, "_oath_coin_dmg", 0.0)) + float(getattr(self, "_oath_dmg_penalty", 0.0))
+        dmg *= float(getattr(self, "_mode_dmg_mult", 1.0))
         dmg *= self.combo.multiplier()
         return max(1.0, dmg)
 
@@ -586,6 +587,7 @@ class Player:
             spd += 2.1
         if self.snared_timer > 0.0:
             spd *= 0.32
+        spd *= float(getattr(self, "_mode_speed_mult", 1.0))
         return max(1.1, min(9.8, spd))
 
     def get_effective_fire_delay(self):
@@ -594,6 +596,7 @@ class Player:
             fd *= 0.55
         fd *= self.combo.get_buffs()["fire_delay_mult"]
         fd *= float(getattr(self, "_oath_fd_mult", 1.0))
+        fd *= float(getattr(self, "_mode_fd_mult", 1.0))
         return max(3.6, fd)
 
     def get_effective_radius(self):
@@ -1510,6 +1513,12 @@ class Player:
             self.invuln_timer = 35.0
             return False
 
+        hook = getattr(self, "_mode_damage_hook", None)
+        if callable(hook):
+            hook_res = hook(self, amount)
+            if hook_res is not None:
+                return bool(hook_res)
+
         dmg = 1 if self.has_wafer else int(max(1, amount))
         if self.has_bloody_lust:
             self.bloody_lust_stacks += 1
@@ -1568,12 +1577,12 @@ class Player:
             rad += 2.2
         if self.has_effect("giant"):
             rad *= 1.35
-        eff_homing = self.has_homing or self.has_effect("homing") or ("homing" in wflags)
+        eff_homing = self.has_homing or self.has_effect("homing") or ("homing" in wflags) or bool(getattr(self, "_mode_homing", False))
         eff_spectral = self.has_spectral or self.has_effect("spectral") or ("spectral" in wflags)
-        eff_poison = self.has_poison or self.has_effect("poison_touch") or ("poison" in wflags)
+        eff_poison = self.has_poison or self.has_effect("poison_touch") or ("poison" in wflags) or bool(getattr(self, "_mode_poison", False))
         eff_brim = self.has_brimstone or self.has_effect("brimstone") or ("brimstone" in wflags)
         eff_pierce = self.has_piercing or eff_brim or is_ash_bolt or is_wp_pierce or ("piercing" in wflags)
-        eff_bounce = self.has_bouncing or ("bouncing" in wflags)
+        eff_bounce = self.has_bouncing or ("bouncing" in wflags) or bool(getattr(self, "_mode_bouncing", False))
         eff_split = self.has_splitting or ("splitting" in wflags)
         eff_holy = self.has_holy or ("holy" in wflags)
         eff_bone = self.has_bone or ("bone" in wflags)

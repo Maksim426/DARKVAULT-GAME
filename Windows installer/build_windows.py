@@ -16,7 +16,9 @@ from build_common import (
     build_game_binary,
     generate_icons,
     generate_windows_version_file,
+    preflight_bundle_check,
     run_pyinstaller,
+    verify_packaged_artifact,
 )
 
 WIN_DIST_DIR = os.path.join(DIST_ROOT, "windows")
@@ -24,6 +26,7 @@ WIN_DIST_DIR = os.path.join(DIST_ROOT, "windows")
 
 def build_windows_setup(game_exe_path: str, icon_path: str) -> str:
     installer_entry = os.path.join(HERE, "installer_windows.py")
+    sep = ";" if sys.platform == "win32" else ":"
     args = [
         "--noconfirm",
         "--clean",
@@ -38,17 +41,17 @@ def build_windows_setup(game_exe_path: str, icon_path: str) -> str:
         "--specpath",
         SPEC_DIR,
         "--add-data",
-        f"{game_exe_path};.",
+        f"{game_exe_path}{sep}.",
     ]
     if icon_path and os.path.exists(icon_path):
-        args.extend(["--icon", icon_path, "--add-data", f"{icon_path};."])
+        args.extend(["--icon", icon_path, "--add-data", f"{icon_path}{sep}."])
     if sys.platform == "win32":
         setup_ver_file = os.path.join(SPEC_DIR, "darkvault_setup_version_info.txt")
         generate_windows_version_file(
             setup_ver_file,
             original_filename="DarkVault_Setup.exe",
             internal_name="DarkVault_Setup",
-            file_description="DarkVault Alpha 2.2 — Windows Installer (WeaveNode Lab)",
+            file_description="DarkVault Alpha 2.4 — Windows Installer (WeaveNode Lab)",
         )
         args.extend(["--version-file", setup_ver_file])
 
@@ -56,9 +59,8 @@ def build_windows_setup(game_exe_path: str, icon_path: str) -> str:
     run_pyinstaller(args)
 
     out_setup = os.path.join(WIN_DIST_DIR, "DarkVault_Setup.exe")
-    if not os.path.exists(out_setup):
-        raise FileNotFoundError(f"Expected Windows installer was not created: {out_setup}")
-    print(f"[+] Built Windows installer: {out_setup}")
+    verify_packaged_artifact(out_setup, "exe", strict_magic=(sys.platform == "win32"))
+    print(f"[+] Built & verified Windows installer: {out_setup}")
     return out_setup
 
 
@@ -73,10 +75,13 @@ def main():
     if args.icon_only:
         return
 
+    preflight_bundle_check()
+
     if sys.platform != "win32":
         print("[!] Warning: Windows .exe builds must run on Windows (PyInstaller does not cross-compile PE binaries from Linux).")
 
     game_exe = build_game_binary(WIN_DIST_DIR, "win_game", icon_path=ico_path, windowed=True)
+    verify_packaged_artifact(game_exe, "exe", strict_magic=(sys.platform == "win32"))
     if not args.exe_only:
         build_windows_setup(game_exe, ico_path)
 

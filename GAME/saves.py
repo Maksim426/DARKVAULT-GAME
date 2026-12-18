@@ -1088,6 +1088,8 @@ def save_run_to_slot(slot_idx, game):
                 "devil_room": devil_rm,
                 "quests": quests_data,
                 "oaths": game.oath_manager.to_dict() if hasattr(game, "oath_manager") and game.oath_manager is not None else {},
+                "mode_manager": game.mode_manager.to_dict() if hasattr(game, "mode_manager") and game.mode_manager is not None else {},
+                "ending_tracker": game.ending_tracker.to_dict() if hasattr(game, "ending_tracker") and game.ending_tracker is not None else {},
             },
         }
 
@@ -1204,6 +1206,22 @@ def load_run_from_slot(slot_idx, game):
                 game.oath_manager.from_dict(run.get("oaths"))
             except Exception:
                 game.oath_manager.reset()
+        if hasattr(game, "mode_manager") and game.mode_manager is not None:
+            try:
+                if isinstance(run.get("mode_manager"), dict) and run.get("mode_manager"):
+                    game.mode_manager.from_dict(run.get("mode_manager"))
+                else:
+                    game.mode_manager.reset(game.game_mode)
+            except Exception:
+                game.mode_manager.reset(game.game_mode)
+        if hasattr(game, "ending_tracker") and game.ending_tracker is not None:
+            try:
+                if isinstance(run.get("ending_tracker"), dict) and run.get("ending_tracker"):
+                    game.ending_tracker.from_dict(run.get("ending_tracker"))
+                else:
+                    game.ending_tracker.reset(game.game_mode)
+            except Exception:
+                game.ending_tracker.reset(game.game_mode)
 
         if game.current_coord == (99, 99) and run.get("devil_room"):
             game.current_room = _deserialize_room(run["devil_room"])

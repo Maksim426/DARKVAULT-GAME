@@ -26,6 +26,7 @@ from ai_mod_agent import (
     validate_python_syntax,
 )
 from i18n import get_lang, tr
+from portal_client import PORTAL_MOD_CATEGORIES, PortalClient
 from settings import (
     GAME_SETTINGS,
     PALETTE,
@@ -57,6 +58,7 @@ SOURCE_FILE_LIST = [
     "saves.py",
     "mods.py",
     "ai_mod_agent.py",
+    "portal_client.py",
     "ui.py",
     "touch_controls.py",
     "codex.py",
@@ -202,7 +204,8 @@ def _get_mono_font(size=14):
         font = None
     if font is None:
         try:
-            font_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "DejaVuSans.ttf")
+            base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+            font_path = os.path.join(base_dir, "fonts", "DejaVuSans.ttf")
             if os.path.isfile(font_path):
                 font = pygame.font.Font(font_path, key)
         except Exception:
@@ -872,12 +875,19 @@ class ModBrowserScreen:
     LINE_HEIGHT = 20
 
     def __init__(self):
-        self.tab = 0  # 0 = MODS, 1 = SOURCES
+        self.tab = 0  # 0 = MODS, 1 = SOURCES, 2 = PORTAL
         self.selected_mod_idx = 0
         self.selected_src_idx = 0
+        self.selected_portal_idx = 0
         self.list_scroll = 0
         self.code_scroll = 0
         self.h_scroll = 0
+
+        self.portal_client = PortalClient(getattr(mod_manager, "data_dir", None))
+        self.portal_mods = []
+        self.portal_category_idx = 0
+        self.portal_offline = False
+        self.account_manager = None
 
         self.lines = [""]
         self.cursor_line = 0
@@ -926,7 +936,9 @@ class ModBrowserScreen:
         self.import_error = ""
         self._load_active_file(force=True)
 
-    def on_enter(self):
+    def on_enter(self, account_manager=None):
+        if account_manager is not None:
+            self.account_manager = account_manager
         self.ai_provider = ai_agent_client.provider
         self.ai_model_buf = ai_agent_client.model
         self.ai_key_buf = ai_agent_client.api_key
@@ -934,6 +946,15 @@ class ModBrowserScreen:
         self.refresh_list(keep_selection=True)
         self._sync_text_input()
         self._sync_scrap()
+
+    def refresh_portal_catalog(self):
+        cat = PORTAL_MOD_CATEGORIES[self.portal_category_idx % len(PORTAL_MOD_CATEGORIES)]
+        res = self.portal_client.fetch_mod_catalog(self.account_manager, category=cat, query="")
+        self.portal_mods = list(res.get("mods") or [])
+        self.portal_offline = bool(res.get("offline", False))
+        self.selected_portal_idx = int(clamp(self.selected_portal_idx, 0, max(0, len(self.portal_mods) - 1)))
+        if self.tab == 2:
+            self._load_active_file(force=True)
 
     def on_exit(self):
         self.contacts_modal_open = False
@@ -1166,10 +1187,27 @@ class ModBrowserScreen:
     def _current_entries(self):
         if self.tab == 0:
             return mod_manager.scan_mods()
+        if self.tab == 2:
+            return [
+                {
+                    "filename": m.get("filename") or f"{m.get('id', 'portal_mod')}.py",
+                    "name": m.get("name") or m.get("filename") or "Portal Mod",
+                    "category": m.get("category", "other"),
+                    "author": m.get("authorName") or m.get("author") or "DarkVault",
+                    "description": m.get("description", ""),
+                    "code": m.get("code", ""),
+                    "_entry": m,
+                }
+                for m in (self.portal_mods or [])
+            ]
         return [{"filename": fn} for fn in SOURCE_FILE_LIST]
 
     def _selected_idx(self):
-        return self.selected_mod_idx if self.tab == 0 else self.selected_src_idx
+        if self.tab == 0:
+            return self.selected_mod_idx
+        if self.tab == 2:
+            return self.selected_portal_idx
+        return self.selected_src_idx
 
     def _set_selected_idx(self, idx):
         entries = self._current_entries()
@@ -1179,6 +1217,8 @@ class ModBrowserScreen:
             idx = int(clamp(idx, 0, len(entries) - 1))
         if self.tab == 0:
             self.selected_mod_idx = idx
+        elif self.tab == 2:
+            self.selected_portal_idx = idx
         else:
             self.selected_src_idx = idx
         if idx < self.list_scroll:
@@ -1194,7 +1234,10 @@ class ModBrowserScreen:
         self.sel_anchor = None
         if not entries:
             self.active_filename = ""
-            self.lines = ["# No mods yet. Click [+ NEW MOD]."]
+            if self.tab == 2:
+                self.lines = [f"# {tr('mods_portal_empty')}"]
+            else:
+                self.lines = ["# No mods yet. Click [+ NEW MOD]."]
             self.cursor_line = 0
             self.cursor_col = 0
             self.code_scroll = 0
@@ -1203,11 +1246,19 @@ class ModBrowserScreen:
             return
         idx = int(clamp(self._selected_idx(), 0, len(entries) - 1))
         fn = entries[idx]["filename"]
-        if not force and fn == self.active_filename:
+        if not force and fn == self.active_filename and self.tab != 2:
             return
         self.active_filename = fn
         if self.tab == 0:
             content = mod_manager.read_mod(fn)
+        elif self.tab == 2:
+            ent = entries[idx]
+            header = (
+                f"# PORTAL MOD: {ent.get('name', fn)}\n"
+                f"# Category: {ent.get('category', 'other')} | Author: {ent.get('author', 'DarkVault')}\n"
+                f"# {ent.get('description', '')}\n\n"
+            )
+            content = header + (ent.get("code") or "# Empty mod code")
         else:
             content = mod_manager.read_source_file(fn)
         raw_lines = content.splitlines()
@@ -1589,8 +1640,9 @@ class ModBrowserScreen:
             "ai_toggle": pygame.Rect(right_end - back_w - ai_tog_w - 8, top_y, ai_tog_w, 32),
             "back": pygame.Rect(right_end - back_w, top_y, back_w, 32),
             # Row 2: Tabs above sidebar + Editor toolbar across full right width
-            "tab_mods": pygame.Rect(sb_x, tool_y, 118, 30),
-            "tab_sources": pygame.Rect(sb_x + 124, tool_y, 122, 30),
+            "tab_mods": pygame.Rect(sb_x, tool_y, 78, 30),
+            "tab_sources": pygame.Rect(sb_x + 83, tool_y, 78, 30),
+            "tab_portal": pygame.Rect(sb_x + 166, tool_y, 80, 30),
             "btn_find": pygame.Rect(ed_x, tool_y, 140, 30),
             "btn_undo": pygame.Rect(ed_x + 146, tool_y, 84, 30),
             "btn_redo": pygame.Rect(ed_x + 236, tool_y, 84, 30),
@@ -1602,6 +1654,8 @@ class ModBrowserScreen:
             "scroll_dn": pygame.Rect(sb_x + sb_w - 30, cont_y + 412, 28, 22),
             "new_mod": pygame.Rect(sb_x, cont_y + 444, sb_w, 38),
             "btn_import": pygame.Rect(sb_x, cont_y + 490, sb_w, 36),
+            "portal_cat_btn": pygame.Rect(sb_x, cont_y + 444, sb_w, 38),
+            "portal_refresh_btn": pygame.Rect(sb_x, cont_y + 490, sb_w, 36),
 
             "info_bar": pygame.Rect(ed_x, cont_y, ed_w, 34),
             "code_box": pygame.Rect(ed_x, cbox_y, ed_w - 26, cbox_h),
@@ -1613,13 +1667,15 @@ class ModBrowserScreen:
             "code_dn": pygame.Rect(ed_x + ed_w - 22, cbox_y + cbox_h - 28, 22, 26),
             "code_sb_track": pygame.Rect(ed_x + ed_w - 20, cbox_y + 32, 18, cbox_h - 64),
 
-            "btn_save": pygame.Rect(ed_x, act_y, 138, 36),
-            "btn_toggle": pygame.Rect(ed_x + 144, act_y, 108, 36),
-            "btn_del": pygame.Rect(ed_x + 258, act_y, 92, 36),
-            "snip_hero": pygame.Rect(ed_x + 358, act_y, 78, 36),
-            "snip_item": pygame.Rect(ed_x + 442, act_y, 78, 36),
-            "snip_buff": pygame.Rect(ed_x + 526, act_y, 78, 36),
+            "btn_save": pygame.Rect(ed_x, act_y, 126, 36),
+            "btn_toggle": pygame.Rect(ed_x + 132, act_y, 96, 36),
+            "btn_del": pygame.Rect(ed_x + 234, act_y, 82, 36),
+            "btn_publish": pygame.Rect(ed_x + 322, act_y, 98, 36),
+            "snip_hero": pygame.Rect(ed_x + 426, act_y, 64, 36),
+            "snip_item": pygame.Rect(ed_x + 496, act_y, 64, 36),
+            "snip_buff": pygame.Rect(ed_x + 566, act_y, 64, 36),
             "copy_mod": pygame.Rect(ed_x, act_y, 260, 36),
+            "portal_install_btn": pygame.Rect(ed_x, act_y, 240, 36),
         }
 
         # Ensure Row 2 toolbar buttons never overlap each other or reload
@@ -1633,7 +1689,7 @@ class ModBrowserScreen:
                 tx += bw + 6
 
         if out["snip_buff"].right > ed_x + ed_w:
-            widths = [("btn_save", 0.24), ("btn_toggle", 0.19), ("btn_del", 0.15), ("snip_hero", 0.14), ("snip_item", 0.14), ("snip_buff", 0.14)]
+            widths = [("btn_save", 0.20), ("btn_toggle", 0.16), ("btn_del", 0.13), ("btn_publish", 0.15), ("snip_hero", 0.12), ("snip_item", 0.12), ("snip_buff", 0.12)]
             cx = ed_x
             gap = 6
             avail = ed_w - gap * (len(widths) - 1)
@@ -1737,6 +1793,54 @@ class ModBrowserScreen:
             self._set_focus("none")
             self.list_scroll = 0
             self._load_active_file(force=True)
+        elif bkey == "tab_portal":
+            self.tab = 2
+            self._set_focus("none")
+            self.list_scroll = 0
+            self.refresh_portal_catalog()
+        elif bkey == "portal_cat_btn":
+            self.portal_category_idx = (self.portal_category_idx + 1) % len(PORTAL_MOD_CATEGORIES)
+            self.list_scroll = 0
+            self.refresh_portal_catalog()
+        elif bkey == "portal_refresh_btn":
+            self.refresh_portal_catalog()
+            self._set_status(
+                tr("mods_portal_offline") if self.portal_offline else ("Каталог обновлён" if lang == "ru" else "Catalog refreshed"),
+                3.0,
+            )
+        elif bkey == "portal_install_btn" and self.tab == 2:
+            entries = self._current_entries()
+            if entries:
+                idx = int(clamp(self._selected_idx(), 0, len(entries) - 1))
+                entry = entries[idx].get("_entry") or entries[idx]
+                res = self.portal_client.install_portal_mod(entry, mod_manager.mods_dir)
+                if res.get("ok"):
+                    fn = res["filename"]
+                    mod_manager.set_enabled(fn, True)
+                    mod_manager.reload_all()
+                    self.tab = 0
+                    self.refresh_list(keep_selection=False)
+                    self._select_mod_by_name(fn)
+                    self._set_status(f"{tr('mods_import_ok')}: {fn}", 4.5)
+                else:
+                    self._set_status(str(res.get("error", "install_failed"))[:68], 4.5)
+        elif bkey == "btn_publish" and self.tab == 0 and self.active_filename:
+            if not self.syntax_ok:
+                self._set_status("Исправьте ошибки синтаксиса перед публикацией" if lang == "ru" else "Fix syntax errors before publishing", 4.0)
+            else:
+                code = "\n".join(self.lines) + "\n"
+                pub = self.portal_client.publish_local_mod(
+                    self.account_manager,
+                    self.active_filename,
+                    code,
+                    category="other",
+                )
+                if pub.get("ok"):
+                    self._set_status("Отправлено на портал!" if lang == "ru" else "Published to Portal!", 4.5)
+                elif pub.get("guest_blocked"):
+                    self._set_status("Войдите в аккаунт (не Гость) для публикации" if lang == "ru" else "Sign in to publish mods", 4.5)
+                else:
+                    self._set_status(("Офлайн/ошибка портала: " if lang == "ru" else "Portal error: ") + str(pub.get("error", "")), 4.5)
         elif bkey == "ai_toggle":
             self.ai_open = not self.ai_open
             if not self.ai_open and self.focus_target.startswith("ai_"):
@@ -2326,14 +2430,16 @@ class ModBrowserScreen:
                     return None
 
                 visible_keys = [
-                    "btn_contacts", "tab_mods", "tab_sources", "btn_find", "btn_undo", "btn_redo",
+                    "btn_contacts", "tab_mods", "tab_sources", "tab_portal", "btn_find", "btn_undo", "btn_redo",
                     "btn_copy", "btn_paste", "reload", "ai_toggle", "back",
                     "scroll_up", "scroll_dn", "code_up", "code_dn",
                 ]
                 if self.find_open:
                     visible_keys += ["find_prev", "find_next", "find_close"]
                 if self.tab == 0:
-                    visible_keys += ["new_mod", "btn_import", "btn_save", "btn_toggle", "btn_del", "snip_hero", "snip_item", "snip_buff"]
+                    visible_keys += ["new_mod", "btn_import", "btn_save", "btn_toggle", "btn_del", "btn_publish", "snip_hero", "snip_item", "snip_buff"]
+                elif self.tab == 2:
+                    visible_keys += ["portal_cat_btn", "portal_refresh_btn", "portal_install_btn"]
                 else:
                     visible_keys += ["copy_mod"]
                 if self.ai_open:
@@ -2439,6 +2545,7 @@ class ModBrowserScreen:
             ("back", tr("mods_back"), False),
             ("tab_mods", tr("mods_tab_mods"), self.tab == 0),
             ("tab_sources", tr("mods_tab_sources"), self.tab == 1),
+            ("tab_portal", tr("mods_tab_portal"), self.tab == 2),
             ("btn_find", tr("mods_search"), self.find_open),
             ("btn_undo", tr("mods_undo"), False),
             ("btn_redo", tr("mods_redo"), False),
@@ -2462,7 +2569,12 @@ class ModBrowserScreen:
         vis = entries[self.list_scroll : self.list_scroll + self.VISIBLE_LIST_ROWS]
         row_rects = self._list_row_rects(len(vis))
 
-        hdr_l = ("МОДЫ (.PY)" if self.tab == 0 else "ИСХОДНИКИ ИГРЫ") if lang == "ru" else ("MOD FILES (.PY)" if self.tab == 0 else "GAME SOURCE FILES")
+        if self.tab == 0:
+            hdr_l = "МОДЫ (.PY)" if lang == "ru" else "MOD FILES (.PY)"
+        elif self.tab == 2:
+            hdr_l = (tr("mods_portal_offline") if self.portal_offline else ("КАТАЛОГ ПОРТАЛА" if lang == "ru" else "PORTAL CATALOG"))
+        else:
+            hdr_l = "ИСХОДНИКИ ИГРЫ" if lang == "ru" else "GAME SOURCE FILES"
         screen.blit(render_text_cached(ui.font_tiny, hdr_l, PALETTE["text_muted"]), (pr.x + 16, pr.y + 100))
 
         for k, sym in (("scroll_up", "▲"), ("scroll_dn", "▼")):
@@ -2490,6 +2602,9 @@ class ModBrowserScreen:
                 else:
                     badge = "[OFF] "
                 disp = badge + fn
+            elif self.tab == 2:
+                cat_s = str(entry.get("category", "other")).upper()[:5]
+                disp = f"[{cat_s}] {entry.get('name', fn)}"
             else:
                 disp = fn
             blit_text_fitted(screen, rc, ui.font_small, disp, (12, 12, 12) if sel else PALETTE["text_main"], align="left", pad_x=8)
@@ -2506,6 +2621,19 @@ class ModBrowserScreen:
             pygame.draw.rect(screen, (236, 236, 236) if hov_im else (36, 38, 42), im_rc, border_radius=6)
             pygame.draw.rect(screen, (192, 196, 206), im_rc, 1, border_radius=6)
             blit_text_fitted(screen, im_rc, ui.font_small, tr("mods_import_btn"), (12, 12, 12) if hov_im else PALETTE["text_main"], pad_x=8)
+        elif self.tab == 2:
+            cat_code = PORTAL_MOD_CATEGORIES[self.portal_category_idx % len(PORTAL_MOD_CATEGORIES)].upper()
+            pc_rc = rc_map["portal_cat_btn"]
+            hov_pc = self.hover_btn == "portal_cat_btn"
+            pygame.draw.rect(screen, (236, 236, 236) if hov_pc else (32, 32, 32), pc_rc, border_radius=6)
+            pygame.draw.rect(screen, (176, 176, 176), pc_rc, 1, border_radius=6)
+            blit_text_fitted(screen, pc_rc, ui.font_small, f"{tr('mods_portal_cat')}: {cat_code}", (12, 12, 12) if hov_pc else PALETTE["text_main"], pad_x=8)
+
+            pr_rc = rc_map["portal_refresh_btn"]
+            hov_pr = self.hover_btn == "portal_refresh_btn"
+            pygame.draw.rect(screen, (236, 236, 236) if hov_pr else (36, 38, 42), pr_rc, border_radius=6)
+            pygame.draw.rect(screen, (192, 196, 206), pr_rc, 1, border_radius=6)
+            blit_text_fitted(screen, pr_rc, ui.font_small, tr("mods_portal_refresh"), (12, 12, 12) if hov_pr else PALETTE["text_main"], pad_x=8)
 
         # File header & live syntax check badge
         info_bar = rc_map["info_bar"]
@@ -2516,6 +2644,9 @@ class ModBrowserScreen:
                 mode_tag = "EDIT" if self.focus_target == "code" else ("MODIFIED*" if self.dirty else "CLICK TO EDIT")
                 syn_tag = "SYNTAX OK" if self.syntax_ok else self.syntax_msg[:34]
                 hdr_txt = f"{self.active_filename}  |  {mode_tag}  |  Ln {self.cursor_line + 1}:{self.cursor_col + 1}  |  {syn_tag}"
+            elif self.tab == 2:
+                st_p = tr("mods_portal_offline") if self.portal_offline else ("PORTAL ONLINE" if lang == "en" else "ПОРТАЛ ОНЛАЙН")
+                hdr_txt = f"{self.active_filename}  |  {st_p}  |  {len(self.lines)} lines"
             else:
                 hdr_txt = f"GAME/{self.active_filename}  |  {'ЧТЕНИЕ' if lang == 'ru' else 'READ-ONLY'} ({len(self.lines)} lines)"
             col_hdr = (242, 195, 195) if (self.tab == 0 and not self.syntax_ok) else (232, 232, 232)
@@ -2628,6 +2759,7 @@ class ModBrowserScreen:
                 ("btn_save", tr("mods_save_run"), True),
                 ("btn_toggle", tog_lbl, en_flag),
                 ("btn_del", tr("mods_delete"), False),
+                ("btn_publish", tr("mods_portal_publish"), False),
                 ("snip_hero", "+ HERO", False),
                 ("snip_item", "+ ITEM", False),
                 ("snip_buff", "+ BUFF", False),
@@ -2639,6 +2771,13 @@ class ModBrowserScreen:
                 pygame.draw.rect(screen, fill, rc, border_radius=6)
                 pygame.draw.rect(screen, (206, 206, 206) if (hov or hi) else (90, 90, 90), rc, 1, border_radius=6)
                 blit_text_fitted(screen, rc, ui.font_tiny, lbl, (12, 12, 12) if hov else PALETTE["text_main"], pad_x=6, pad_y=1)
+        elif self.tab == 2:
+            rc = rc_map["portal_install_btn"]
+            hov = self.hover_btn == "portal_install_btn"
+            has_ent = bool(entries)
+            pygame.draw.rect(screen, (236, 236, 236) if (hov and has_ent) else (34, 34, 34), rc, border_radius=6)
+            pygame.draw.rect(screen, (200, 200, 200) if has_ent else (76, 76, 76), rc, 1, border_radius=6)
+            blit_text_fitted(screen, rc, ui.font_small, tr("mods_portal_install"), (12, 12, 12) if (hov and has_ent) else (PALETTE["text_main"] if has_ent else PALETTE["text_dim"]), pad_x=10)
         else:
             rc = rc_map["copy_mod"]
             hov = self.hover_btn == "copy_mod"

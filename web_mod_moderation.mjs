@@ -20,6 +20,10 @@ export const MOD_CATEGORIES = [
   { id: "gameplay", label: "Геймплей и комнаты" },
   { id: "balance", label: "Баланс и хардкор" },
   { id: "coop", label: "Кооператив / LAN" },
+  { id: "dialogues", label: "Диалоги (21 NPC)" },
+  { id: "oaths", label: "Присяги и контракты" },
+  { id: "companions", label: "Компаньоны и ИИ" },
+  { id: "rooms", label: "Комнаты и боссы" },
   { id: "other", label: "Другое" },
 ];
 

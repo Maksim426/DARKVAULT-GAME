@@ -850,6 +850,91 @@ def _build_achievement_defs():
                 w_tgt,
             )
 
+    # 6. Alpha 2.4 Skill-Based Mastery Achievements
+    _add(
+        "oath_clean_run",
+        "epic",
+        "mastery",
+        "Нерушимая Клятва",
+        "Unbroken Vow",
+        "Закройте забег с активной присягой без единого нарушения",
+        "Win a run with an active Oath and zero violations",
+        "oath_clean_wins",
+        1,
+    )
+    _add(
+        "boss_combo_20",
+        "epic",
+        "boss",
+        "Танец на Клинке (x20)",
+        "Blade Tempest (x20)",
+        "Наберите и удержите комбо x20 в бою против босса",
+        "Reach a x20 combo streak during a boss battle",
+        "max_boss_combo",
+        20,
+    )
+    _add(
+        "dark_trial_flawless",
+        "mythic",
+        "boss",
+        "Чистый Вердикт",
+        "Flawless Verdict",
+        "Пройдите испытание босса в «Суде Тьмы» без получения урона",
+        "Clear a Dark Trial boss encounter without taking damage",
+        "dark_trial_flawless",
+        1,
+    )
+    _add(
+        "companion_escort_win",
+        "rare",
+        "mastery",
+        "Плечом к Плечу",
+        "Shoulder to Shoulder",
+        "Доведите завербованного спутника живым до победы в забеге",
+        "Bring a recruited companion alive through a winning run",
+        "companion_escort_wins",
+        1,
+    )
+    _add(
+        "all_five_endings",
+        "mythic",
+        "mode",
+        "Архитектор Судеб (5/5)",
+        "Architect of Fates (5/5)",
+        "Откройте все 5 разветвлённых концовок подземелья",
+        "Unlock all 5 branched dungeon endings",
+        "len:unlocked_endings",
+        5,
+    )
+    for m_id, m_ru, m_en in (
+        ("pact_run", "Печать Присяги", "Pact Run"),
+        ("dark_trial", "Суд Тьмы", "Dark Trial"),
+        ("symbiosis", "Симбиоз", "Symbiosis"),
+        ("abyss_echo", "Эхо Бездны", "Abyss Echo"),
+    ):
+        _add(
+            f"sig_mode_win_{m_id}",
+            "epic",
+            "mode",
+            f"Покоритель: {m_ru}",
+            f"Conqueror: {m_en}",
+            f"Пройдите авторский режим «{m_ru}» до победы",
+            f"Win a complete run in {m_en} mode",
+            f"mode_win_{m_id}",
+            1,
+        )
+    _add(
+        "all_signature_modes",
+        "mythic",
+        "mode",
+        "Владыка Режимов (4/4)",
+        "Sovereign of Modes (4/4)",
+        "Одержите победу во всех 4 авторских режимах Альфы",
+        "Win a run in all 4 signature Alpha modes",
+        "len:signature_modes_won",
+        4,
+    )
+
     return defs
 
 

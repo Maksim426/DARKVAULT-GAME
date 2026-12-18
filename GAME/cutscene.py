@@ -1,5 +1,5 @@
 """
-DARKVAULT («Подземелье Тьмы») — движок режиссируемых кат-сцен (Alpha 2.2).
+DARKVAULT («Подземелье Тьмы») — движок режиссируемых кат-сцен (Alpha 2.3).
 CutsceneManager управляет чёрными кинематографическими полосами, плавной камерой
 к боссу/алтарю/НПС, обменом репликами с печатной машинкой и монохромными анимациями.
 """
@@ -96,12 +96,14 @@ class CutsceneManager:
         player_pos=None,
         script_beats=None,
         duration=None,
+        ending_summary=None,
     ):
         self.kind = str(kind)
         self.hero_id = str(hero_id or "isaac")
         self.boss_key = boss_key
         self.npc_key = str(npc_key or "pale_wanderer")
         self.oath_id = oath_id
+        self.ending_summary = dict(ending_summary) if isinstance(ending_summary, dict) else None
         self.timer = 0.0
         self.finished = False
         self._bg_w = 0
@@ -124,7 +126,7 @@ class CutsceneManager:
         if duration is not None:
             self.duration = float(duration)
         else:
-            self.duration = 165.0 if self.kind == "boss_encounter" else 155.0
+            self.duration = 175.0 if self.kind == "ending" else (165.0 if self.kind == "boss_encounter" else 155.0)
 
         vw = get_view_width()
         self.ash = [
@@ -142,6 +144,19 @@ class CutsceneManager:
 
     def _build_default_beats(self, lang):
         ru = str(lang or "ru").lower().startswith("ru")
+        if self.kind == "ending":
+            es = self.ending_summary or {}
+            title = str(es.get("title") or ("ФИНАЛ СПУСКА" if ru else "FINALE"))
+            epilogue = str(es.get("epilogue") or ("Путь через Хранилище завершён." if ru else "Your path through the Vault concludes."))
+            return [
+                {
+                    "start": 8.0,
+                    "end": 170.0,
+                    "speaker": title.upper(),
+                    "side": "target",
+                    "text": epilogue,
+                }
+            ]
         if self.kind == "oath_ceremony":
             from oaths import OATH_REGISTRY
             from social_systems import NPC_DIALOGUE_DB
@@ -290,7 +305,26 @@ class CutsceneManager:
         cx_mid = vw // 2
         cy = SCREEN_HEIGHT // 2 - 22
 
-        if self.kind == "oath_ceremony":
+        if self.kind == "ending":
+            es = self.ending_summary or {}
+            eid = str(es.get("id", "iron_tyrant"))
+            sig_r = int(96 + 14 * math.sin(self.timer * 0.10))
+            draw_aa_ring(screen, (246, 246, 246), cx_mid, cy - 10, sig_r, 2)
+            draw_aa_ring(screen, (152, 152, 152), cx_mid, cy - 10, max(24, sig_r - 28), 1)
+            spokes = 8 if eid == "merciful_dawn" else (6 if eid in ("oathkeeper_ascension", "symbiotic_sovereign") else 4)
+            for sk in range(spokes):
+                ang = self.timer * 0.025 + sk * (math.pi * 2.0 / spokes)
+                x1 = cx_mid + math.cos(ang) * 32
+                y1 = cy - 10 + math.sin(ang) * 32
+                x2 = cx_mid + math.cos(ang) * (sig_r + 14)
+                y2 = cy - 10 + math.sin(ang) * (sig_r + 14)
+                pygame.draw.line(screen, (186, 186, 186), (int(x1), int(y1)), (int(x2), int(y2)), 1)
+            draw_hero_portrait(screen, self.hero_id, cx_mid, cy + 2, scale=2.25, age=self.timer * 0.08)
+            ru_end = str(get_lang() or "ru").lower().startswith("ru")
+            end_title = str(es.get("title") or ("ФИНАЛ" if ru_end else "ENDING")).upper()
+            et_s = render_text_cached(font_big, end_title, (254, 254, 254))
+            screen.blit(et_s, (cx_mid - et_s.get_width() // 2, cy - sig_r - 48))
+        elif self.kind == "oath_ceremony":
             # Ritual sigil rings & dual portraits (Hero left, NPC/Altar right)
             sig_r = int(86 + 18 * math.sin(self.timer * 0.14))
             draw_aa_ring(screen, (238, 238, 238), cx_mid, cy, sig_r, 2)
@@ -340,7 +374,10 @@ class CutsceneManager:
         pygame.draw.line(screen, (132, 132, 132), (0, SCREEN_HEIGHT - bar_h), (vw, SCREEN_HEIGHT - bar_h), 1)
 
         ru = str(get_lang() or "ru").lower().startswith("ru")
-        if self.kind == "oath_ceremony":
+        if self.kind == "ending":
+            es = self.ending_summary or {}
+            hdr_txt = str(es.get("subtitle") or ("Хроника Финала" if ru else "Vault Ending"))
+        elif self.kind == "oath_ceremony":
             hdr_txt = "Обряды Хранилища · Присяга" if ru else "Vault Rite · Sacred Oath"
         else:
             hdr_txt = "СТРАЖ ЯРУСА" if ru else "BOSS ENCOUNTER"

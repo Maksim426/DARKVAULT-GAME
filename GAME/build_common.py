@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import io
 import os
+import struct
 import subprocess
 import sys
+import tarfile
+import zipfile
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAME_DIR = os.path.dirname(os.path.abspath(__file__))
+GAME_DIR = os.path.join(ROOT_DIR, "GAME")
 DIST_ROOT = os.path.join(ROOT_DIR, "dist")
 BUILD_WORK_DIR = os.path.join(ROOT_DIR, ".pyinstaller_build")
 SPEC_DIR = os.path.join(ROOT_DIR, ".pyinstaller_spec")
@@ -14,10 +18,10 @@ ICON_PNG_PATH = os.path.join(GAME_DIR, "darkvault.png")
 
 APP_PUBLISHER = "WeaveNode Lab"
 APP_PRODUCT_NAME = "DarkVault"
-APP_VERSION_DISPLAY = "Alpha 2.2"
-APP_VERSION_SEMVER = "2.2.0"
-APP_VERSION_TAG = "2.2.0-alpha"
-APP_VERSION_TUPLE = (2, 2, 0, 0)
+APP_VERSION_DISPLAY = "Alpha 2.4"
+APP_VERSION_SEMVER = "2.4.0"
+APP_VERSION_TAG = "2.4.0-alpha"
+APP_VERSION_TUPLE = (2, 4, 0, 0)
 APP_COPYRIGHT = "© 2026 WeaveNode Lab. All rights reserved."
 
 GAME_MODULES = [
@@ -36,6 +40,7 @@ GAME_MODULES = [
     "dungeon",
     "enemy",
     "enemy_visuals",
+    "game_modes",
     "hero_showcase",
     "hero_visuals",
     "heroes",
@@ -47,6 +52,7 @@ GAME_MODULES = [
     "npc_visuals",
     "oaths",
     "player",
+    "portal_client",
     "quests",
     "relic_overhaul",
     "room",
@@ -57,6 +63,153 @@ GAME_MODULES = [
     "touch_controls",
     "ui",
 ]
+
+REQUIRED_BUNDLE_FILES = (
+    "main.py",
+    "settings.py",
+    "i18n.py",
+    "portal_client.py",
+    "npc_dialogues.json",
+    "shared_seeds.json",
+)
+
+REQUIRED_BUNDLE_DIRS = (
+    "fonts",
+    "community_mods",
+    "mods",
+)
+
+
+def preflight_bundle_check(require_portal_client: bool = True) -> dict[str, list[str]]:
+    missing: list[str] = []
+    present: list[str] = []
+    for mod in GAME_MODULES:
+        if mod == "portal_client" and not require_portal_client:
+            continue
+        p = os.path.join(GAME_DIR, f"{mod}.py")
+        if os.path.isfile(p):
+            present.append(f"GAME/{mod}.py")
+        else:
+            missing.append(f"GAME/{mod}.py")
+    for fn in REQUIRED_BUNDLE_FILES:
+        if fn == "portal_client.py" and not require_portal_client:
+            continue
+        p = os.path.join(GAME_DIR, fn)
+        if os.path.isfile(p):
+            present.append(f"GAME/{fn}")
+        else:
+            missing.append(f"GAME/{fn}")
+    for dn in REQUIRED_BUNDLE_DIRS:
+        p = os.path.join(GAME_DIR, dn)
+        if os.path.isdir(p) and os.listdir(p):
+            present.append(f"GAME/{dn}/")
+        else:
+            missing.append(f"GAME/{dn}/")
+    if missing:
+        raise FileNotFoundError(
+            "Preflight bundle check failed; missing required modules/assets: " + ", ".join(missing)
+        )
+    return {"present": present, "missing": missing}
+
+
+def verify_packaged_artifact(
+    path: str,
+    kind: str,
+    min_bytes: int | None = None,
+    strict_magic: bool = True,
+) -> dict[str, object]:
+    if not path or not os.path.isfile(path):
+        raise FileNotFoundError(f"Release artifact not found ({kind}): {path}")
+    size = int(os.path.getsize(path))
+    default_min = 2_097_152 if strict_magic else 16
+    threshold = default_min if min_bytes is None else int(min_bytes)
+    if size < threshold:
+        raise RuntimeError(
+            f"Release artifact '{path}' ({kind}) is unexpectedly small: {size} bytes < {threshold} bytes"
+        )
+
+    info: dict[str, object] = {"path": path, "kind": kind, "size": size}
+    with open(path, "rb") as fh:
+        head = fh.read(min(4096, size))
+
+    if kind == "exe":
+        if strict_magic:
+            if head[:2] != b"MZ" or len(head) < 64:
+                raise RuntimeError(f"Invalid Windows PE binary (missing MZ header): {path}")
+            pe_off = struct.unpack_from("<I", head, 0x3C)[0]
+            with open(path, "rb") as fh:
+                fh.seek(pe_off)
+                pe_sig = fh.read(4)
+            if pe_sig != b"PE\x00\x00":
+                raise RuntimeError(f"Invalid Windows PE binary (missing PE\\0\\0 signature): {path}")
+    elif kind == "elf":
+        if strict_magic and head[:4] != b"\x7fELF":
+            raise RuntimeError(f"Invalid Linux ELF binary (missing \\x7fELF header): {path}")
+    elif kind == "appimage":
+        if strict_magic and head[:4] != b"\x7fELF":
+            raise RuntimeError(f"Invalid Linux AppImage binary (missing ELF runtime header): {path}")
+    elif kind == "deb":
+        if head[:8] != b"!<arch>\n":
+            raise RuntimeError(f"Invalid Debian package (.deb ar header missing): {path}")
+        import shutil
+
+        dpkg_deb = shutil.which("dpkg-deb")
+        if dpkg_deb:
+            res_info = subprocess.run([dpkg_deb, "--info", path], capture_output=True, text=True)
+            if res_info.returncode != 0:
+                raise RuntimeError(f"dpkg-deb --info failed for {path}: {res_info.stderr}")
+            res_cnt = subprocess.run([dpkg_deb, "--contents", path], capture_output=True, text=True)
+            if res_cnt.returncode != 0:
+                raise RuntimeError(f"dpkg-deb --contents failed for {path}: {res_cnt.stderr}")
+            if "DarkVault" not in res_cnt.stdout:
+                raise RuntimeError(f"Debian package missing DarkVault binary payload: {path}")
+    elif kind == "tar_gz":
+        try:
+            with tarfile.open(path, "r:gz") as tar:
+                names = tar.getnames()
+        except Exception as exc:
+            raise RuntimeError(f"Corrupt tar.gz archive ({path}): {exc}") from exc
+        if not any(n.endswith("DarkVault") for n in names):
+            raise RuntimeError(f"tar.gz archive missing DarkVault binary ({path}): {names[:10]}")
+        info["entries"] = len(names)
+    elif kind == "setup_sh":
+        if not head.startswith(b"#!/usr/bin/env bash"):
+            raise RuntimeError(f"Installer script missing bash shebang: {path}")
+        marker = b"\n__ARCHIVE_BELOW__\n"
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        idx = raw.find(marker)
+        if idx < 0:
+            raise RuntimeError(f"Self-extracting installer missing __ARCHIVE_BELOW__ marker: {path}")
+        payload = raw[idx + len(marker) :]
+        try:
+            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
+                names = tar.getnames()
+        except Exception as exc:
+            raise RuntimeError(f"Corrupt gzip payload in {path}: {exc}") from exc
+        if "DarkVault" not in names:
+            raise RuntimeError(f"Self-extracting installer missing DarkVault binary payload: {path}")
+        info["entries"] = len(names)
+    elif kind == "apk":
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                bad = zf.testzip()
+                if bad is not None:
+                    raise RuntimeError(f"Corrupt zip entry '{bad}' in APK: {path}")
+                names = set(zf.namelist())
+        except zipfile.BadZipFile as exc:
+            raise RuntimeError(f"Invalid APK zip container ({path}): {exc}") from exc
+        if "AndroidManifest.xml" not in names:
+            raise RuntimeError(f"APK missing AndroidManifest.xml: {path}")
+        if not any(n.endswith(".dex") for n in names):
+            raise RuntimeError(f"APK missing compiled classes.dex: {path}")
+        if not any(n.startswith("assets/") for n in names):
+            raise RuntimeError(f"APK missing bundled assets/ directory: {path}")
+        info["entries"] = len(names)
+    else:
+        raise ValueError(f"Unsupported artifact kind: {kind}")
+
+    return info
 
 
 def _render_emblem_image(size: int = 256):
@@ -134,7 +287,7 @@ def generate_windows_version_file(
     output_path: str,
     original_filename: str = "DarkVault.exe",
     internal_name: str = "DarkVault",
-    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.2)",
+    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.4)",
 ) -> str:
     """Create a PyInstaller VSVersionInfo resource embedding WeaveNode Lab publisher metadata."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -188,6 +341,7 @@ def run_pyinstaller(args: list[str]):
 
 
 def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowed: bool = True) -> str:
+    preflight_bundle_check()
     os.makedirs(dist_dir, exist_ok=True)
     os.makedirs(BUILD_WORK_DIR, exist_ok=True)
     os.makedirs(SPEC_DIR, exist_ok=True)
@@ -215,6 +369,12 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
         "PIL.ImageFilter",
         "--hidden-import",
         "pygame",
+        "--hidden-import",
+        "urllib.request",
+        "--hidden-import",
+        "urllib.error",
+        "--hidden-import",
+        "ssl",
         "--collect-data",
         "pygame",
         "--exclude-module",
@@ -271,7 +431,6 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
 
     ext = ".exe" if sys.platform == "win32" else ""
     out_bin = os.path.join(dist_dir, f"DarkVault{ext}")
-    if not os.path.exists(out_bin):
-        raise FileNotFoundError(f"Expected output binary was not created: {out_bin}")
-    print(f"[+] Built standalone game: {out_bin}")
+    verify_packaged_artifact(out_bin, "exe" if sys.platform == "win32" else "elf", strict_magic=True)
+    print(f"[+] Built & verified standalone game: {out_bin}")
     return out_bin

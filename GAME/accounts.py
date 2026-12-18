@@ -212,6 +212,19 @@ def _default_stats():
         "peak_speed_x10": 0,
         "max_run_items": 0,
         "max_run_coins": 0,
+        "mode_records": {},
+        "unlocked_endings": [],
+        "oath_clean_wins": 0,
+        "oaths_completed": 0,
+        "max_boss_combo": 0,
+        "dark_trial_flawless": 0,
+        "companion_escort_wins": 0,
+        "mode_win_pact_run": 0,
+        "mode_win_dark_trial": 0,
+        "mode_win_symbiosis": 0,
+        "mode_win_abyss_echo": 0,
+        "signature_modes_won": [],
+        "test_runs_count": 0,
     }
 
 
@@ -244,6 +257,12 @@ def _make_account(
         "email": "" if guest_flag else str(email or "").strip().lower()[:120],
         "password_hash": "" if guest_flag else str(password_hash or ""),
         "cloud_uid": "",
+        "portal_uid": "",
+        "portal_token": "",
+        "portal_url": "",
+        "friends": [],
+        "friend_requests_in": [],
+        "friend_requests_out": [],
         "created_at": now,
         "updated_at": now,
         "stats": _default_stats(),
@@ -311,6 +330,12 @@ class AccountManager:
                         "email": "" if is_guest else str(acc.get("email", "") or "").strip().lower()[:120],
                         "password_hash": "" if is_guest else str(acc.get("password_hash", "") or ""),
                         "cloud_uid": "" if is_guest else str(acc.get("cloud_uid", "") or ""),
+                        "portal_uid": "" if is_guest else str(acc.get("portal_uid", "") or ""),
+                        "portal_token": "" if is_guest else str(acc.get("portal_token", "") or ""),
+                        "portal_url": "" if is_guest else str(acc.get("portal_url", "") or ""),
+                        "friends": [] if is_guest or not isinstance(acc.get("friends"), list) else list(acc.get("friends", [])),
+                        "friend_requests_in": [] if is_guest or not isinstance(acc.get("friend_requests_in"), list) else list(acc.get("friend_requests_in", [])),
+                        "friend_requests_out": [] if is_guest or not isinstance(acc.get("friend_requests_out"), list) else list(acc.get("friend_requests_out", [])),
                         "created_at": int(acc.get("created_at", int(time.time()))),
                         "updated_at": int(acc.get("updated_at", int(time.time()))),
                         "stats": st,
@@ -691,11 +716,14 @@ class AccountManager:
             "won": bool(summary.get("won", False)),
             "coop": bool(summary.get("coop", False)),
             "seed": str(summary.get("seed", "")),
+            "test_run": bool(summary.get("test_run", False)),
         }
         runs = acc.setdefault("recent_runs", [])
         runs.insert(0, entry)
         acc["recent_runs"] = runs[:12]
         st = acc["stats"]
+        if entry["test_run"]:
+            st["test_runs_count"] = int(st.get("test_runs_count", 0)) + 1
         st["runs"] = int(st.get("runs", 0)) + 1
         st["best_floor"] = max(int(st.get("best_floor", 1)), entry["floor"])
         if entry["wave"] > 0:
@@ -724,8 +752,57 @@ class AccountManager:
                     wbh = {}
                     st["wins_by_hero"] = wbh
                 wbh[entry["hero"]] = int(wbh.get(entry["hero"], 0)) + 1
+
+        mode_id = str(entry.get("mode") or "classic")
+        mrecs = st.setdefault("mode_records", {})
+        if not isinstance(mrecs, dict):
+            mrecs = {}
+            st["mode_records"] = mrecs
+        mrec = mrecs.setdefault(
+            mode_id,
+            {"runs": 0, "wins": 0, "best_floor": 1, "best_wave": 0, "best_kills": 0, "endings": []},
+        )
+        mrec["runs"] = int(mrec.get("runs", 0)) + 1
+        if not entry["test_run"]:
+            mrec["best_floor"] = max(int(mrec.get("best_floor", 1)), entry["floor"])
+            mrec["best_wave"] = max(int(mrec.get("best_wave", 0)), entry["wave"])
+            mrec["best_kills"] = max(int(mrec.get("best_kills", 0)), entry["kills"])
+        if entry["won"]:
+            if not entry["test_run"]:
+                mrec["wins"] = int(mrec.get("wins", 0)) + 1
+            eid = str(summary.get("ending_id", "") or "").strip()
+            if eid:
+                ul_end = st.setdefault("unlocked_endings", [])
+                if eid not in ul_end:
+                    ul_end.append(eid)
+                mend = mrec.setdefault("endings", [])
+                if eid not in mend:
+                    mend.append(eid)
+
         acc["updated_at"] = int(time.time())
         self.save()
+
+    def get_mode_record(self, mode_id):
+        acc = self.get_active()
+        st = acc.get("stats", {}) if isinstance(acc, dict) else {}
+        mrecs = st.get("mode_records", {}) if isinstance(st, dict) else {}
+        rec = mrecs.get(str(mode_id or "classic")) if isinstance(mrecs, dict) else None
+        if not isinstance(rec, dict):
+            return {"runs": 0, "wins": 0, "best_floor": 1, "best_wave": 0, "best_kills": 0, "endings": []}
+        return {
+            "runs": int(rec.get("runs", 0)),
+            "wins": int(rec.get("wins", 0)),
+            "best_floor": int(rec.get("best_floor", 1)),
+            "best_wave": int(rec.get("best_wave", 0)),
+            "best_kills": int(rec.get("best_kills", 0)),
+            "endings": list(rec.get("endings", ())),
+        }
+
+    def get_unlocked_endings(self):
+        acc = self.get_active()
+        st = acc.get("stats", {}) if isinstance(acc, dict) else {}
+        raw = st.get("unlocked_endings", []) if isinstance(st, dict) else []
+        return list(raw) if isinstance(raw, list) else []
 
     @staticmethod
     def _today_str(today_str=None):
@@ -893,6 +970,10 @@ class AccountManager:
                     uh.append(hid)
         except Exception:
             pass
+        rbh = st.get("runs_by_hero", {}) if isinstance(st.get("runs_by_hero"), dict) else {}
+        fav_hero = ""
+        if rbh:
+            fav_hero = max(rbh.items(), key=lambda kv: (int(kv[1] or 0), str(kv[0])))[0]
         return {
             "id": target.get("id", ""),
             "name": target.get("name", "Скиталец"),
@@ -906,8 +987,11 @@ class AccountManager:
             "best_floor": int(st.get("best_floor", 1)),
             "best_wave": int(st.get("best_wave", 0)),
             "kills": int(st.get("kills", 0)),
+            "favorite_hero": fav_hero or (uh[0] if uh else "isaac"),
+            "unlocked_endings": list(st.get("unlocked_endings", []) or []),
             "unlocked_heroes": uh,
             "achievements_count": len(target.get("achievements", {})),
+            "oaths_completed": int(st.get("oaths_completed", 0)),
         }
 
     def get_leaderboard(self, sort_by="score"):

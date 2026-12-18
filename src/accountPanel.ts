@@ -28,6 +28,7 @@ interface PortalUser {
   email: string;
   accountTag: string;
   emblem: number;
+  isAdmin?: boolean;
 }
 
 type AuthTabId = "register" | "login" | "guest";
@@ -116,6 +117,47 @@ function initAccountPortal() {
 
   const elGuestEnterBtn = document.getElementById("btn-auth-guest") as HTMLButtonElement | null;
 
+  // Friends & Public Profiles DOM
+  const elFriendsRefreshBtn = document.getElementById("btn-acc-friends-refresh") as HTMLButtonElement | null;
+  const elFriendsGuestNote = document.getElementById("acc-friends-guest-note");
+  const elProfileSearchInput = document.getElementById("acc-profile-search") as HTMLInputElement | null;
+  const elProfileSearchBtn = document.getElementById("btn-acc-profile-search") as HTMLButtonElement | null;
+  const elFriendTargetInput = document.getElementById("acc-friend-target-input") as HTMLInputElement | null;
+  const elFriendAddBtn = document.getElementById("btn-acc-friend-add") as HTMLButtonElement | null;
+  const elFriendsStatus = document.getElementById("acc-friends-status");
+  const elRequestsList = document.getElementById("acc-requests-list");
+  const elFriendsList = document.getElementById("acc-friends-list");
+  const elProfilesList = document.getElementById("acc-profiles-list");
+  const elPublicProfileBox = document.getElementById("acc-public-profile-box");
+
+  // Honest 14-Mode Leaderboard DOM
+  const elLbScopeGlobal = document.getElementById("lb-scope-global") as HTMLButtonElement | null;
+  const elLbScopeFriends = document.getElementById("lb-scope-friends") as HTMLButtonElement | null;
+  const elLbRefreshBtn = document.getElementById("btn-lb-refresh") as HTMLButtonElement | null;
+  const elLbModeSelect = document.getElementById("lb-mode-select") as HTMLSelectElement | null;
+  const elLbSortSelect = document.getElementById("lb-sort-select") as HTMLSelectElement | null;
+  const elLbStatusLine = document.getElementById("lb-status-line");
+  const elLbBody = document.getElementById("acc-leaderboard-body");
+
+  // Account-Linked Support Tickets DOM
+  const elSupportRefreshBtn = document.getElementById("btn-acc-support-refresh") as HTMLButtonElement | null;
+  const elSupportGuestNote = document.getElementById("acc-support-guest-note");
+  const elSupportCategory = document.getElementById("acc-support-category") as HTMLSelectElement | null;
+  const elSupportSubject = document.getElementById("acc-support-subject") as HTMLInputElement | null;
+  const elSupportMessage = document.getElementById("acc-support-message") as HTMLTextAreaElement | null;
+  const elSupportCrashlog = document.getElementById("acc-support-crashlog") as HTMLTextAreaElement | null;
+  const elSupportSubmitBtn = document.getElementById("btn-acc-support-submit") as HTMLButtonElement | null;
+  const elSupportStatus = document.getElementById("acc-support-status");
+  const elSupportTicketsList = document.getElementById("acc-support-tickets-list");
+  const elSupportThreadTitle = document.getElementById("acc-support-thread-title");
+  const elSupportThreadMessages = document.getElementById("acc-support-thread-messages");
+  const elSupportReplyInput = document.getElementById("acc-support-reply-input") as HTMLInputElement | null;
+  const elSupportReplyBtn = document.getElementById("btn-acc-support-reply") as HTMLButtonElement | null;
+  const elSupportCloseBtn = document.getElementById("btn-acc-support-close") as HTMLButtonElement | null;
+  const elSupportAdminBox = document.getElementById("acc-support-admin-box");
+  const elSupportAdminStatusFilter = document.getElementById("acc-support-admin-status") as HTMLSelectElement | null;
+  const elSupportAdminList = document.getElementById("acc-support-admin-list");
+
   if (!elAuthBadge || !elNameInput || !elTagInput || !elEmblemSelect || !elHeroGrid) {
     return;
   }
@@ -127,6 +169,11 @@ function initAccountPortal() {
   let currentProgress = loadLocalAccountProgress();
   let cloudConnected = false;
   let lastBotMeta: Record<string, any> | null = null;
+
+  let lbScope: "global" | "friends" = "global";
+  let myTickets: Array<Record<string, any>> = [];
+  let adminTickets: Array<Record<string, any>> = [];
+  let selectedTicketId = "";
 
   if (elEmblemSelect.options.length === 0) {
     EMBLEM_NAMES_RU.forEach((label, idx) => {
@@ -363,6 +410,561 @@ function initAccountPortal() {
     }
 
     renderReadinessGrid();
+    syncSocialSectionLocks();
+  };
+
+  const isPortalAuthed = () => !guestMode && Boolean(portalUser && portalToken);
+
+  const setFriendsStatus = (msg: string, tone: "ok" | "err" | "muted" = "muted") => {
+    if (!elFriendsStatus) return;
+    elFriendsStatus.textContent = msg;
+    elFriendsStatus.style.color =
+      tone === "ok" ? "var(--ok)" : tone === "err" ? "var(--err)" : "var(--muted)";
+  };
+
+  const setSupportStatus = (msg: string, tone: "ok" | "err" | "muted" = "muted") => {
+    if (!elSupportStatus) return;
+    elSupportStatus.textContent = msg;
+    elSupportStatus.style.color =
+      tone === "ok" ? "var(--ok)" : tone === "err" ? "var(--err)" : "var(--muted)";
+  };
+
+  const syncSocialSectionLocks = () => {
+    const authed = isPortalAuthed();
+    if (elFriendsGuestNote) elFriendsGuestNote.hidden = authed;
+    if (elFriendAddBtn) elFriendAddBtn.disabled = !authed;
+    if (elFriendTargetInput) elFriendTargetInput.disabled = !authed;
+    if (elSupportGuestNote) elSupportGuestNote.hidden = authed;
+    if (elSupportSubmitBtn) elSupportSubmitBtn.disabled = !authed;
+    if (elSupportReplyBtn) elSupportReplyBtn.disabled = !authed || !selectedTicketId;
+    if (elSupportCloseBtn) elSupportCloseBtn.disabled = !authed || !selectedTicketId;
+    if (elSupportAdminBox) {
+      elSupportAdminBox.hidden = !(authed && Boolean(portalUser?.isAdmin));
+    }
+    if (elLbScopeGlobal && elLbScopeFriends) {
+      elLbScopeGlobal.className = lbScope === "global" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
+      elLbScopeFriends.className = lbScope === "friends" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
+      elLbScopeFriends.disabled = !authed;
+    }
+  };
+
+  const openPublicProfileDrawer = async (uid: string) => {
+    if (!elPublicProfileBox) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (portalToken && !guestMode) headers.Authorization = `Bearer ${portalToken}`;
+      const res = await fetch(`/api/profiles/${encodeURIComponent(uid)}`, { headers });
+      const data = await res.json();
+      if (!res.ok || !data?.profile) return;
+      const pr = data.profile;
+      elPublicProfileBox.hidden = false;
+      elPublicProfileBox.replaceChildren();
+
+      const header = document.createElement("div");
+      header.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
+      const title = document.createElement("strong");
+      title.textContent = `${pr.displayName} (@${pr.username}) [${pr.accountTag}]`;
+      const badge = document.createElement("span");
+      badge.className = `presence-badge ${pr.online ? "online" : ""}`;
+      badge.textContent = pr.online ? "ONLINE" : "OFFLINE";
+      header.append(title, badge);
+
+      const stats = document.createElement("div");
+      stats.className = "meta";
+      stats.textContent = `Лучший ярус: ${pr.bestFloor} · Волна: ${pr.bestWave} · Спуски/Победы: ${pr.runs}/${pr.wins} · Любимый герой: ${pr.favoriteHero} · Достижения: ${pr.achievementsCount} · Присяги: ${pr.oathsCompleted || 0}`;
+
+      const endings = document.createElement("div");
+      endings.className = "meta";
+      const endList = Array.isArray(pr.unlockedEndings) && pr.unlockedEndings.length > 0 ? pr.unlockedEndings.join(", ") : "пока нет";
+      endings.textContent = `Открытые концовки: ${endList}`;
+
+      elPublicProfileBox.append(header, stats, endings);
+    } catch (_) {}
+  };
+
+  const refreshFriendsAndProfiles = async () => {
+    const q = (elProfileSearchInput?.value || "").trim();
+    const headers: Record<string, string> = {};
+    if (isPortalAuthed()) headers.Authorization = `Bearer ${portalToken}`;
+
+    if (elProfilesList) {
+      try {
+        const res = await fetch(`/api/profiles?q=${encodeURIComponent(q)}`, { headers });
+        const data = await res.json();
+        const profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        elProfilesList.replaceChildren();
+        if (profiles.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "meta";
+          empty.textContent = "Профили не найдены.";
+          elProfilesList.appendChild(empty);
+        } else {
+          for (const pr of profiles) {
+            const row = document.createElement("div");
+            row.className = "social-row";
+            const main = document.createElement("div");
+            main.className = "social-row-main";
+            const line1 = document.createElement("div");
+            line1.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+            const nm = document.createElement("strong");
+            nm.style.fontSize = "13.5px";
+            nm.textContent = `${pr.displayName} (@${pr.username}) [${pr.accountTag}]`;
+            const pres = document.createElement("span");
+            pres.className = `presence-badge ${pr.online ? "online" : ""}`;
+            pres.textContent = pr.online ? "ONLINE" : "OFFLINE";
+            line1.append(nm, pres);
+            const sub = document.createElement("span");
+            sub.className = "meta";
+            sub.textContent = `Ярус ${pr.bestFloor} · Побед: ${pr.wins} · Герой: ${pr.favoriteHero} · Достижений: ${pr.achievementsCount}`;
+            main.append(line1, sub);
+
+            const btns = document.createElement("div");
+            btns.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+            const profBtn = document.createElement("button");
+            profBtn.type = "button";
+            profBtn.className = "btn btn-secondary btn-sm";
+            profBtn.textContent = "Профиль";
+            profBtn.addEventListener("click", () => openPublicProfileDrawer(pr.uid));
+            btns.appendChild(profBtn);
+
+            if (isPortalAuthed() && pr.friendStatus === "none") {
+              const addBtn = document.createElement("button");
+              addBtn.type = "button";
+              addBtn.className = "btn btn-primary btn-sm";
+              addBtn.textContent = "В друзья";
+              addBtn.addEventListener("click", () => sendFriendRequestTo(pr.uid));
+              btns.appendChild(addBtn);
+            } else if (pr.friendStatus && pr.friendStatus !== "none" && pr.friendStatus !== "self") {
+              const tag = document.createElement("span");
+              tag.className = "mod-tag";
+              tag.textContent =
+                pr.friendStatus === "friend"
+                  ? "В друзьях"
+                  : pr.friendStatus === "outgoing"
+                  ? "Заявка отправлена"
+                  : "Входящая заявка";
+              btns.appendChild(tag);
+            }
+            row.append(main, btns);
+            elProfilesList.appendChild(row);
+          }
+        }
+      } catch (_) {
+        setFriendsStatus("Не удалось загрузить каталог профилей (оффлайн).", "muted");
+      }
+    }
+
+    if (!isPortalAuthed()) {
+      if (elRequestsList) {
+        elRequestsList.replaceChildren();
+        const empty = document.createElement("div");
+        empty.className = "meta";
+        empty.textContent = "Войдите в аккаунт для заявок.";
+        elRequestsList.appendChild(empty);
+      }
+      if (elFriendsList) {
+        elFriendsList.replaceChildren();
+        const empty = document.createElement("div");
+        empty.className = "meta";
+        empty.textContent = "Список друзей скрыт в гостевом режиме.";
+        elFriendsList.appendChild(empty);
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/friends", { headers });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) return;
+      const friends = Array.isArray(data.friends) ? data.friends : [];
+      const reqIn = Array.isArray(data.requestsIn) ? data.requestsIn : [];
+      const reqOut = Array.isArray(data.requestsOut) ? data.requestsOut : [];
+
+      if (elRequestsList) {
+        elRequestsList.replaceChildren();
+        if (reqIn.length === 0 && reqOut.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "meta";
+          empty.textContent = "Активных заявок нет.";
+          elRequestsList.appendChild(empty);
+        } else {
+          for (const u of reqIn) {
+            const row = document.createElement("div");
+            row.className = "social-row";
+            const txt = document.createElement("span");
+            txt.className = "meta";
+            txt.textContent = `Входящая от @${u.username} [${u.accountTag}]`;
+            const act = document.createElement("div");
+            act.style.cssText = "display:flex;gap:6px;";
+            const accBtn = document.createElement("button");
+            accBtn.type = "button";
+            accBtn.className = "btn btn-primary btn-sm";
+            accBtn.textContent = "Принять";
+            accBtn.addEventListener("click", () => respondFriendRequestTo(u.uid, "accept"));
+            const decBtn = document.createElement("button");
+            decBtn.type = "button";
+            decBtn.className = "btn btn-secondary btn-sm";
+            decBtn.textContent = "Отклонить";
+            decBtn.addEventListener("click", () => respondFriendRequestTo(u.uid, "decline"));
+            act.append(accBtn, decBtn);
+            row.append(txt, act);
+            elRequestsList.appendChild(row);
+          }
+          for (const u of reqOut) {
+            const row = document.createElement("div");
+            row.className = "social-row";
+            const txt = document.createElement("span");
+            txt.className = "meta";
+            txt.textContent = `Исходящая к @${u.username} [${u.accountTag}]`;
+            row.appendChild(txt);
+            elRequestsList.appendChild(row);
+          }
+        }
+      }
+
+      if (elFriendsList) {
+        elFriendsList.replaceChildren();
+        if (friends.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "meta";
+          empty.textContent = "Пока нет друзей.";
+          elFriendsList.appendChild(empty);
+        } else {
+          for (const f of friends) {
+            const row = document.createElement("div");
+            row.className = "social-row";
+            const main = document.createElement("div");
+            main.className = "social-row-main";
+            const head = document.createElement("div");
+            head.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+            const nm = document.createElement("strong");
+            nm.style.fontSize = "13.5px";
+            nm.textContent = `${f.displayName} (@${f.username})`;
+            const badge = document.createElement("span");
+            badge.className = `presence-badge ${f.online ? "online" : ""}`;
+            badge.textContent = f.online ? "ONLINE" : "OFFLINE";
+            head.append(nm, badge);
+            const meta = document.createElement("span");
+            meta.className = "meta";
+            meta.textContent = `Ярус ${f.bestFloor} · Побед ${f.wins}`;
+            main.append(head, meta);
+
+            const rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "btn btn-danger btn-sm";
+            rmBtn.textContent = "Удалить";
+            rmBtn.addEventListener("click", () => removeFriendById(f.uid));
+            row.append(main, rmBtn);
+            elFriendsList.appendChild(row);
+          }
+        }
+      }
+    } catch (_) {}
+  };
+
+  const sendFriendRequestTo = async (target: string) => {
+    if (!isPortalAuthed()) {
+      setFriendsStatus("Войдите в аккаунт для добавления друзей.", "err");
+      return;
+    }
+    const clean = target.trim();
+    if (!clean) return;
+    try {
+      const res = await fetch("/api/friends/request", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+        body: JSON.stringify({ target: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setFriendsStatus(data?.error || "Не удалось отправить заявку.", "err");
+        return;
+      }
+      if (elFriendTargetInput) elFriendTargetInput.value = "";
+      setFriendsStatus(data.accepted ? "Взаимная заявка принята!" : "Заявка в друзья отправлена.", "ok");
+      await refreshFriendsAndProfiles();
+    } catch (_) {
+      setFriendsStatus("Сервер недоступен (оффлайн).", "err");
+    }
+  };
+
+  const respondFriendRequestTo = async (uid: string, action: "accept" | "decline") => {
+    if (!isPortalAuthed()) return;
+    try {
+      const res = await fetch("/api/friends/respond", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+        body: JSON.stringify({ uid, action }),
+      });
+      if (res.ok) {
+        setFriendsStatus(action === "accept" ? "Игрок добавлен в друзья." : "Заявка отклонена.", "ok");
+        await refreshFriendsAndProfiles();
+        await refreshLeaderboard();
+      }
+    } catch (_) {}
+  };
+
+  const removeFriendById = async (uid: string) => {
+    if (!isPortalAuthed()) return;
+    try {
+      const res = await fetch(`/api/friends/${encodeURIComponent(uid)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${portalToken}` },
+      });
+      if (res.ok) {
+        setFriendsStatus("Игрок удалён из списка друзей.", "muted");
+        await refreshFriendsAndProfiles();
+        await refreshLeaderboard();
+      }
+    } catch (_) {}
+  };
+
+  const refreshLeaderboard = async () => {
+    if (!elLbBody) return;
+    const mode = elLbModeSelect?.value || "all";
+    const sort = elLbSortSelect?.value || "score";
+    const activeScope = lbScope === "friends" && !isPortalAuthed() ? "global" : lbScope;
+    if (activeScope !== lbScope) {
+      lbScope = "global";
+      syncSocialSectionLocks();
+    }
+    try {
+      const headers: Record<string, string> = {};
+      if (isPortalAuthed()) headers.Authorization = `Bearer ${portalToken}`;
+      const res = await fetch(
+        `/api/leaderboards?mode=${encodeURIComponent(mode)}&scope=${encodeURIComponent(activeScope)}&sort=${encodeURIComponent(sort)}`,
+        { headers }
+      );
+      const data = await res.json();
+      const entries = Array.isArray(data?.entries) ? data.entries : [];
+      if (elLbStatusLine) {
+        elLbStatusLine.textContent = `Записей: ${entries.length} · Область: ${activeScope === "friends" ? "Друзья" : "Глобальный рейтинг"}`;
+      }
+      elLbBody.replaceChildren();
+      if (entries.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 7;
+        td.style.color = "var(--muted)";
+        td.textContent = "Пока нет честных забегов по выбранному фильтру.";
+        tr.appendChild(td);
+        elLbBody.appendChild(tr);
+        return;
+      }
+      for (const row of entries) {
+        const tr = document.createElement("tr");
+        const cells = [
+          String(row.rank || "-"),
+          `${row.name || row.username} [${row.tag || "DV-01"}]`,
+          String(row.mode || mode),
+          String(row.hero || "isaac"),
+          String(row.score || 0),
+          `${row.bestFloor || 1} / ${row.bestWave || 0}`,
+          String(row.wins || 0),
+        ];
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        elLbBody.appendChild(tr);
+      }
+    } catch (_) {
+      if (elLbStatusLine) {
+        elLbStatusLine.textContent = "Таблица лидеров недоступна в оффлайне.";
+      }
+    }
+  };
+
+  const renderTicketThread = (ticket: Record<string, any> | null) => {
+    if (!elSupportThreadMessages || !elSupportThreadTitle) return;
+    elSupportThreadMessages.replaceChildren();
+    if (!ticket) {
+      elSupportThreadTitle.textContent = "Выберите тикет для просмотра переписки";
+      syncSocialSectionLocks();
+      return;
+    }
+    selectedTicketId = String(ticket.id || "");
+    elSupportThreadTitle.textContent = `${ticket.id} · [${ticket.category || "bug"}] · Статус: ${ticket.status} · ${ticket.subject}`;
+    const msgs = Array.isArray(ticket.messages) ? ticket.messages : [];
+    for (const m of msgs) {
+      const box = document.createElement("div");
+      box.className = `support-msg-item ${m.senderRole === "admin" ? "admin" : ""}`;
+      const head = document.createElement("div");
+      head.className = "meta";
+      head.textContent = `${m.senderRole === "admin" ? "[ПОДДЕРЖКА] " : ""}${m.authorName || "Игрок"}`;
+      const body = document.createElement("div");
+      body.textContent = String(m.text || "");
+      box.append(head, body);
+      elSupportThreadMessages.appendChild(box);
+    }
+    if (ticket.hasCrashLog) {
+      const crashNote = document.createElement("div");
+      crashNote.className = "meta";
+      crashNote.textContent = ticket.crashLog
+        ? `Прикреплён crash_log.txt:\n${String(ticket.crashLog).slice(0, 600)}`
+        : "Прикреплён crash_log.txt";
+      crashNote.style.whiteSpace = "pre-wrap";
+      elSupportThreadMessages.appendChild(crashNote);
+    }
+    syncSocialSectionLocks();
+  };
+
+  const selectTicketById = async (ticketId: string) => {
+    selectedTicketId = ticketId;
+    try {
+      const headers: Record<string, string> = {};
+      if (isPortalAuthed()) headers.Authorization = `Bearer ${portalToken}`;
+      const res = await fetch(`/api/support/${encodeURIComponent(ticketId)}`, { headers });
+      const data = await res.json();
+      if (res.ok && data?.ticket) {
+        renderTicketThread(data.ticket);
+        return;
+      }
+    } catch (_) {}
+    const localMatch = [...myTickets, ...adminTickets].find((t) => t.id === ticketId) || null;
+    renderTicketThread(localMatch);
+  };
+
+  const refreshSupportTickets = async () => {
+    if (!elSupportTicketsList) return;
+    if (!isPortalAuthed()) {
+      myTickets = [];
+      adminTickets = [];
+      selectedTicketId = "";
+      elSupportTicketsList.replaceChildren();
+      const empty = document.createElement("div");
+      empty.className = "meta";
+      empty.textContent = "Войдите в аккаунт для доступа к тикетам.";
+      elSupportTicketsList.appendChild(empty);
+      renderTicketThread(null);
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/support/my", {
+        headers: { Authorization: `Bearer ${portalToken}` },
+      });
+      const data = await res.json();
+      myTickets = res.ok && Array.isArray(data?.tickets) ? data.tickets : [];
+    } catch (_) {
+      myTickets = [];
+    }
+
+    elSupportTicketsList.replaceChildren();
+    if (myTickets.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "meta";
+      empty.textContent = "Обращений по аккаунту пока нет.";
+      elSupportTicketsList.appendChild(empty);
+    } else {
+      for (const t of myTickets) {
+        const row = document.createElement("div");
+        row.className = "social-row";
+        const main = document.createElement("div");
+        main.className = "social-row-main";
+        const title = document.createElement("strong");
+        title.style.fontSize = "13px";
+        title.textContent = `${t.id} · ${t.subject}`;
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = `Категория: ${t.category || "bug"} · Статус: ${t.status}${t.hasCrashLog ? " · crash_log" : ""}`;
+        main.append(title, meta);
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn btn-secondary btn-sm";
+        openBtn.textContent = "Открыть";
+        openBtn.addEventListener("click", () => selectTicketById(t.id));
+        row.append(main, openBtn);
+        elSupportTicketsList.appendChild(row);
+      }
+      if (!selectedTicketId || !myTickets.some((t) => t.id === selectedTicketId)) {
+        selectTicketById(myTickets[0].id);
+      } else {
+        selectTicketById(selectedTicketId);
+      }
+    }
+
+    if (portalUser?.isAdmin && elSupportAdminList) {
+      try {
+        const stFilter = elSupportAdminStatusFilter?.value || "all";
+        const res = await fetch(`/api/support/all?status=${encodeURIComponent(stFilter)}`, {
+          headers: { Authorization: `Bearer ${portalToken}` },
+        });
+        const data = await res.json();
+        adminTickets = res.ok && Array.isArray(data?.tickets) ? data.tickets : [];
+      } catch (_) {
+        adminTickets = [];
+      }
+      elSupportAdminList.replaceChildren();
+      for (const t of adminTickets) {
+        const row = document.createElement("div");
+        row.className = "social-row";
+        const main = document.createElement("div");
+        main.className = "social-row-main";
+        const title = document.createElement("strong");
+        title.style.fontSize = "13px";
+        title.textContent = `${t.id} · ${t.userName} · ${t.subject}`;
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = `Категория: ${t.category || "bug"} · Статус: ${t.status}`;
+        main.append(title, meta);
+
+        const acts = document.createElement("div");
+        acts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+        const viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "btn btn-secondary btn-sm";
+        viewBtn.textContent = "Переписка";
+        viewBtn.addEventListener("click", () => selectTicketById(t.id));
+        const progBtn = document.createElement("button");
+        progBtn.type = "button";
+        progBtn.className = "btn btn-secondary btn-sm";
+        progBtn.textContent = "В работе";
+        progBtn.addEventListener("click", () => updateTicketStatus(t.id, "in_progress"));
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "btn btn-danger btn-sm";
+        closeBtn.textContent = "Закрыть";
+        closeBtn.addEventListener("click", () => updateTicketStatus(t.id, "closed"));
+        acts.append(viewBtn, progBtn, closeBtn);
+        row.append(main, acts);
+        elSupportAdminList.appendChild(row);
+      }
+    }
+  };
+
+  const updateTicketStatus = async (ticketId: string, status: string) => {
+    if (!isPortalAuthed() || !ticketId) return;
+    try {
+      const res = await fetch(`/api/support/${encodeURIComponent(ticketId)}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        setSupportStatus(`Статус ${ticketId} изменён на ${status}.`, "ok");
+        await refreshSupportTickets();
+      }
+    } catch (_) {}
+  };
+
+  const refreshPortalSocialPanels = async () => {
+    syncSocialSectionLocks();
+    await Promise.all([
+      refreshFriendsAndProfiles(),
+      refreshLeaderboard(),
+      refreshSupportTickets(),
+    ]);
   };
 
   const syncWithPortalServer = async (progressSnapshot: Record<string, unknown>, mergeRemote = true) => {
@@ -460,6 +1062,7 @@ function initAccountPortal() {
     );
     closeAuthModal();
     renderProgress();
+    refreshPortalSocialPanels();
     setFeedback("Включён гостевой режим. Прогресс хранится локально без синхронизации.", "ok");
   };
 
@@ -571,6 +1174,7 @@ function initAccountPortal() {
     portalUser = null;
     writePortalToken("");
     renderProgress();
+    refreshPortalSocialPanels();
     setFeedback("Вы вышли из аккаунта DarkVault; локальная копия сохранена.", "muted");
   });
 
@@ -702,6 +1306,7 @@ function initAccountPortal() {
       if (elRegConfirm) elRegConfirm.value = "";
       closeAuthModal();
       renderProgress();
+      refreshPortalSocialPanels();
       document.getElementById("tab-btn-account")?.click();
       setFeedback(`Аккаунт @${portalUser?.username} создан и синхронизирован.`, "ok");
     } catch (_) {
@@ -768,6 +1373,7 @@ function initAccountPortal() {
       if (elLoginPass) elLoginPass.value = "";
       closeAuthModal();
       renderProgress();
+      refreshPortalSocialPanels();
       document.getElementById("tab-btn-account")?.click();
       setFeedback(`Вы вошли как @${portalUser?.username}. Прогресс синхронизирован.`, "ok");
     } catch (_) {
@@ -841,6 +1447,7 @@ function initAccountPortal() {
           );
         }
         renderProgress();
+        refreshPortalSocialPanels();
       }
     } catch (_) {}
   };
@@ -853,8 +1460,120 @@ function initAccountPortal() {
     renderReadinessGrid();
   };
 
+  // Wire Friends, Leaderboards & Account-Linked Support Events
+  elFriendsRefreshBtn?.addEventListener("click", () => refreshFriendsAndProfiles());
+  elProfileSearchBtn?.addEventListener("click", () => refreshFriendsAndProfiles());
+  elProfileSearchInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      refreshFriendsAndProfiles();
+    }
+  });
+  elFriendAddBtn?.addEventListener("click", () => {
+    sendFriendRequestTo(elFriendTargetInput?.value || "");
+  });
+
+  elLbScopeGlobal?.addEventListener("click", () => {
+    lbScope = "global";
+    syncSocialSectionLocks();
+    refreshLeaderboard();
+  });
+  elLbScopeFriends?.addEventListener("click", () => {
+    if (!isPortalAuthed()) return;
+    lbScope = "friends";
+    syncSocialSectionLocks();
+    refreshLeaderboard();
+  });
+  elLbModeSelect?.addEventListener("change", () => refreshLeaderboard());
+  elLbSortSelect?.addEventListener("change", () => refreshLeaderboard());
+  elLbRefreshBtn?.addEventListener("click", () => refreshLeaderboard());
+
+  elSupportRefreshBtn?.addEventListener("click", () => refreshSupportTickets());
+  elSupportAdminStatusFilter?.addEventListener("change", () => refreshSupportTickets());
+  elSupportSubmitBtn?.addEventListener("click", async () => {
+    if (!isPortalAuthed()) {
+      setSupportStatus("Для создания тикета требуется вход в аккаунт.", "err");
+      return;
+    }
+    const category = elSupportCategory?.value || "bug";
+    const subject = (elSupportSubject?.value || "").trim() || "Обращение в поддержку DarkVault";
+    const message = (elSupportMessage?.value || "").trim();
+    const crashLog = (elSupportCrashlog?.value || "").trim();
+    if (message.length < 5) {
+      setSupportStatus("Опишите проблему (минимум 5 символов).", "err");
+      return;
+    }
+    elSupportSubmitBtn.disabled = true;
+    setSupportStatus("Отправляем тикет...", "muted");
+    try {
+      const res = await fetch("/api/support", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+        body: JSON.stringify({
+          platform: "web",
+          category,
+          subject,
+          message,
+          crashLog,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setSupportStatus(data?.error || "Не удалось создать тикет.", "err");
+        return;
+      }
+      if (elSupportMessage) elSupportMessage.value = "";
+      if (elSupportCrashlog) elSupportCrashlog.value = "";
+      selectedTicketId = data.ticket?.id || "";
+      setSupportStatus(`Тикет создан: ${selectedTicketId}`, "ok");
+      await refreshSupportTickets();
+    } catch (_) {
+      setSupportStatus("Ошибка соединения с сервером.", "err");
+    } finally {
+      elSupportSubmitBtn.disabled = !isPortalAuthed();
+    }
+  });
+
+  elSupportReplyBtn?.addEventListener("click", async () => {
+    if (!isPortalAuthed() || !selectedTicketId) return;
+    const text = (elSupportReplyInput?.value || "").trim();
+    if (!text) return;
+    try {
+      const res = await fetch(`/api/support/${encodeURIComponent(selectedTicketId)}/reply`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${portalToken}`,
+        },
+        body: JSON.stringify({
+          message: text,
+          asAdmin: Boolean(portalUser?.isAdmin),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.ok) {
+        if (elSupportReplyInput) elSupportReplyInput.value = "";
+        setSupportStatus("Сообщение отправлено.", "ok");
+        await refreshSupportTickets();
+      } else {
+        setSupportStatus(data?.error || "Не удалось отправить ответ.", "err");
+      }
+    } catch (_) {
+      setSupportStatus("Сервер недоступен.", "err");
+    }
+  });
+
+  elSupportCloseBtn?.addEventListener("click", async () => {
+    if (selectedTicketId) {
+      await updateTicketStatus(selectedTicketId, "closed");
+    }
+  });
+
   renderProgress();
-  restorePortalSession();
+  restorePortalSession().finally(() => refreshPortalSocialPanels());
   testFirebaseConnection()
     .then((probe) => {
       cloudConnected = probe.ok;

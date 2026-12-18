@@ -2,10 +2,29 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { mergeProgressSnapshots, normalizePlayerProgress } from "./web_account_sync.mjs";
+import { isBootstrapAdminEmail } from "./web_mod_moderation.mjs";
 
 const USERNAME_RE = /^[a-zA-Z0-9_.\-а-яА-ЯёЁ]{3,24}$/;
 const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,120}\.[^\s@<>]{2,24}$/;
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+const ONLINE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
+
+export const DARKVAULT_MODES = Object.freeze([
+  "classic",
+  "fading_light",
+  "endless_abyss",
+  "free_roam",
+  "boss_rush",
+  "chaos_draft",
+  "glass_cannon",
+  "eclipse_curse",
+  "ricochet_arena",
+  "vampire_pact",
+  "pact_run",
+  "dark_trial",
+  "symbiosis",
+  "abyss_echo",
+]);
 
 function b64urlEncode(input) {
   return Buffer.from(input, "utf8")
@@ -109,6 +128,11 @@ export function verifyPassword(password, storedHash) {
   }
 }
 
+export function isUserAdmin(user) {
+  if (!user) return false;
+  return isBootstrapAdminEmail(user.email) || user.role === "admin";
+}
+
 export function publicUserView(user) {
   return {
     uid: user.uid,
@@ -116,36 +140,86 @@ export function publicUserView(user) {
     email: user.email,
     accountTag: user.accountTag,
     emblem: Number(user.emblem || 0) % 8,
+    isAdmin: isUserAdmin(user),
     createdAtMs: Number(user.createdAtMs || 0),
+    lastSeenMs: Number(user.lastSeenMs || user.updatedAtMs || user.createdAtMs || 0),
+  };
+}
+
+function normalizeCareerMeta(raw = {}, prev = {}) {
+  const fav = String(raw.favoriteHero ?? prev.favoriteHero ?? "isaac").trim().slice(0, 32) || "isaac";
+  const prevEnds = Array.isArray(prev.unlockedEndings) ? prev.unlockedEndings : [];
+  const rawEnds = Array.isArray(raw.unlockedEndings) ? raw.unlockedEndings : [];
+  const endings = Array.from(
+    new Set([...prevEnds, ...rawEnds].map((e) => String(e || "").trim().slice(0, 48)).filter(Boolean))
+  ).slice(0, 24);
+  const oaths = Math.max(
+    Number(prev.oathsCompleted || 0),
+    Math.trunc(Number(raw.oathsCompleted || 0)) || 0
+  );
+  return {
+    favoriteHero: fav,
+    unlockedEndings: endings,
+    oathsCompleted: Math.max(0, Math.min(999999, oaths)),
   };
 }
 
 export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
   const resolvedDir = path.resolve(String(dataDir || "data"));
   const filePath = path.join(resolvedDir, "accounts_auth.json");
-  const signingKey = String(
-    sessionSecret || process.env.DARKVAULT_SESSION_SECRET || process.env.SESSION_SECRET || ""
-  ).trim() || crypto.randomBytes(32).toString("hex");
+  const lbFilePath = path.join(resolvedDir, "leaderboards.json");
+  const signingKey =
+    String(sessionSecret || process.env.DARKVAULT_SESSION_SECRET || process.env.SESSION_SECRET || "").trim() ||
+    crypto.randomBytes(32).toString("hex");
 
   let state = {
-    version: 1,
+    version: 2,
     users: [],
     revokedJtis: [],
   };
+
+  let lbState = {
+    version: 1,
+    entries: [],
+  };
+
+  function ensureSocialFields(u) {
+    if (!Array.isArray(u.friends)) u.friends = [];
+    if (!Array.isArray(u.friendRequestsIn)) u.friendRequestsIn = [];
+    if (!Array.isArray(u.friendRequestsOut)) u.friendRequestsOut = [];
+    if (!u.careerMeta || typeof u.careerMeta !== "object") {
+      u.careerMeta = { favoriteHero: "isaac", unlockedEndings: [], oathsCompleted: 0 };
+    }
+    if (!u.lastSeenMs) u.lastSeenMs = Number(u.updatedAtMs || u.createdAtMs || 0);
+    return u;
+  }
 
   function load() {
     const raw = safeReadJson(filePath, null);
     if (raw && typeof raw === "object") {
       state = {
-        version: 1,
-        users: Array.isArray(raw.users) ? raw.users.filter((u) => u && u.uid && u.username) : [],
+        version: 2,
+        users: Array.isArray(raw.users)
+          ? raw.users.filter((u) => u && u.uid && u.username).map((u) => ensureSocialFields(u))
+          : [],
         revokedJtis: Array.isArray(raw.revokedJtis) ? raw.revokedJtis.slice(-500) : [],
+      };
+    }
+    const rawLb = safeReadJson(lbFilePath, null);
+    if (rawLb && typeof rawLb === "object") {
+      lbState = {
+        version: 1,
+        entries: Array.isArray(rawLb.entries) ? rawLb.entries.filter((e) => e && e.uid && e.mode) : [],
       };
     }
   }
 
   function persist() {
     atomicWriteJson(filePath, state);
+  }
+
+  function persistLb() {
+    atomicWriteJson(lbFilePath, lbState);
   }
 
   load();
@@ -258,7 +332,7 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       uid
     );
 
-    const userRecord = {
+    const userRecord = ensureSocialFields({
       uid,
       username: uCheck.value,
       usernameLower,
@@ -268,8 +342,10 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       passwordHash: hashPassword(pCheck.value),
       createdAtMs: now,
       updatedAtMs: now,
+      lastSeenMs: now,
       progress: baseProgress,
-    };
+      careerMeta: normalizeCareerMeta(guestProgress || {}),
+    });
 
     state.users.push(userRecord);
     persist();
@@ -308,11 +384,14 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       };
     }
 
+    ensureSocialFields(user);
+    user.lastSeenMs = Date.now();
     if (mergeGuest && guestProgress && typeof guestProgress === "object") {
       user.progress = mergeProgressSnapshots(guestProgress, user.progress, user.uid);
+      user.careerMeta = normalizeCareerMeta(guestProgress, user.careerMeta);
       user.updatedAtMs = Date.now();
-      persist();
     }
+    persist();
 
     const token = signToken(user);
     return {
@@ -329,7 +408,14 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     if (!payload) return null;
     const user = state.users.find((u) => u.uid === payload.uid);
     if (!user) return null;
+    ensureSocialFields(user);
     return { payload, user };
+  }
+
+  function touchPresence(uid) {
+    const user = state.users.find((u) => u.uid === uid);
+    if (!user) return;
+    user.lastSeenMs = Date.now();
   }
 
   function revokeToken(token) {
@@ -348,10 +434,10 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
   function saveUserProgress(uid, incomingProgress = {}, { merge = true } = {}) {
     const user = state.users.find((u) => u.uid === uid);
     if (!user) return null;
+    ensureSocialFields(user);
     const cur = normalizePlayerProgress(user.progress || {}, user.uid);
     const inc = normalizePlayerProgress(incomingProgress || {}, user.uid);
     const next = merge ? mergeProgressSnapshots(inc, cur, user.uid) : inc;
-    // Allow explicit profile name/tag/emblem updates from authenticated user
     if (incomingProgress.accountName) {
       next.accountName = String(incomingProgress.accountName).trim().slice(0, 40) || next.accountName;
     }
@@ -365,7 +451,9 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     user.accountTag = next.accountTag;
     user.emblem = next.emblem;
     user.progress = next;
+    user.careerMeta = normalizeCareerMeta(incomingProgress, user.careerMeta);
     user.updatedAtMs = Date.now();
+    user.lastSeenMs = Date.now();
     persist();
     return {
       user: publicUserView(user),
@@ -373,12 +461,393 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     };
   }
 
+  function syncUserFromClient(uid, body = {}) {
+    const user = state.users.find((u) => u.uid === uid);
+    if (!user) return null;
+    ensureSocialFields(user);
+    const accState = (body.accountState && typeof body.accountState === "object" ? body.accountState : null) || {};
+    const progBody = (body.progress && typeof body.progress === "object" ? body.progress : null) || {};
+    const cmBody = (body.careerMeta && typeof body.careerMeta === "object" ? body.careerMeta : null) || {};
+    const st = accState.stats || progBody.stats || {};
+    const achs = accState.achievements || progBody.achievements || {};
+    const achIds = Array.isArray(achs)
+      ? achs
+      : typeof achs === "object" && achs !== null
+      ? Object.keys(achs)
+      : progBody.achievementsUnlocked || [];
+    const incomingProgress = {
+      accountName: body.displayName || progBody.accountName || body.username || user.progress?.accountName || user.username,
+      accountTag: body.tag || progBody.accountTag || user.accountTag,
+      emblem: body.emblem ?? progBody.emblem ?? user.emblem,
+      runs: st.runs ?? progBody.runs ?? user.progress?.runs,
+      wins: st.wins ?? progBody.wins ?? user.progress?.wins,
+      coopWins: st.coop_wins ?? progBody.coopWins ?? user.progress?.coopWins,
+      bestFloor: st.best_floor ?? progBody.bestFloor ?? user.progress?.bestFloor,
+      bestWave: st.best_wave ?? progBody.bestWave ?? user.progress?.bestWave,
+      kills: st.kills ?? progBody.kills ?? user.progress?.kills,
+      bossesKilled: st.bosses_killed ?? progBody.bossesKilled ?? user.progress?.bossesKilled,
+      unlockedHeroes: accState.unlockedHeroes || progBody.unlockedHeroes || user.progress?.unlockedHeroes,
+      achievementsUnlocked: achIds.length ? achIds : user.progress?.achievementsUnlocked,
+      favoriteHero: accState.favoriteHero ?? cmBody.favoriteHero ?? body.favoriteHero,
+      unlockedEndings: accState.unlockedEndings ?? cmBody.unlockedEndings ?? body.unlockedEndings,
+      oathsCompleted: st.oaths_completed ?? cmBody.oathsCompleted ?? body.oathsCompleted,
+    };
+    return saveUserProgress(uid, incomingProgress, { merge: true });
+  }
+
+  function buildPublicProfile(user, viewerUser = null, { detailed = false } = {}) {
+    ensureSocialFields(user);
+    const p = normalizePlayerProgress(user.progress || {}, user.uid);
+    const cm = user.careerMeta || {};
+    const now = Date.now();
+    const lastSeen = Number(user.lastSeenMs || user.updatedAtMs || user.createdAtMs || 0);
+    const online = now - lastSeen <= ONLINE_THRESHOLD_MS;
+
+    let friendStatus = "none";
+    if (viewerUser) {
+      ensureSocialFields(viewerUser);
+      if (viewerUser.uid === user.uid) friendStatus = "self";
+      else if (viewerUser.friends.includes(user.uid)) friendStatus = "friend";
+      else if (viewerUser.friendRequestsOut.includes(user.uid)) friendStatus = "outgoing";
+      else if (viewerUser.friendRequestsIn.includes(user.uid)) friendStatus = "incoming";
+    }
+
+    const base = {
+      uid: user.uid,
+      username: user.username,
+      displayName: p.accountName || user.username,
+      accountName: p.accountName || user.username,
+      accountTag: user.accountTag,
+      tag: user.accountTag,
+      emblem: Number(user.emblem || 0) % 8,
+      online,
+      lastSeenMs: lastSeen,
+      runs: p.runs,
+      wins: p.wins,
+      coopWins: p.coopWins,
+      bestFloor: p.bestFloor,
+      bestWave: p.bestWave,
+      kills: p.kills,
+      bossesKilled: p.bossesKilled,
+      favoriteHero: cm.favoriteHero || "isaac",
+      unlockedEndings: Array.isArray(cm.unlockedEndings) ? cm.unlockedEndings : [],
+      achievementsCount: p.achievementsUnlocked.length,
+      oathsCompleted: Number(cm.oathsCompleted || 0),
+      friendStatus,
+    };
+    if (detailed) {
+      base.unlockedHeroes = p.unlockedHeroes;
+      base.achievementsUnlocked = p.achievementsUnlocked;
+      base.recentRunsSummary = p.recentRunsSummary;
+    }
+    return base;
+  }
+
+  function listPublicProfiles(query = "", viewerUid = "") {
+    const q = String(query || "").trim().toLowerCase();
+    const viewer = viewerUid ? state.users.find((u) => u.uid === viewerUid) || null : null;
+    return state.users
+      .filter((u) => {
+        if (!q) return true;
+        const p = u.progress || {};
+        return (
+          String(u.username || "").toLowerCase().includes(q) ||
+          String(p.accountName || "").toLowerCase().includes(q) ||
+          String(u.accountTag || "").toLowerCase().includes(q)
+        );
+      })
+      .map((u) => buildPublicProfile(u, viewer))
+      .sort((a, b) => Number(b.online) - Number(a.online) || b.wins - a.wins || b.bestFloor - a.bestFloor)
+      .slice(0, 60);
+  }
+
+  function getPublicProfile(targetUid, viewerUid = "") {
+    const target = state.users.find((u) => u.uid === targetUid || u.usernameLower === String(targetUid || "").toLowerCase());
+    if (!target) return null;
+    const viewer = viewerUid ? state.users.find((u) => u.uid === viewerUid) || null : null;
+    return buildPublicProfile(target, viewer, { detailed: true });
+  }
+
+  function getFriendsState(uid) {
+    const me = state.users.find((u) => u.uid === uid);
+    if (!me) return null;
+    ensureSocialFields(me);
+    const mapUsers = (uids) =>
+      uids
+        .map((id) => state.users.find((u) => u.uid === id))
+        .filter(Boolean)
+        .map((u) => buildPublicProfile(u, me));
+    return {
+      friends: mapUsers(me.friends),
+      requestsIn: mapUsers(me.friendRequestsIn),
+      requestsOut: mapUsers(me.friendRequestsOut),
+    };
+  }
+
+  function sendFriendRequest(fromUid, targetRaw) {
+    const me = state.users.find((u) => u.uid === fromUid);
+    if (!me) return { ok: false, status: 404, error: "Аккаунт не найден." };
+    ensureSocialFields(me);
+
+    const key = String(targetRaw || "").trim().replace(/^@/, "").toLowerCase();
+    if (!key) return { ok: false, status: 400, error: "Укажите логин, тег или UID игрока." };
+
+    const target = state.users.find(
+      (u) =>
+        String(u.uid || "").toLowerCase() === key ||
+        String(u.usernameLower || u.username.toLowerCase()) === key ||
+        String(u.accountTag || "").toLowerCase() === key
+    );
+    if (!target) {
+      return { ok: false, status: 404, error: "Игрок не найден." };
+    }
+    ensureSocialFields(target);
+    if (target.uid === me.uid) {
+      return { ok: false, status: 400, error: "Нельзя добавить самого себя в друзья." };
+    }
+    if (me.friends.includes(target.uid)) {
+      return { ok: false, status: 409, error: "Игрок уже находится в вашем списке друзей." };
+    }
+
+    // Mutual request -> auto accept!
+    if (me.friendRequestsIn.includes(target.uid)) {
+      me.friendRequestsIn = me.friendRequestsIn.filter((id) => id !== target.uid);
+      target.friendRequestsOut = target.friendRequestsOut.filter((id) => id !== me.uid);
+      if (!me.friends.includes(target.uid)) me.friends.push(target.uid);
+      if (!target.friends.includes(me.uid)) target.friends.push(me.uid);
+      me.lastSeenMs = Date.now();
+      persist();
+      return { ok: true, status: 200, accepted: true, target: buildPublicProfile(target, me) };
+    }
+
+    if (!me.friendRequestsOut.includes(target.uid)) {
+      me.friendRequestsOut.push(target.uid);
+    }
+    if (!target.friendRequestsIn.includes(me.uid)) {
+      target.friendRequestsIn.push(me.uid);
+    }
+    me.lastSeenMs = Date.now();
+    persist();
+    return { ok: true, status: 201, accepted: false, target: buildPublicProfile(target, me) };
+  }
+
+  function respondFriendRequest(uid, requesterUid, action = "accept") {
+    const me = state.users.find((u) => u.uid === uid);
+    const other = state.users.find((u) => u.uid === requesterUid);
+    if (!me || !other) return { ok: false, status: 404, error: "Заявка или игрок не найдены." };
+    ensureSocialFields(me);
+    ensureSocialFields(other);
+
+    const act = String(action || "accept").toLowerCase();
+    me.friendRequestsIn = me.friendRequestsIn.filter((id) => id !== other.uid);
+    other.friendRequestsOut = other.friendRequestsOut.filter((id) => id !== me.uid);
+
+    if (act === "accept") {
+      if (!me.friends.includes(other.uid)) me.friends.push(other.uid);
+      if (!other.friends.includes(me.uid)) other.friends.push(me.uid);
+    }
+    me.lastSeenMs = Date.now();
+    persist();
+    return { ok: true, status: 200, action: act };
+  }
+
+  function removeFriend(uid, targetUid) {
+    const me = state.users.find((u) => u.uid === uid);
+    if (!me) return { ok: false, status: 404 };
+    ensureSocialFields(me);
+    me.friends = me.friends.filter((id) => id !== targetUid);
+    me.friendRequestsIn = me.friendRequestsIn.filter((id) => id !== targetUid);
+    me.friendRequestsOut = me.friendRequestsOut.filter((id) => id !== targetUid);
+
+    const other = state.users.find((u) => u.uid === targetUid);
+    if (other) {
+      ensureSocialFields(other);
+      other.friends = other.friends.filter((id) => id !== uid);
+      other.friendRequestsIn = other.friendRequestsIn.filter((id) => id !== uid);
+      other.friendRequestsOut = other.friendRequestsOut.filter((id) => id !== uid);
+    }
+    persist();
+    return { ok: true };
+  }
+
+  function submitLeaderboardRun(uid, payload = {}) {
+    const user = state.users.find((u) => u.uid === uid);
+    if (!user) return { ok: false, status: 401, error: "Пользователь не авторизован." };
+    const cheatFlags = Array.isArray(payload.cheatFlags) ? payload.cheatFlags : [];
+    if (Boolean(payload.isTestRun) || Boolean(payload.test_run) || cheatFlags.length > 0) {
+      return {
+        ok: false,
+        status: 400,
+        rejected: true,
+        error: "Тестовые забеги с читами или редактором комнат исключены из честного рейтинга.",
+      };
+    }
+    const mode = DARKVAULT_MODES.includes(payload.mode) ? payload.mode : "classic";
+    const hero = String(payload.hero || "isaac").slice(0, 32);
+    const floor = Math.max(1, Math.min(999, Math.trunc(Number(payload.floor || 1)) || 1));
+    const wave = Math.max(0, Math.min(9999, Math.trunc(Number(payload.wave || 0)) || 0));
+    const kills = Math.max(0, Math.min(9999999, Math.trunc(Number(payload.kills || 0)) || 0));
+    const won = Boolean(payload.won);
+    const score = Math.max(
+      0,
+      Math.min(
+        999999999,
+        Math.trunc(Number(payload.score || (won ? 1200 : 0) + floor * 250 + wave * 180 + kills * 4)) || 0
+      )
+    );
+    const now = Date.now();
+
+    const idx = lbState.entries.findIndex((e) => e.uid === uid && e.mode === mode);
+    if (idx >= 0) {
+      const prev = lbState.entries[idx];
+      lbState.entries[idx] = {
+        uid,
+        mode,
+        hero: score >= (prev.score || 0) ? hero : prev.hero || hero,
+        score: Math.max(prev.score || 0, score),
+        wins: (prev.wins || 0) + (won ? 1 : 0),
+        runs: (prev.runs || 0) + 1,
+        bestFloor: Math.max(prev.bestFloor || 1, floor),
+        bestWave: Math.max(prev.bestWave || 0, wave),
+        bestKills: Math.max(prev.bestKills || 0, kills),
+        updatedAtMs: now,
+      };
+      persistLb();
+      return { ok: true, entry: lbState.entries[idx] };
+    }
+
+    const entry = {
+      uid,
+      mode,
+      hero,
+      score,
+      wins: won ? 1 : 0,
+      runs: 1,
+      bestFloor: floor,
+      bestWave: wave,
+      bestKills: kills,
+      updatedAtMs: now,
+    };
+    lbState.entries.push(entry);
+    persistLb();
+    return { ok: true, entry };
+  }
+
+  function getLeaderboard({ mode = "all", scope = "global", sort = "score", viewerUid = "" } = {}) {
+    const modeFilter = mode === "all" || DARKVAULT_MODES.includes(mode) ? mode : "all";
+    const sortKey = ["score", "wins", "floor", "kills", "wave"].includes(sort) ? sort : "score";
+    const viewer = viewerUid ? state.users.find((u) => u.uid === viewerUid) || null : null;
+
+    let allowedUids = null;
+    if (scope === "friends") {
+      if (!viewer) return [];
+      ensureSocialFields(viewer);
+      allowedUids = new Set([viewer.uid, ...viewer.friends]);
+    }
+
+    const byUid = new Map();
+    const rawEntries = lbState.entries.filter((e) => {
+      if (allowedUids && !allowedUids.has(e.uid)) return false;
+      if (modeFilter !== "all" && e.mode !== modeFilter) return false;
+      return true;
+    });
+
+    for (const e of rawEntries) {
+      const prev = byUid.get(e.uid);
+      if (!prev) {
+        byUid.set(e.uid, { ...e });
+      } else {
+        byUid.set(e.uid, {
+          ...prev,
+          score: Math.max(prev.score || 0, e.score || 0),
+          wins: (prev.wins || 0) + (e.wins || 0),
+          runs: (prev.runs || 0) + (e.runs || 0),
+          bestFloor: Math.max(prev.bestFloor || 1, e.bestFloor || 1),
+          bestWave: Math.max(prev.bestWave || 0, e.bestWave || 0),
+          bestKills: Math.max(prev.bestKills || 0, e.bestKills || 0),
+          hero: (e.score || 0) > (prev.score || 0) ? e.hero : prev.hero,
+          updatedAtMs: Math.max(prev.updatedAtMs || 0, e.updatedAtMs || 0),
+        });
+      }
+    }
+
+    // Fallback to synced profile stats when mode === "all" and no run rows yet for user
+    if (modeFilter === "all") {
+      for (const u of state.users) {
+        if (allowedUids && !allowedUids.has(u.uid)) continue;
+        if (byUid.has(u.uid)) continue;
+        const p = normalizePlayerProgress(u.progress || {}, u.uid);
+        if ((p.runs || 0) === 0 && (p.kills || 0) === 0) continue;
+        const derivedScore = p.wins * 1200 + p.bestFloor * 250 + p.bestWave * 180 + p.kills * 2;
+        byUid.set(u.uid, {
+          uid: u.uid,
+          mode: "all",
+          hero: (u.careerMeta && u.careerMeta.favoriteHero) || "isaac",
+          score: derivedScore,
+          wins: p.wins,
+          runs: p.runs,
+          bestFloor: p.bestFloor,
+          bestWave: p.bestWave,
+          bestKills: p.kills,
+          updatedAtMs: u.updatedAtMs || u.createdAtMs || 0,
+        });
+      }
+    }
+
+    const enriched = [];
+    for (const row of byUid.values()) {
+      const user = state.users.find((u) => u.uid === row.uid);
+      if (!user) continue;
+      const prof = buildPublicProfile(user, viewer);
+      enriched.push({
+        uid: row.uid,
+        username: prof.username,
+        name: prof.accountName,
+        tag: prof.accountTag,
+        emblem: prof.emblem,
+        online: prof.online,
+        mode: row.mode,
+        hero: row.hero,
+        score: row.score,
+        wins: row.wins,
+        runs: row.runs,
+        best_floor: row.bestFloor,
+        bestFloor: row.bestFloor,
+        best_wave: row.bestWave,
+        bestWave: row.bestWave,
+        kills: row.bestKills,
+      });
+    }
+
+    enriched.sort((a, b) => {
+      if (sortKey === "wins") return b.wins - a.wins || b.score - a.score;
+      if (sortKey === "floor") return b.bestFloor - a.bestFloor || b.score - a.score;
+      if (sortKey === "kills") return b.kills - a.kills || b.score - a.score;
+      if (sortKey === "wave") return b.bestWave - a.bestWave || b.score - a.score;
+      return b.score - a.score || b.wins - a.wins;
+    });
+
+    return enriched.slice(0, 100).map((row, idx) => ({ rank: idx + 1, ...row }));
+  }
+
   return {
     filePath,
+    lbFilePath,
     registerUser,
     loginUser,
     authenticateToken,
+    touchPresence,
     revokeToken,
     saveUserProgress,
+    syncUserFromClient,
+    listPublicProfiles,
+    getPublicProfile,
+    getFriendsState,
+    sendFriendRequest,
+    respondFriendRequest,
+    removeFriend,
+    submitLeaderboardRun,
+    getLeaderboard,
   };
 }
+

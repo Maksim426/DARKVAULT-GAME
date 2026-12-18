@@ -722,73 +722,91 @@
       .modal-footer-group { justify-content: flex-end; }
       .form-grid-2 { grid-template-columns: 1fr; }
     }
-    /* Floating bottom-right Support FAB & Popover */
-    .support-fab {
-      position: fixed;
-      right: 22px;
-      bottom: 22px;
-      z-index: 1100;
-      width: 58px;
-      height: 58px;
-      border-radius: 50%;
-      border: 1.5px solid #e6e6e6;
-      background: radial-gradient(circle at 30% 28%, #2c2c2e, #101012 76%);
-      color: #f4f4f4;
+    /* Account Friends, Career Profiles, Honest Leaderboards & Support UI */
+    .social-row {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
-      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, color 0.18s ease;
-    }
-    .support-fab:hover {
-      transform: translateY(-2px) scale(1.05);
-      background: #f2f2f2;
-      color: #0e0e10;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), 0 0 18px rgba(255, 255, 255, 0.22);
-    }
-    .support-fab[aria-expanded="true"] {
-      background: #f2f2f2;
-      color: #0e0e10;
-      transform: rotate(90deg) scale(0.96);
-    }
-    .support-popover {
-      position: fixed;
-      right: 22px;
-      bottom: 92px;
-      z-index: 1099;
-      width: min(400px, calc(100vw - 28px));
-      max-height: min(76vh, 620px);
-      overflow-y: auto;
-      background: #121214;
-      border: 1px solid #3a3a40;
-      border-radius: 14px;
-      padding: 16px;
-      display: none;
-      flex-direction: column;
-      gap: 11px;
-      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
-    }
-    .support-popover.open {
-      display: flex;
-      animation: dvSupportPop 0.18s ease-out;
-    }
-    @keyframes dvSupportPop {
-      from { opacity: 0; transform: translateY(10px) scale(0.97); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    .support-popover-header {
-      display: flex;
-      align-items: center;
       justify-content: space-between;
+      align-items: center;
       gap: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #26262a;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      background: #121214;
+      border: 1px solid #2b2b30;
+      border-radius: 8px;
     }
-    .support-popover-header h2 {
-      margin: 0;
-      font-size: 16px;
-      letter-spacing: 0.02em;
+    .social-row-main {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      flex: 1;
+    }
+    .presence-badge {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid #3c3c42;
+      background: #17171a;
+      color: var(--muted);
+    }
+    .presence-badge.online {
+      border-color: #d8d8de;
+      color: #f4f4f4;
+      background: #232328;
+    }
+    .lb-table-wrap {
+      overflow-x: auto;
+      border: 1px solid #2a2a30;
+      border-radius: 8px;
+      background: #0d0d0f;
+    }
+    .lb-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .lb-table th, .lb-table td {
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid #202026;
+      white-space: nowrap;
+    }
+    .lb-table th {
+      color: var(--dim);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: #121215;
+    }
+    .lb-table tr:last-child td { border-bottom: none; }
+    .support-thread-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 10px;
+      background: #0b0b0d;
+      border: 1px solid #28282e;
+      border-radius: 8px;
+    }
+    .support-msg-item {
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid #2c2c34;
+      background: #141418;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+    .support-msg-item.admin {
+      border-color: #6b6b74;
+      background: #1b1b20;
     }
     /* Interactive Animated Codex & Chronicle Styles */
     .codex-subnav {
@@ -1376,7 +1394,7 @@
           <a class="btn btn-secondary btn-sm" href="https://trashbox.ru/topics/227824/darkvault-podzemele-tmy-procedurnyj-monohromnyj-nuar-rogalik-na-python-pygame" target="_blank" rel="noopener noreferrer">Trashbox</a>
           <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
-        <div class="meta" id="apk-meta">Версия: Alpha 2.2 · Автор: WeaveNode Lab · Релизы: GitHub Latest (Android .APK · Windows .EXE · Linux AppImage / .deb / Setup.sh / .tar.gz / Бинарник)</div>
+        <div class="meta" id="apk-meta">Версия: Alpha 2.4 · Автор: WeaveNode Lab · Релизы: GitHub Latest (Android .APK · Windows .EXE · Linux AppImage / .deb / Setup.sh / .tar.gz / Бинарник)</div>
       </div>
     </section>
 
@@ -1573,9 +1591,23 @@
         <div class="mod-toolbar" style="margin-bottom: 10px;">
           <label for="approved-search-input" class="sr-only">Поиск готовых модов</label>
           <input type="text" id="approved-search-input" class="mod-search" placeholder="Поиск среди готовых модов (.dv / .dvmod / .py)..." />
+          <label for="approved-category-select" class="sr-only">Категория модов</label>
+          <select id="approved-category-select" class="field-input" style="max-width:220px;">
+            <option value="all">Все категории</option>
+            <option value="item">Артефакты и реликвии</option>
+            <option value="hero">Новые герои</option>
+            <option value="gameplay">Геймплей и режимы</option>
+            <option value="balance">Баланс и хардкор</option>
+            <option value="coop">Кооператив / LAN</option>
+            <option value="dialogues">Диалоги и NPC</option>
+            <option value="oaths">Присяги и договоры</option>
+            <option value="companions">Спутники</option>
+            <option value="rooms">Комнаты и биомы</option>
+            <option value="other">Другое</option>
+          </select>
         </div>
         <div class="mod-note-box" style="margin-bottom: 12px;">
-          Быстрый импорт в игру: нажмите <strong>Ссылка для игры</strong> или <strong>Код импорта</strong>, затем в игре откройте <strong>Редактор кода → + ИМПОРТ URL / КОД</strong>.
+          Быстрый импорт в игру: нажмите <strong>Ссылка для игры</strong> или <strong>Код импорта</strong>, затем в игре откройте <strong>Редактор кода → КАТАЛОГ / PORTAL</strong> или <strong>+ ИМПОРТ URL / КОД</strong>.
         </div>
         <div class="mod-list" id="approved-mods-list" data-testid="approved-mods-list"></div>
       </div>
@@ -1678,9 +1710,186 @@
           <div id="acc-heroes-grid" class="acc-heroes-grid"></div>
         </div>
 
-        <div class="card" style="padding:16px;">
+        <div class="card" style="padding:16px; margin-bottom:14px;">
           <h2 style="font-size:15px;">Режим работы интеграций (без скрытых токенов)</h2>
           <div id="acc-system-readiness" class="acc-readiness-grid"></div>
+        </div>
+
+        <!-- Friends & Career Profiles Card -->
+        <div id="acc-friends-card" class="card" style="padding:16px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <h2 style="font-size:15px;">Друзья и публичные профили</h2>
+              <span class="meta">Поиск игроков DarkVault, карьера скитальцев и заявки в друзья</span>
+            </div>
+            <button type="button" id="btn-acc-friends-refresh" class="btn btn-secondary btn-sm">Обновить список</button>
+          </div>
+          <div id="acc-friends-guest-note" class="auth-guest-banner" hidden>
+            <span>В гостевом режиме список друзей и отправка заявок недоступны. Войдите в аккаунт DarkVault для сетевых функций.</span>
+          </div>
+          <div class="form-grid-2" style="margin-top:8px;">
+            <div style="display:flex; gap:8px;">
+              <label for="acc-profile-search" class="sr-only">Поиск игрока</label>
+              <input type="text" id="acc-profile-search" class="field-input" maxlength="40" placeholder="Поиск игрока по нику или тегу..." />
+              <button type="button" id="btn-acc-profile-search" class="btn btn-secondary btn-sm">Найти</button>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <label for="acc-friend-target-input" class="sr-only">Ник или тег для заявки</label>
+              <input type="text" id="acc-friend-target-input" class="field-input" maxlength="40" placeholder="Добавить по нику или тегу..." />
+              <button type="button" id="btn-acc-friend-add" class="btn btn-primary btn-sm">В друзья</button>
+            </div>
+          </div>
+          <div id="acc-friends-status" class="meta" aria-live="polite" style="min-height:16px;"></div>
+          <div class="acc-grid-top" style="margin-bottom:4px;">
+            <div>
+              <span class="field-label">Входящие и исходящие заявки</span>
+              <div id="acc-requests-list" style="display:flex; flex-direction:column; gap:6px; margin-top:6px;"></div>
+            </div>
+            <div>
+              <span class="field-label">Ваши друзья</span>
+              <div id="acc-friends-list" style="display:flex; flex-direction:column; gap:6px; margin-top:6px;"></div>
+            </div>
+          </div>
+          <div>
+            <span class="field-label">Каталог профилей портала</span>
+            <div id="acc-profiles-list" style="display:flex; flex-direction:column; gap:6px; margin-top:6px; max-height:240px; overflow-y:auto;"></div>
+          </div>
+          <div id="acc-public-profile-box" class="contact-box" style="margin-top:8px;" hidden></div>
+        </div>
+
+        <!-- Honest 14-Mode Leaderboard Card -->
+        <div id="acc-leaderboard-card" class="card" style="padding:16px; margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <h2 style="font-size:15px;">Честный рейтинг 14 режимов</h2>
+              <span class="meta">Тестовые забеги с чит-консолью или редактором комнат [F2] строго исключены</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" id="lb-scope-global" class="btn btn-primary btn-sm">Глобальный</button>
+              <button type="button" id="lb-scope-friends" class="btn btn-secondary btn-sm">Друзья</button>
+              <button type="button" id="btn-lb-refresh" class="btn btn-secondary btn-sm">Обновить</button>
+            </div>
+          </div>
+          <div class="form-grid-2" style="margin-top:8px;">
+            <div class="field-group">
+              <label for="lb-mode-select" class="field-label">Режим игры</label>
+              <select id="lb-mode-select" class="field-input">
+                <option value="all">Все режимы (сводный)</option>
+                <option value="classic">Классический спуск (classic)</option>
+                <option value="fading_light">Гаснущий свет (fading_light)</option>
+                <option value="endless_abyss">Бесконечная бездна (endless_abyss)</option>
+                <option value="free_roam">Свободный режим (free_roam)</option>
+                <option value="boss_rush">Натиск боссов (boss_rush)</option>
+                <option value="chaos_draft">Драфт хаоса (chaos_draft)</option>
+                <option value="glass_cannon">Хрупкая сталь (glass_cannon)</option>
+                <option value="eclipse_curse">Проклятие затмения (eclipse_curse)</option>
+                <option value="ricochet_arena">Арена рикошета (ricochet_arena)</option>
+                <option value="vampire_pact">Кровавая жатва (vampire_pact)</option>
+                <option value="pact_run">Печать Присяги (pact_run)</option>
+                <option value="dark_trial">Суд Тьмы (dark_trial)</option>
+                <option value="symbiosis">Симбиоз с Тенью (symbiosis)</option>
+                <option value="abyss_echo">Эхо Глубин (abyss_echo)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="lb-sort-select" class="field-label">Сортировка</label>
+              <select id="lb-sort-select" class="field-input">
+                <option value="score">Счёт</option>
+                <option value="wins">Победы</option>
+                <option value="floor">Лучший ярус</option>
+                <option value="wave">Макс. волна</option>
+                <option value="kills">Убито врагов</option>
+              </select>
+            </div>
+          </div>
+          <div id="lb-status-line" class="meta" aria-live="polite"></div>
+          <div class="lb-table-wrap">
+            <table class="lb-table" aria-label="Таблица лидеров DarkVault">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Игрок</th>
+                  <th>Режим</th>
+                  <th>Герой</th>
+                  <th>Счёт</th>
+                  <th>Ярус / Волна</th>
+                  <th>Победы</th>
+                </tr>
+              </thead>
+              <tbody id="acc-leaderboard-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Account-Linked Support Tickets Card (/api/support) -->
+        <div id="acc-support-card" class="card" style="padding:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <h2 style="font-size:15px;">Поддержка по аккаунту</h2>
+              <span class="meta">Привязанные тикеты (/api/support), прикрепление crash_log.txt и двусторонняя переписка</span>
+            </div>
+            <button type="button" id="btn-acc-support-refresh" class="btn btn-secondary btn-sm">Обновить тикеты</button>
+          </div>
+          <div id="acc-support-guest-note" class="auth-guest-banner" hidden>
+            <span>Тикеты поддержки привязываются к аккаунту. Войдите или зарегистрируйтесь, чтобы создавать обращения и получать ответы разработчиков.</span>
+          </div>
+          <div class="form-grid-2" style="margin-top:8px;">
+            <div class="field-group">
+              <label for="acc-support-category" class="field-label">Категория обращения</label>
+              <select id="acc-support-category" class="field-input">
+                <option value="bug">Ошибка / Краш (bug)</option>
+                <option value="account">Аккаунт и прогресс (account)</option>
+                <option value="mods">Моды и редактор (mods)</option>
+                <option value="report">Жалоба / Другое (report)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="acc-support-subject" class="field-label">Тема</label>
+              <input type="text" id="acc-support-subject" class="field-input" maxlength="100" placeholder="Кратко опишите проблему..." />
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="acc-support-message" class="field-label">Описание *</label>
+            <textarea id="acc-support-message" class="code-textarea" style="min-height:82px; font-family:inherit;" maxlength="1500" placeholder="Подробно опишите шаги воспроизведения или вопрос..."></textarea>
+          </div>
+          <div class="field-group">
+            <label for="acc-support-crashlog" class="field-label">Хвост crash_log.txt (необязательно)</label>
+            <textarea id="acc-support-crashlog" class="code-textarea" style="min-height:64px; font-size:12px;" maxlength="4000" placeholder="При необходимости вставьте фрагмент лога из папки игры..."></textarea>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span id="acc-support-status" class="meta" aria-live="polite"></span>
+            <button type="button" id="btn-acc-support-submit" class="btn btn-primary btn-sm">Создать тикет</button>
+          </div>
+          <div class="acc-grid-top" style="margin-top:10px; margin-bottom:0;">
+            <div>
+              <span class="field-label">Ваши обращения</span>
+              <div id="acc-support-tickets-list" style="display:flex; flex-direction:column; gap:6px; margin-top:6px;"></div>
+            </div>
+            <div id="acc-support-thread-box" style="display:flex; flex-direction:column; gap:8px;">
+              <span id="acc-support-thread-title" class="field-label">Выберите тикет для просмотра переписки</span>
+              <div id="acc-support-thread-messages" class="support-thread-list"></div>
+              <div style="display:flex; gap:8px;">
+                <label for="acc-support-reply-input" class="sr-only">Ответ в тикет</label>
+                <input type="text" id="acc-support-reply-input" class="field-input" maxlength="1000" placeholder="Написать ответ в обращение..." />
+                <button type="button" id="btn-acc-support-reply" class="btn btn-primary btn-sm">Ответить</button>
+                <button type="button" id="btn-acc-support-close" class="btn btn-secondary btn-sm">Закрыть</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="acc-support-admin-box" style="margin-top:14px; padding-top:12px; border-top:1px solid #2b2b30;" hidden>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <h3 style="font-size:14px; text-transform:uppercase;">Очередь поддержки (Админ)</h3>
+              <select id="acc-support-admin-status" class="field-input" style="max-width:190px;">
+                <option value="all">Все статусы</option>
+                <option value="open">Открытые (open)</option>
+                <option value="in_progress">В работе (in_progress)</option>
+                <option value="answered">С ответом (answered)</option>
+                <option value="closed">Закрытые (closed)</option>
+              </select>
+            </div>
+            <div id="acc-support-admin-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1735,7 +1944,7 @@
     </section>
 
     <footer class="portal-footer">
-      <span>DarkVault Alpha 2.2 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
+      <span>DarkVault Alpha 2.4 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
       <span><a href="https://t.me/darkvault_game" target="_blank" rel="noopener noreferrer">Канал Telegram</a> · <a href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="./LICENSE">Proprietary Source-Available License</a> · <a href="./README.md">README</a></span>
     </footer>
   </main>
@@ -1856,9 +2065,13 @@
             <select id="sub-category-select" class="field-input">
               <option value="item">Артефакты и реликвии</option>
               <option value="hero">Новые герои</option>
-              <option value="gameplay">Геймплей и комнаты</option>
+              <option value="gameplay">Геймплей и режимы</option>
               <option value="balance">Баланс и хардкор</option>
               <option value="coop">Кооператив / LAN</option>
+              <option value="dialogues">Диалоги и NPC</option>
+              <option value="oaths">Присяги и договоры</option>
+              <option value="companions">Спутники</option>
+              <option value="rooms">Комнаты и биомы</option>
               <option value="other">Другое</option>
             </select>
           </div>
@@ -2049,12 +2262,11 @@
     } from "./web_codex.mjs";
 
     const STORAGE_KEY = "darkvault_mods_web_advanced";
-    const SUPPORT_TICKETS_KEY = "darkvault_support_tickets_v1";
     let modsData = DEFAULT_MODS.map((m) => ({ ...m }));
     let currentEditingFilename = null;
     let pendingDeleteConfirm = false;
 
-    // Local Anketa, Server Catalog & Support State
+    // Local Anketa & Server Catalog State
     let activeTab = "editor";
     let editingSubmissionId = null;
     let reviewingSubmissionId = null;
@@ -2092,15 +2304,7 @@
     const elMyList = document.getElementById("my-submissions-list");
     const elApprovedList = document.getElementById("approved-mods-list");
     const elApprovedSearch = document.getElementById("approved-search-input");
-
-    const elSupportAuthor = document.getElementById("support-author-input");
-    const elSupportSubject = document.getElementById("support-subject-input");
-    const elSupportMessage = document.getElementById("support-message-textarea");
-    const elSupportStatus = document.getElementById("support-submit-status");
-    const elBtnSubmitSupport = document.getElementById("btn-submit-support");
-    const elSupportLookupInput = document.getElementById("support-lookup-input");
-    const elBtnLookupSupport = document.getElementById("btn-lookup-support");
-    const elSupportLookupResult = document.getElementById("support-lookup-result");
+    const elApprovedCategory = document.getElementById("approved-category-select");
 
     const elSubModal = document.getElementById("moderation-submit-modal");
     const elSubModalTitle = document.getElementById("sub-modal-title");
@@ -2553,21 +2757,25 @@
     function renderApprovedMods() {
       elApprovedList.replaceChildren();
       const q = (elApprovedSearch.value || "").toLowerCase().trim();
-      const filtered = q
-        ? approvedMods.filter(
-            (m) =>
-              String(m.title || "").toLowerCase().includes(q) ||
-              String(m.description || "").toLowerCase().includes(q) ||
-              String(m.filename || "").toLowerCase().includes(q) ||
-              String(m.authorName || "").toLowerCase().includes(q)
-          )
-        : approvedMods;
+      const cat = (elApprovedCategory?.value || "all").toLowerCase().trim();
+      const filtered = approvedMods.filter((m) => {
+        if (cat && cat !== "all" && String(m.category || "other").toLowerCase() !== cat) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          String(m.title || "").toLowerCase().includes(q) ||
+          String(m.description || "").toLowerCase().includes(q) ||
+          String(m.filename || "").toLowerCase().includes(q) ||
+          String(m.authorName || "").toLowerCase().includes(q)
+        );
+      });
 
       if (filtered.length === 0) {
         const box = document.createElement("div");
         box.className = "empty-state-box";
-        box.textContent = q
-          ? "Моды по запросу не найдены."
+        box.textContent = q || (cat && cat !== "all")
+          ? "Моды по выбранному фильтру не найдены."
           : "Каталог пуст — создайте анкету мода и опубликуйте её в каталог.";
         elApprovedList.appendChild(box);
         return;
@@ -2765,76 +2973,7 @@
     elTabBtnMy.addEventListener("click", () => setActiveTab("my"));
     elTabBtnApproved.addEventListener("click", () => setActiveTab("approved"));
     elApprovedSearch.addEventListener("input", renderApprovedMods);
-
-    async function lookupSupportTicket(ticketId) {
-      const cleanId = String(ticketId || "").trim().toUpperCase();
-      if (!cleanId) {
-        elSupportLookupResult.hidden = false;
-        elSupportLookupResult.textContent = "Введите код обращения, например DV-1A2B3C4D.";
-        return;
-      }
-      try {
-        const res = await fetch(`/api/support/${encodeURIComponent(cleanId)}`);
-        const data = await res.json();
-        elSupportLookupResult.hidden = false;
-        if (!res.ok || !data?.ticket) {
-          elSupportLookupResult.textContent = data?.error || "Обращение не найдено.";
-          return;
-        }
-        const t = data.ticket;
-        const statusText = t.status === "answered" ? "Получен ответ" : "Ожидает ответа";
-        elSupportLookupResult.textContent = t.replyText
-          ? `${t.id} (${statusText}) · Ответ поддержки: ${t.replyText}`
-          : `${t.id} (${statusText}) · Тема: ${t.subject}. Ответ появится здесь или в боте.`;
-      } catch (_) {
-        elSupportLookupResult.hidden = false;
-        elSupportLookupResult.textContent = "Не удалось проверить обращение.";
-      }
-    }
-
-    elBtnSubmitSupport.addEventListener("click", async () => {
-      const authorName = elSupportAuthor.value.trim() || getLastAuthorName() || "Игрок";
-      const subject = elSupportSubject.value.trim() || "Поддержка DarkVault";
-      const message = elSupportMessage.value.trim();
-      if (message.length < 5) {
-        elSupportStatus.style.color = "var(--err)";
-        elSupportStatus.textContent = "Опишите вопрос (минимум 5 символов).";
-        return;
-      }
-      elBtnSubmitSupport.disabled = true;
-      elSupportStatus.style.color = "var(--muted)";
-      elSupportStatus.textContent = "Отправка...";
-      try {
-        const res = await fetch("/api/support", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ authorName, subject, message }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.ticket) {
-          elSupportStatus.style.color = "var(--err)";
-          elSupportStatus.textContent = data?.error || "Не удалось отправить обращение.";
-          return;
-        }
-        elSupportStatus.style.color = "var(--ok)";
-        elSupportStatus.textContent = `Обращение создано: ${data.ticket.id}`;
-        elSupportLookupInput.value = data.ticket.id;
-        elSupportMessage.value = "";
-        try {
-          const prev = JSON.parse(localStorage.getItem(SUPPORT_TICKETS_KEY) || "[]");
-          const next = [data.ticket.id, ...(Array.isArray(prev) ? prev.filter((x) => x !== data.ticket.id) : [])].slice(0, 10);
-          localStorage.setItem(SUPPORT_TICKETS_KEY, JSON.stringify(next));
-        } catch (_) {}
-        await lookupSupportTicket(data.ticket.id);
-      } catch (_) {
-        elSupportStatus.style.color = "var(--err)";
-        elSupportStatus.textContent = "Ошибка соединения с сервером.";
-      } finally {
-        elBtnSubmitSupport.disabled = false;
-      }
-    });
-
-    elBtnLookupSupport.addEventListener("click", () => lookupSupportTicket(elSupportLookupInput.value));
+    elApprovedCategory?.addEventListener("change", renderApprovedMods);
 
     // Wire Local Mod Editor Events
     elSearch.addEventListener("input", renderModsList);
@@ -3125,13 +3264,6 @@
         modsData = mergeStoredMods(parsed, DEFAULT_MODS);
       }
     } catch (_) {}
-    try {
-      const savedTickets = JSON.parse(localStorage.getItem(SUPPORT_TICKETS_KEY) || "[]");
-      if (Array.isArray(savedTickets) && savedTickets[0]) {
-        elSupportLookupInput.value = savedTickets[0];
-      }
-    } catch (_) {}
-    elSupportAuthor.value = getLastAuthorName();
     renderModsList();
     refreshSubmissionViews();
 
@@ -3141,87 +3273,5 @@
     syncCatalogFromServer();
   </script>
   <script type="module" src="./src/accountPanel.ts"></script>
-  <!-- Floating Support Widget (Bottom-Right Corner) -->
-  <div id="support-popover" class="support-popover" role="dialog" aria-modal="false" aria-labelledby="support-popover-title">
-    <div class="support-popover-header">
-      <h2 id="support-popover-title">Поддержка игроков</h2>
-      <button type="button" id="btn-close-support-popover" class="modal-close" aria-label="Закрыть поддержку">&times;</button>
-    </div>
-    <div class="field-group">
-      <label for="support-author-input" class="field-label">Ваш ник</label>
-      <input type="text" id="support-author-input" class="field-input" maxlength="60" placeholder="Ваше имя или ник..." />
-    </div>
-    <div class="field-group">
-      <label class="field-label">Быстрая тема</label>
-      <div style="display:flex; flex-wrap:wrap; gap:6px;" id="support-topic-pills">
-        <button type="button" class="btn btn-secondary btn-sm" data-topic="Баг в игре" style="font-size:11.5px; padding:4px 8px;">Баг</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-topic="Идея / Предложение" style="font-size:11.5px; padding:4px 8px;">Идея</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-topic="Вопрос по модам" style="font-size:11.5px; padding:4px 8px;">Мод</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-topic="Вопрос по скачиванию" style="font-size:11.5px; padding:4px 8px;">Запуск</button>
-      </div>
-    </div>
-    <input type="hidden" id="support-subject-input" value="Обращение в поддержку" />
-    <div class="field-group">
-      <label for="support-message-textarea" class="field-label">Сообщение *</label>
-      <textarea id="support-message-textarea" class="code-textarea" style="min-height:76px; font-family:inherit;" maxlength="1500" placeholder="Опишите вопрос или проблему..."></textarea>
-    </div>
-    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-      <span id="support-submit-status" class="meta" aria-live="polite"></span>
-      <button type="button" id="btn-submit-support" class="btn btn-primary btn-sm">Отправить</button>
-    </div>
-    <hr style="border:none; border-top:1px solid #262626; margin:2px 0;" />
-    <div class="field-group">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <label for="support-lookup-input" class="field-label" style="margin:0;">Проверить ответ (код DV-...)</label>
-      </div>
-      <div style="display:flex; gap:8px; margin-top:4px;">
-        <input type="text" id="support-lookup-input" class="field-input" maxlength="20" placeholder="DV-..." />
-        <button type="button" id="btn-lookup-support" class="btn btn-secondary btn-sm">Проверить</button>
-      </div>
-    </div>
-    <div id="support-lookup-result" class="mod-note-box" hidden></div>
-  </div>
-  <button type="button" id="support-fab" class="support-fab" aria-label="Открыть поддержку игроков" aria-expanded="false" aria-controls="support-popover" title="Поддержка DarkVault">
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-      <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"></circle>
-      <circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"></circle>
-      <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"></circle>
-    </svg>
-  </button>
-  <script>
-    (() => {
-      const fab = document.getElementById("support-fab");
-      const pop = document.getElementById("support-popover");
-      const closeBtn = document.getElementById("btn-close-support-popover");
-      const tabOpenBtn = document.getElementById("btn-open-support-from-tab");
-      const subjectInput = document.getElementById("support-subject-input");
-      const topicPillsContainer = document.getElementById("support-topic-pills");
-
-      if (!fab || !pop) return;
-      const setOpen = (next) => {
-        pop.classList.toggle("open", next);
-        fab.setAttribute("aria-expanded", next ? "true" : "false");
-        if (next) {
-          document.getElementById("support-author-input")?.focus();
-        }
-      };
-      fab.addEventListener("click", () => setOpen(!pop.classList.contains("open")));
-      closeBtn?.addEventListener("click", () => setOpen(false));
-      tabOpenBtn?.addEventListener("click", () => setOpen(true));
-      document.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape" && pop.classList.contains("open")) setOpen(false);
-      });
-
-      topicPillsContainer?.addEventListener("click", (e) => {
-        const btn = e.target.closest("button[data-topic]");
-        if (!btn || !subjectInput) return;
-        const topic = btn.getAttribute("data-topic");
-        subjectInput.value = topic;
-        topicPillsContainer.querySelectorAll("button").forEach((b) => b.style.borderColor = "transparent");
-        btn.style.borderColor = "#fff";
-      });
-    })();
-  </script>
 </body>
 </html>

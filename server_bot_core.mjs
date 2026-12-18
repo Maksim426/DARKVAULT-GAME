@@ -121,11 +121,13 @@ export function createBotStore(dataDir = path.resolve("data")) {
     fs.renameSync(tmpPath, dbPath);
   }
 
-  function listMods({ status = "approved", query = "" } = {}) {
+  function listMods({ status = "approved", query = "", category = "all" } = {}) {
     const state = loadState();
     const q = String(query || "").trim().toLowerCase();
+    const cat = String(category || "all").trim().toLowerCase();
     return state.mods
       .filter((m) => (status === "all" ? true : m.status === status))
+      .filter((m) => (cat === "all" || !cat ? true : String(m.category || "other").toLowerCase() === cat))
       .filter((m) => {
         if (!q) return true;
         return (
@@ -227,27 +229,54 @@ export function createBotStore(dataDir = path.resolve("data")) {
     return updated;
   }
 
-  function createSupportTicket({ platform = "web", userId = "", chatId = "", userName = "Игрок", subject = "Обращение в поддержку", message = "" }) {
+  function createSupportTicket({
+    platform = "web",
+    userId = "",
+    chatId = "",
+    userName = "Игрок",
+    authorTag = "",
+    category = "bug",
+    subject = "Обращение в поддержку",
+    message = "",
+    crashLog = "",
+  }) {
     const cleanName = String(userName || "").trim().slice(0, 60) || "Игрок";
-    const cleanSubject = String(subject || "").trim().slice(0, 100) || "Поддержка DarkVault";
-    const cleanMessage = String(message || "").trim().slice(0, 1500);
+    const cleanSubject = String(subject || "").trim().slice(0, 120) || "Поддержка DarkVault";
+    const cleanMessage = String(message || "").trim().slice(0, 2000);
     if (cleanMessage.length < 5) {
       return { ok: false, error: "Опишите проблему или вопрос (минимум 5 символов)." };
     }
+    const cleanCat = ["bug", "account", "mods", "report"].includes(String(category || "").toLowerCase())
+      ? String(category).toLowerCase()
+      : "bug";
+    const cleanCrashLog = String(crashLog || "").trim().slice(0, 16384);
     const now = Date.now();
     const ticketId = `DV-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const ticket = {
       id: ticketId,
-      platform: ["telegram", "vk", "web"].includes(platform) ? platform : "web",
+      platform: ["telegram", "vk", "web", "game_client"].includes(platform) ? platform : "web",
       userId: String(userId || "").slice(0, 80),
       chatId: String(chatId || "").slice(0, 80),
       userName: cleanName,
+      authorTag: String(authorTag || "").trim().slice(0, 16),
+      category: cleanCat,
       subject: cleanSubject,
       message: cleanMessage,
+      crashLog: cleanCrashLog,
+      hasCrashLog: Boolean(cleanCrashLog),
       status: "open",
       replyText: "",
       repliedBy: "",
       repliedAtMs: 0,
+      messages: [
+        {
+          id: `msg_${crypto.randomBytes(4).toString("hex")}`,
+          senderRole: "user",
+          authorName: cleanName,
+          text: cleanMessage,
+          createdAtMs: now,
+        },
+      ],
       createdAtMs: now,
       updatedAtMs: now,
     };
@@ -264,12 +293,51 @@ export function createBotStore(dataDir = path.resolve("data")) {
     const key = String(ticketId || "").trim().toUpperCase();
     if (!SUPPORT_TICKET_PATTERN.test(key)) return null;
     const state = loadState();
-    return state.tickets.find((t) => t.id === key) || null;
+    const found = state.tickets.find((t) => t.id === key);
+    if (!found) return null;
+    if (!Array.isArray(found.messages) || !found.messages.length) {
+      found.messages = [
+        {
+          id: "msg_init",
+          senderRole: "user",
+          authorName: found.userName || "Игрок",
+          text: found.message || "",
+          createdAtMs: found.createdAtMs || 0,
+        },
+      ];
+      if (found.replyText) {
+        found.messages.push({
+          id: "msg_reply",
+          senderRole: "admin",
+          authorName: found.repliedBy || "Администратор",
+          text: found.replyText,
+          createdAtMs: found.repliedAtMs || found.updatedAtMs || 0,
+        });
+      }
+    }
+    return found;
   }
 
   function listOpenSupportTickets() {
     const state = loadState();
-    return state.tickets.filter((t) => t.status === "open");
+    return state.tickets.filter((t) => t.status === "open" || t.status === "in_progress");
+  }
+
+  function listUserSupportTickets(userId) {
+    const uid = String(userId || "").trim();
+    if (!uid) return [];
+    const state = loadState();
+    return state.tickets
+      .filter((t) => String(t.userId || "") === uid)
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+  }
+
+  function listAllSupportTickets({ status = "all", category = "all" } = {}) {
+    const state = loadState();
+    return state.tickets
+      .filter((t) => (status === "all" || !status ? true : t.status === status))
+      .filter((t) => (category === "all" || !category ? true : (t.category || "bug") === category))
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
   }
 
   function replySupportTicket(ticketId, replyText, repliedBy = "Администратор") {
@@ -281,14 +349,89 @@ export function createBotStore(dataDir = path.resolve("data")) {
     const now = Date.now();
     state.tickets = state.tickets.map((t) => {
       if (t.id !== key) return t;
+      const msgs = Array.isArray(t.messages) && t.messages.length
+        ? [...t.messages]
+        : [{ id: "msg_init", senderRole: "user", authorName: t.userName || "Игрок", text: t.message || "", createdAtMs: t.createdAtMs || now }];
+      msgs.push({
+        id: `msg_${crypto.randomBytes(4).toString("hex")}`,
+        senderRole: "admin",
+        authorName: String(repliedBy || "Администратор").slice(0, 60),
+        text: cleanReply,
+        createdAtMs: now,
+      });
       updated = {
         ...t,
         status: "answered",
         replyText: cleanReply,
         repliedBy: String(repliedBy || "Администратор").slice(0, 60),
         repliedAtMs: now,
+        messages: msgs,
         updatedAtMs: now,
       };
+      return updated;
+    });
+    if (updated) saveState(state);
+    return updated;
+  }
+
+  function addSupportMessage(ticketId, { senderRole = "user", authorName = "Игрок", text = "", nextStatus = "" } = {}) {
+    const key = String(ticketId || "").trim().toUpperCase();
+    const cleanText = String(text || "").trim().slice(0, 2000);
+    if (!SUPPORT_TICKET_PATTERN.test(key) || !cleanText) return null;
+    const role = senderRole === "admin" ? "admin" : "user";
+    const state = loadState();
+    let updated = null;
+    const now = Date.now();
+    state.tickets = state.tickets.map((t) => {
+      if (t.id !== key) return t;
+      const msgs = Array.isArray(t.messages) && t.messages.length
+        ? [...t.messages]
+        : [{ id: "msg_init", senderRole: "user", authorName: t.userName || "Игрок", text: t.message || "", createdAtMs: t.createdAtMs || now }];
+      msgs.push({
+        id: `msg_${crypto.randomBytes(4).toString("hex")}`,
+        senderRole: role,
+        authorName: String(authorName || "Игрок").slice(0, 60),
+        text: cleanText,
+        createdAtMs: now,
+      });
+      let status = t.status || "open";
+      if (nextStatus && ["open", "in_progress", "closed", "answered"].includes(nextStatus)) {
+        status = nextStatus;
+      } else if (role === "admin" && status === "open") {
+        status = "in_progress";
+      } else if (role === "user" && (status === "closed" || status === "answered")) {
+        status = "open";
+      }
+      updated = {
+        ...t,
+        status,
+        ...(role === "admin"
+          ? {
+              replyText: cleanText,
+              repliedBy: String(authorName || "Администратор").slice(0, 60),
+              repliedAtMs: now,
+            }
+          : {}),
+        messages: msgs,
+        updatedAtMs: now,
+      };
+      return updated;
+    });
+    if (updated) saveState(state);
+    return updated;
+  }
+
+  function updateSupportTicketStatus(ticketId, status) {
+    const key = String(ticketId || "").trim().toUpperCase();
+    const st = String(status || "").trim().toLowerCase();
+    if (!SUPPORT_TICKET_PATTERN.test(key) || !["open", "in_progress", "closed", "answered"].includes(st)) {
+      return null;
+    }
+    const state = loadState();
+    let updated = null;
+    state.tickets = state.tickets.map((t) => {
+      if (t.id !== key) return t;
+      updated = { ...t, status: st, updatedAtMs: Date.now() };
       return updated;
     });
     if (updated) saveState(state);
@@ -326,7 +469,11 @@ export function createBotStore(dataDir = path.resolve("data")) {
     createSupportTicket,
     getSupportTicket,
     listOpenSupportTickets,
+    listUserSupportTickets,
+    listAllSupportTickets,
     replySupportTicket,
+    addSupportMessage,
+    updateSupportTicketStatus,
     getSession,
     setSession,
   };

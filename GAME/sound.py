@@ -2,6 +2,7 @@ import array
 import math
 import os
 import random
+import sys
 import threading
 import time
 import pygame
@@ -658,7 +659,7 @@ class SoundBank:
 
     def _load_external_music_track(self, mode):
         try:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
+            base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
             safe_mode = "".join(ch for ch in str(mode) if ch.isalnum() or ch in ("_", "-"))
             if not safe_mode:
                 return None
@@ -716,11 +717,17 @@ class SoundBank:
     def _render_computer_pcm(self, track_idx, yield_sleep=0.0):
         idx = int(track_idx) % len(COMPUTER_TRACKS)
         meta = COMPUTER_TRACKS[idx]
-        audio_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio")
-        for ext in (".ogg", ".wav", ".mp3"):
-            cand = os.path.join(audio_dir, meta["id"] + ext)
-            if os.path.exists(cand):
-                return ("file", cand)
+        base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        audio_dir = os.path.join(base_dir, "audio")
+        if os.environ.get("SDL_AUDIODRIVER") != "dummy":
+            for ext in (".ogg", ".wav", ".mp3"):
+                cand = os.path.join(audio_dir, meta["id"] + ext)
+                if os.path.exists(cand):
+                    try:
+                        pygame.mixer.Sound(cand)
+                        return ("file", cand)
+                    except Exception:
+                        pass
 
         sr = self._sample_rate
         cache_key = f"comp_{idx}_{sr}_{self._mixer_channels}_v{_AUDIO_CACHE_VER}.pcm"

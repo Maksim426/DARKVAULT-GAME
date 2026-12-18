@@ -264,10 +264,10 @@ class Alpha21CombatSystemTests(_IsolatedDataMixin, unittest.TestCase):
         self.assertEqual(game.player.combo.count, 0)
 
     def test_alpha_2_1_version_parity(self):
-        self.assertEqual(settings.GAME_VERSION, "Alpha 2.2")
-        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.2.0")
-        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.2")
-        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.2")
+        self.assertEqual(settings.GAME_VERSION, "Alpha 2.4")
+        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.4.0")
+        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.4")
+        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.4")
 
 
 if __name__ == "__main__":

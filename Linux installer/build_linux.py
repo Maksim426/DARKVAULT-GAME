@@ -19,10 +19,12 @@ from build_common import (
     SPEC_DIR,
     build_game_binary,
     generate_icons,
+    preflight_bundle_check,
+    verify_packaged_artifact,
 )
 
 LINUX_DIST_DIR = os.path.join(DIST_ROOT, "linux")
-PACKAGE_VERSION = "2.2.0~alpha"
+PACKAGE_VERSION = "2.4.0~alpha"
 
 INSTALLER_HEADER = r"""#!/usr/bin/env bash
 set -euo pipefail
@@ -300,7 +302,7 @@ def render_desktop_entry(exec_cmd: str = "DarkVault", icon_name: str = "darkvaul
         "StartupNotify=true",
         "StartupWMClass=DarkVault",
         "X-Publisher=WeaveNode Lab",
-        "X-AppImage-Version=2.2.0-alpha",
+        "X-AppImage-Version=2.4.0-alpha",
     ])
     return "\n".join(lines) + "\n"
 
@@ -465,7 +467,7 @@ def stage_deb_root(
         f"Architecture: {deb_arch}\n"
         f"Installed-Size: {installed_kb}\n"
         "Maintainer: WeaveNode Lab <noreply@weavenodelab.dev>\n"
-        "Description: DarkVault Alpha 2.2 - monochrome noir roguelike dungeon crawler\n"
+        "Description: DarkVault Alpha 2.4 - monochrome noir roguelike dungeon crawler\n"
         " Procedural monochrome noir roguelike with dynamic 2D lighting,\n"
         " 22 heroes, 123 artifacts, 66 bosses, LAN co-op, and mod editor.\n"
     )
@@ -619,12 +621,18 @@ def build_linux_packages(
     with_deb: bool = True,
     with_tarball: bool = True,
     require_all: bool = False,
+    verify: bool = True,
 ) -> dict[str, str]:
     results = {"binary": game_bin_path}
+    is_real_bin = os.path.isfile(game_bin_path) and os.path.getsize(game_bin_path) >= 1_048_576
+    min_sz = 1_048_576 if is_real_bin else 16
     if with_installer:
-        results["installer"] = build_linux_self_extracting_installer(
+        inst = build_linux_self_extracting_installer(
             game_bin_path, icon_png_path, out_dir=out_dir, work_dir=work_dir
         )
+        if verify:
+            verify_packaged_artifact(inst, "setup_sh", min_bytes=min_sz, strict_magic=is_real_bin)
+        results["installer"] = inst
     if with_appimage:
         appimage = build_linux_appimage(
             game_bin_path,
@@ -634,6 +642,8 @@ def build_linux_packages(
             require_tool=require_all,
         )
         if appimage:
+            if verify:
+                verify_packaged_artifact(appimage, "appimage", min_bytes=min_sz, strict_magic=is_real_bin)
             results["appimage"] = appimage
     if with_deb:
         deb = build_linux_deb(
@@ -644,11 +654,16 @@ def build_linux_packages(
             require_tool=require_all,
         )
         if deb:
+            if verify:
+                verify_packaged_artifact(deb, "deb", min_bytes=min_sz, strict_magic=is_real_bin)
             results["deb"] = deb
     if with_tarball:
-        results["tarball"] = build_linux_tarball(
+        tarball = build_linux_tarball(
             game_bin_path, icon_png_path, out_dir=out_dir, work_dir=work_dir
         )
+        if verify:
+            verify_packaged_artifact(tarball, "tar_gz", min_bytes=min_sz, strict_magic=is_real_bin)
+        results["tarball"] = tarball
     return results
 
 
@@ -670,10 +685,13 @@ def main():
     if args.icon_only:
         return
 
+    preflight_bundle_check()
+
     if sys.platform.startswith("win"):
         print("[!] Warning: Linux ELF binaries must be built on Linux (or WSL/GitHub Actions).")
 
     game_bin = build_game_binary(LINUX_DIST_DIR, "linux_game", icon_path=png_path, windowed=True)
+    verify_packaged_artifact(game_bin, "elf", strict_magic=True)
     if not args.bin_only:
         build_linux_packages(
             game_bin,
@@ -685,6 +703,7 @@ def main():
             with_deb=not args.skip_deb,
             with_tarball=not args.skip_tar,
             require_all=args.require_all,
+            verify=True,
         )
 
     if args.clean:

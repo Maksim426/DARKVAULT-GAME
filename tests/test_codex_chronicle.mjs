@@ -78,8 +78,8 @@ test('BOSSES_DATA covers 66 bosses across all 5 floors', () => {
   }
 });
 
-test('MODES_DATA contains 10 game modes with commands and rules', () => {
-  assert.equal(MODES_DATA.length, 10, 'Expected exactly 10 modes');
+test('MODES_DATA contains 14 game modes with commands and rules', () => {
+  assert.equal(MODES_DATA.length, 14, 'Expected exactly 14 modes');
   for (const m of MODES_DATA) {
     assert.ok(m.id && typeof m.id === 'string');
     assert.ok(m.name && typeof m.name === 'string');
@@ -118,9 +118,10 @@ test('index.html has 5 portal tabs, animated canvas elements, cutscene modal, an
   assert.ok(html.includes('id="cutscene-boss-canvas"'), 'cutscene-boss-canvas must exist');
   assert.ok(html.includes('id="console-log-box"'), 'console-log-box must exist');
 
-  // Verify floating support button exists
-  assert.ok(html.includes('id="support-fab"'), 'Floating support button must exist');
-  assert.ok(html.includes('id="support-popover"'), 'Floating support popover must exist');
+  // Verify account-linked support replaced unauthenticated floating button
+  assert.ok(!html.includes('id="support-fab"'), 'Floating support button should be removed');
+  assert.ok(!html.includes('id="support-popover"'), 'Floating support popover should be removed');
+  assert.ok(html.includes('id="acc-support-card"'), 'Account-linked support card must exist');
 
   // Verify zero emojis
   const emojiRegex = /[\uD83C-\uDBFF\uDC00-\uDFFF]+/g;

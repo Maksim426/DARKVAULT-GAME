@@ -350,6 +350,8 @@ class UI:
         computer_hint=None,
         resonance=0.0,
         oath_manager=None,
+        mode_manager=None,
+        is_test_run=False,
     ):
         self._touch_active = bool(touch_active)
         phone = self._phone_mode(touch_active)
@@ -671,6 +673,26 @@ class UI:
                 screen.blit(os_lbl, (p1_rc.x + 8, combo_y + 3))
                 combo_y += 22
 
+        if mode_manager is not None:
+            msum = mode_manager.get_hud_summary(current_coord, dungeon_rooms, lang=lang)
+            if msum:
+                m_ratio = msum.get("ratio")
+                mh = 36 if m_ratio is not None else 30
+                mp = get_panel_surf(tl_w, mh, fill_lum=12, fill_alpha=208, border_lum=164, radius=6)
+                screen.blit(mp, (p1_rc.x, combo_y))
+                mt = fit_text_surf(self.font_tiny, msum["title"], (248, 248, 248), tl_w - 16, max_h=13)
+                screen.blit(mt, (p1_rc.x + 8, combo_y + 3))
+                ml = fit_text_surf(self.font_tiny, msum["line"], (198, 198, 198), tl_w - 16, max_h=12)
+                screen.blit(ml, (p1_rc.x + 8, combo_y + 16))
+                if m_ratio is not None:
+                    bx = p1_rc.x + 8
+                    bw_m = tl_w - 16
+                    by_m = combo_y + 29
+                    pygame.draw.rect(screen, (28, 28, 28), (bx, by_m, bw_m, 4), border_radius=2)
+                    fw = max(2, int(bw_m * clamp(float(m_ratio), 0.0, 1.0)))
+                    pygame.draw.rect(screen, (242, 242, 242), (bx, by_m, fw, 4), border_radius=2)
+                combo_y += mh + 4
+
         mm_rc = hud_layout["minimap"]
         mm_panel = get_panel_surf(mm_rc.w, mm_rc.h, fill_lum=12, fill_alpha=206, border_lum=90, radius=10)
         mm_x = mm_rc.x
@@ -821,6 +843,8 @@ class UI:
             screen.blit(fit_text_surf(self.font_tiny, no_act, PALETTE["text_dim"], bl_w - 24, max_h=16), (bl_x + 12, item_y + 8))
 
         tags = []
+        if is_test_run:
+            tags.append("[ТЕСТОВЫЙ ЗАБЕГ]" if lang == "ru" else "[TEST RUN]")
         if editor_active:
             tags.append("[EDITOR F2]")
         if getattr(player, "noclip", False):
@@ -1278,36 +1302,104 @@ class UI:
             pygame.draw.rect(screen, border, rc, 1, border_radius=6)
             blit_text_fitted(screen, rc, self.font_med, lbl, (12, 12, 12) if sel else PALETTE["text_main"], pad_x=12)
 
-    def get_end_rects(self, touch_active=None, is_coop=False):
+    def get_end_rects(self, touch_active=None, is_coop=False, has_ending=False):
         vw = get_view_width()
         phone = self._phone_mode(touch_active)
-        if is_coop:
+        if has_ending:
+            pw, ph = (760, 474) if phone else (720, 444)
+        elif is_coop:
             pw, ph = (656, 392) if phone else (608, 360)
         else:
             pw, ph = (636, 358) if phone else (588, 328)
         px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
         bh = 54 if phone else 44
-        by = py + ph - bh - 30
+        by = py + ph - bh - 26
         return (
             pygame.Rect(px + 38, by, pw // 2 - 52, bh),
             pygame.Rect(px + pw // 2 + 14, by, pw // 2 - 52, bh),
         )
 
-    def draw_end_screen(self, screen, victory, player, floor_level, boss_key="", game_mode="classic", wave_num=0, hover_btn=-1, touch_active=None, p2=None):
+    def draw_end_screen(
+        self,
+        screen,
+        victory,
+        player,
+        floor_level,
+        boss_key="",
+        game_mode="classic",
+        wave_num=0,
+        hover_btn=-1,
+        touch_active=None,
+        p2=None,
+        ending_summary=None,
+        is_test_run=False,
+    ):
         vw = get_view_width()
         screen.blit(self._get_dim_overlay(), (0, 0))
         phone = self._phone_mode(touch_active)
         is_coop = p2 is not None
-        pw, ph = ((656, 392) if is_coop else (636, 358)) if phone else ((608, 360) if is_coop else (588, 328))
+        has_ending = bool(victory and isinstance(ending_summary, dict))
+        if has_ending:
+            pw, ph = (760, 474) if phone else (720, 444)
+        elif is_coop:
+            pw, ph = (656, 392) if phone else (608, 360)
+        else:
+            pw, ph = (636, 358) if phone else (588, 328)
         px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
         screen.blit(get_panel_surf(pw, ph, 12, 240, 148, 12), (px, py))
         title_txt = tr("victory_title") if victory else tr("gameover_title")
-        title = fit_text_surf(self.font_huge, title_txt, PALETTE["text_main"], pw - 48, max_h=40)
-        screen.blit(title, (vw // 2 - title.get_width() // 2, py + 22))
+        title = fit_text_surf(self.font_huge, title_txt, PALETTE["text_main"], pw - 48, max_h=38)
+        screen.blit(title, (vw // 2 - title.get_width() // 2, py + 18))
         prog = f"{tr('wave_label')} {max(1, wave_num)}" if game_mode == "endless_abyss" else f"{tr('floor_label')} {floor_level}"
         lang = GAME_SETTINGS.get("language", "ru")
         h_name = player.hero.get("name_en", player.hero["name"]) if lang == "en" else player.hero["name"]
-        if is_coop:
+
+        if has_ending:
+            e_sub = fit_text_surf(self.font_tiny, str(ending_summary.get("subtitle", "")).upper(), PALETTE["text_dim"], pw - 64, max_h=16)
+            screen.blit(e_sub, (vw // 2 - e_sub.get_width() // 2, py + 62))
+            e_title = fit_text_surf(self.font_big, str(ending_summary.get("title", "")).upper(), (255, 255, 255), pw - 64, max_h=28)
+            screen.blit(e_title, (vw // 2 - e_title.get_width() // 2, py + 82))
+
+            # Wrapped epilogue
+            ep_words = str(ending_summary.get("epilogue", "")).split()
+            ep_lines = []
+            cur_l = ""
+            for w in ep_words:
+                cand = (cur_l + " " + w).strip()
+                if self.font_small.size(cand)[0] <= pw - 84:
+                    cur_l = cand
+                else:
+                    if cur_l:
+                        ep_lines.append(cur_l)
+                    cur_l = w
+            if cur_l:
+                ep_lines.append(cur_l)
+            ey_cur = py + 122
+            for ln in ep_lines[:3]:
+                ls = fit_text_surf(self.font_small, ln, PALETTE["text_main"], pw - 76, max_h=20)
+                screen.blit(ls, (vw // 2 - ls.get_width() // 2, ey_cur))
+                ey_cur += 22
+
+            dec_box = pygame.Rect(px + 38, py + 196, pw - 76, 86)
+            pygame.draw.rect(screen, (20, 20, 20), dec_box, border_radius=8)
+            pygame.draw.rect(screen, (88, 88, 88), dec_box, 1, border_radius=8)
+            dy_cur = dec_box.y + 10
+            for d_ln in list(ending_summary.get("decisions", ()))[:3]:
+                ds = fit_text_surf(self.font_tiny, f"◆  {d_ln}", PALETTE["accent_soft"], dec_box.w - 24, max_h=16)
+                screen.blit(ds, (dec_box.x + 12, dy_cur))
+                dy_cur += 22
+
+            rew_s = fit_text_surf(self.font_small, str(ending_summary.get("reward", "")), (248, 248, 248), pw - 68, max_h=20)
+            screen.blit(rew_s, (vw // 2 - rew_s.get_width() // 2, py + 294))
+            run_s = fit_text_surf(
+                self.font_tiny,
+                f"{h_name}  ·  {prog}  ·  {tr_mode(game_mode)}  ·  KILLS {player.kills}  ·  ITEMS {len(player.collected_items)}",
+                PALETTE["text_dim"],
+                pw - 64,
+                max_h=16,
+            )
+            screen.blit(run_s, (vw // 2 - run_s.get_width() // 2, py + 326))
+        elif is_coop:
             p2_name = p2.hero.get("name_en", p2.hero["name"]) if lang == "en" else p2.hero["name"]
             total_kills = player.kills + p2.kills
             info1 = fit_text_surf(
@@ -1335,6 +1427,9 @@ class UI:
             screen.blit(info2, (vw // 2 - info2.get_width() // 2, py + 118))
             screen.blit(sum_lbl, (vw // 2 - sum_lbl.get_width() // 2, py + 152))
             boss_y = py + 186
+            if boss_key:
+                bl = fit_text_surf(self.font_med, tr_boss(boss_key), PALETTE["accent_soft"], pw - 56, max_h=24)
+                screen.blit(bl, (vw // 2 - bl.get_width() // 2, boss_y))
         else:
             info = fit_text_surf(
                 self.font_med,
@@ -1347,11 +1442,20 @@ class UI:
             mode_lbl = fit_text_surf(self.font_small, tr_mode(game_mode), PALETTE["text_dim"], pw - 56, max_h=20)
             screen.blit(mode_lbl, (vw // 2 - mode_lbl.get_width() // 2, py + 132))
             boss_y = py + 166
-        if boss_key:
-            bl = fit_text_surf(self.font_med, tr_boss(boss_key), PALETTE["accent_soft"], pw - 56, max_h=24)
-            screen.blit(bl, (vw // 2 - bl.get_width() // 2, boss_y))
+            if boss_key:
+                bl = fit_text_surf(self.font_med, tr_boss(boss_key), PALETTE["accent_soft"], pw - 56, max_h=24)
+                screen.blit(bl, (vw // 2 - bl.get_width() // 2, boss_y))
 
-        btn_r, btn_m = self.get_end_rects(touch_active, is_coop=is_coop)
+        if is_test_run:
+            tr_txt = "[ТЕСТОВЫЙ ЗАБЕГ · ИСКЛЮЧЕНО ИЗ РЕЙТИНГА]" if lang == "ru" else "[TEST RUN · UNRANKED]"
+            tr_lbl = fit_text_surf(self.font_tiny, tr_txt, (242, 242, 242), pw - 64, max_h=16)
+            tr_w = tr_lbl.get_width() + 18
+            tr_rc = pygame.Rect(vw // 2 - tr_w // 2, py + ph - 98, tr_w, 20)
+            pygame.draw.rect(screen, (26, 26, 26), tr_rc, border_radius=4)
+            pygame.draw.rect(screen, (186, 186, 186), tr_rc, 1, border_radius=4)
+            screen.blit(tr_lbl, (tr_rc.centerx - tr_lbl.get_width() // 2, tr_rc.centery - tr_lbl.get_height() // 2))
+
+        btn_r, btn_m = self.get_end_rects(touch_active, is_coop=is_coop, has_ending=has_ending)
         lbl_r = "НОВЫЙ СПУСК [R]" if lang == "ru" else "NEW DESCENT [R]"
         lbl_m = "ГЛАВНОЕ МЕНЮ [ESC]" if lang == "ru" else "MAIN MENU [ESC]"
         for idx, (rc, txt_s) in enumerate(((btn_r, lbl_r), (btn_m, lbl_m))):
@@ -1359,6 +1463,115 @@ class UI:
             pygame.draw.rect(screen, (236, 236, 236) if hov else (28, 28, 28), rc, border_radius=7)
             pygame.draw.rect(screen, (252, 252, 252) if hov else (112, 112, 112), rc, 1, border_radius=7)
             blit_text_fitted(screen, rc, self.font_med if phone else self.font_small, txt_s, (12, 12, 12) if hov else PALETTE["text_main"], pad_x=10)
+
+    def get_modal_choice_rects(self, count=3, touch_active=None):
+        vw = get_view_width()
+        phone = self._phone_mode(touch_active)
+        cw, ch = (272, 232) if phone else (256, 214)
+        gap = 18
+        tot_w = count * cw + max(0, count - 1) * gap
+        sx = vw // 2 - tot_w // 2
+        cy = SCREEN_HEIGHT // 2 - ch // 2 + 12
+        return [pygame.Rect(sx + i * (cw + gap), cy, cw, ch) for i in range(count)]
+
+    def draw_pact_draft_modal(self, screen, options, selected_idx, hover_idx=-1, fidelity=60.0, floor_level=1, touch_active=None):
+        if not options:
+            return
+        vw = get_view_width()
+        lang = GAME_SETTINGS.get("language", "ru")
+        ru = str(lang).lower().startswith("ru")
+        screen.blit(self._get_dim_overlay(), (0, 0))
+        pw, ph = min(920, vw - 48), 392
+        px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
+        screen.blit(get_panel_surf(pw, ph, 12, 240, 152, 12), (px, py))
+
+        t_s = fit_text_surf(self.font_big, f"{tr('pact_draft_title')} · {floor_level}", PALETTE["text_main"], pw - 48, max_h=28)
+        screen.blit(t_s, (vw // 2 - t_s.get_width() // 2, py + 18))
+        s_s = fit_text_surf(
+            self.font_tiny,
+            f"{tr('pact_draft_sub')}  ·  {'Верность' if ru else 'Fidelity'}: {int(round(fidelity))}%",
+            PALETTE["text_muted"],
+            pw - 48,
+            max_h=16,
+        )
+        screen.blit(s_s, (vw // 2 - s_s.get_width() // 2, py + 50))
+
+        rects = self.get_modal_choice_rects(len(options), touch_active=touch_active)
+        for i, (opt, rc) in enumerate(zip(options, rects)):
+            sel = i == selected_idx
+            hov = i == hover_idx
+            fill = (36, 36, 36) if sel else ((28, 28, 28) if hov else (18, 18, 18))
+            border = (252, 252, 252) if sel else ((176, 176, 176) if hov else (78, 78, 78))
+            pygame.draw.rect(screen, fill, rc, border_radius=8)
+            pygame.draw.rect(screen, border, rc, 2 if sel else 1, border_radius=8)
+            tier = int(opt.get("tier", 1))
+            t_badge = fit_text_surf(self.font_tiny, f"[{i + 1}] TIER {'I' * tier}", (246, 246, 246), rc.w - 24, max_h=14)
+            screen.blit(t_badge, (rc.x + 14, rc.y + 12))
+            nm = opt.get("name_ru" if ru else "name_en", "")
+            nm_s = fit_text_surf(self.font_small, nm, (250, 250, 250), rc.w - 24, max_h=22)
+            screen.blit(nm_s, (rc.x + 14, rc.y + 34))
+            pygame.draw.line(screen, (64, 64, 64), (rc.x + 14, rc.y + 64), (rc.right - 14, rc.y + 64), 1)
+            boon_hdr = "ДАР:" if ru else "BOON:"
+            bh_s = fit_text_surf(self.font_tiny, f"{boon_hdr} {opt.get('boon_ru' if ru else 'boon_en', '')}", (226, 226, 226), rc.w - 24, max_h=30)
+            screen.blit(bh_s, (rc.x + 14, rc.y + 74))
+            rule_hdr = "ЗАПРЕТ:" if ru else "RULE:"
+            rl_s = fit_text_surf(self.font_tiny, f"{rule_hdr} {opt.get('rule_ru' if ru else 'rule_en', '')}", (176, 176, 176), rc.w - 24, max_h=34)
+            screen.blit(rl_s, (rc.x + 14, rc.y + 114))
+            btn_rc = pygame.Rect(rc.x + 16, rc.bottom - 38, rc.w - 32, 26)
+            pygame.draw.rect(screen, (238, 238, 238) if sel else (32, 32, 32), btn_rc, border_radius=5)
+            blit_text_fitted(screen, btn_rc, self.font_tiny, "ПРИНЯТЬ" if ru else "SEAL PACT", (12, 12, 12) if sel else PALETTE["text_main"], pad_x=6)
+
+    def draw_judgment_modal(self, screen, boss_key, selected_idx, hover_idx=-1, touch_active=None):
+        if isinstance(boss_key, dict):
+            boss_key = boss_key.get("boss_key", "monstro")
+        vw = get_view_width()
+        lang = GAME_SETTINGS.get("language", "ru")
+        ru = str(lang).lower().startswith("ru")
+        screen.blit(self._get_dim_overlay(), (0, 0))
+        pw, ph = min(920, vw - 48), 382
+        px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
+        screen.blit(get_panel_surf(pw, ph, 12, 240, 152, 12), (px, py))
+
+        t_s = fit_text_surf(self.font_big, f"{tr('judgment_title')} · {tr_boss(boss_key)}", PALETTE["text_main"], pw - 48, max_h=28)
+        screen.blit(t_s, (vw // 2 - t_s.get_width() // 2, py + 18))
+        s_s = fit_text_surf(self.font_tiny, tr("judgment_sub"), PALETTE["text_muted"], pw - 48, max_h=16)
+        screen.blit(s_s, (vw // 2 - s_s.get_width() // 2, py + 50))
+
+        cards = [
+            (
+                "ПОЩАДИТЬ" if ru else "SPARE",
+                "+1 Сердце, +1 Душа, Щит" if ru else "+1 Heart, +1 Soul, Shield",
+                "Усмиряет ярусы; ведёт к Рассвету Милосердия" if ru else "Calms deeper floors; Dawn of Mercy affinity",
+            ),
+            (
+                "ПОДЧИНИТЬ" if ru else "SUBJUGATE",
+                "Союзник: Тень Стража + 0.6 Урона" if ru else "Summons Warden Shade Ally + 0.6 DMG",
+                "Боевая помощь рядом; власть без казни" if ru else "Spectral ally fights alongside you",
+            ),
+            (
+                "КАЗНИТЬ" if ru else "EXECUTE",
+                "+1.6 Урон, +12% Крит, +2 Чёрных, +10м" if ru else "+1.6 DMG, +12% Crit, +2 Black, +10c",
+                "Враги становятся крепче; путь Железного Тирана" if ru else "Empowers future foes; Iron Tyrant affinity",
+            ),
+        ]
+        rects = self.get_modal_choice_rects(3, touch_active=touch_active)
+        for i, ((title_c, boon_c, sub_c), rc) in enumerate(zip(cards, rects)):
+            sel = i == selected_idx
+            hov = i == hover_idx
+            fill = (238, 238, 238) if sel else ((44, 44, 44) if hov else (20, 20, 20))
+            border = (255, 255, 255) if sel else ((166, 166, 166) if hov else (78, 78, 78))
+            pygame.draw.rect(screen, fill, rc, border_radius=8)
+            pygame.draw.rect(screen, border, rc, 2 if sel else 1, border_radius=8)
+            fg = (12, 12, 12) if sel else PALETTE["text_main"]
+            fg2 = (38, 38, 38) if sel else PALETTE["text_muted"]
+            k_lbl = fit_text_surf(self.font_tiny, f"[{i + 1}]", fg2, rc.w - 24, max_h=14)
+            screen.blit(k_lbl, (rc.x + 14, rc.y + 14))
+            c_lbl = fit_text_surf(self.font_big, title_c, fg, rc.w - 24, max_h=28)
+            screen.blit(c_lbl, (rc.x + 14, rc.y + 38))
+            b_lbl = fit_text_surf(self.font_small, boon_c, fg, rc.w - 24, max_h=34)
+            screen.blit(b_lbl, (rc.x + 14, rc.y + 88))
+            s_lbl = fit_text_surf(self.font_tiny, sub_c, fg2, rc.w - 24, max_h=38)
+            screen.blit(s_lbl, (rc.x + 14, rc.y + 136))
 
     def get_pickup_confirm_rects(self, touch_active=None):
         vw = get_view_width()

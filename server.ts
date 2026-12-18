@@ -11,7 +11,7 @@ import {
   isValidVkDocUrl,
 } from "./server_bot_core.mjs";
 import { buildGameReadyModFile, sanitizeSubmissionFilename } from "./web_mod_moderation.mjs";
-import { createAuthStore, publicUserView } from "./server_auth.mjs";
+import { createAuthStore, isUserAdmin, publicUserView } from "./server_auth.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === "production";
@@ -421,6 +421,16 @@ export async function createDarkVaultApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "256kb" }));
+  app.use("/api", (req: Request, res: Response, next) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   // Health & public non-secret bot metadata
   app.get("/api/health", (_req: Request, res: Response) => {
@@ -587,17 +597,141 @@ export async function createDarkVaultApp() {
   app.put("/api/auth/progress", handleSaveAuthProgress);
   app.post("/api/auth/progress", handleSaveAuthProgress);
 
-  // Shared mods catalog API (used by website, game client URL importer, Telegram bot, and VK bot)
-  app.use("/api/mods", (_req: Request, res: Response, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    next();
+  app.post("/api/auth/sync", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const saved = authStore.syncUserFromClient(auth.user.uid, body);
+    if (!saved) {
+      res.status(404).json({ ok: false, error: "Аккаунт не найден." });
+      return;
+    }
+    res.json({ ok: true, user: saved.user, progress: saved.progress });
   });
 
+  // Public Career Profiles & Friends API
+  app.get("/api/profiles", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
+    if (auth) authStore.touchPresence(auth.user.uid);
+    const q = String(req.query.q || "");
+    const profiles = authStore.listPublicProfiles(q, auth?.user?.uid || "");
+    res.json({ ok: true, profiles });
+  });
+
+  app.get("/api/profiles/:uid", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
+    if (auth) authStore.touchPresence(auth.user.uid);
+    const profile = authStore.getPublicProfile(String(req.params.uid || ""), auth?.user?.uid || "");
+    if (!profile) {
+      res.status(404).json({ ok: false, error: "Профиль не найден." });
+      return;
+    }
+    res.json({ ok: true, profile });
+  });
+
+  app.get("/api/friends", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    authStore.touchPresence(auth.user.uid);
+    const friendsState = authStore.getFriendsState(auth.user.uid);
+    res.json({ ok: true, ...(friendsState || { friends: [], requestsIn: [], requestsOut: [] }) });
+  });
+
+  app.post("/api/friends/request", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const out = authStore.sendFriendRequest(auth.user.uid, body.target ?? body.uid ?? body.username);
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, error: out.error || "Ошибка запроса в друзья." });
+      return;
+    }
+    res.status(out.status || 200).json(out);
+  });
+
+  app.post("/api/friends/respond", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const out = authStore.respondFriendRequest(auth.user.uid, body.uid, body.action || "accept");
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, error: out.error || "Ошибка ответа на заявку." });
+      return;
+    }
+    res.json(out);
+  });
+
+  app.delete("/api/friends/:uid", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    authStore.removeFriend(auth.user.uid, String(req.params.uid || ""));
+    res.json({ ok: true });
+  });
+
+  // Honest 14-Mode Leaderboard API (Cheat/Test runs strictly rejected)
+  app.get("/api/leaderboards", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
+    if (auth) authStore.touchPresence(auth.user.uid);
+    const mode = String(req.query.mode || "all");
+    const scope = String(req.query.scope || "global");
+    const sort = String(req.query.sort || "score");
+    if (scope === "friends" && !auth) {
+      res.status(401).json({ ok: false, error: "Войдите в аккаунт, чтобы видеть рейтинг друзей." });
+      return;
+    }
+    const entries = authStore.getLeaderboard({
+      mode,
+      scope,
+      sort,
+      viewerUid: auth?.user?.uid || "",
+    });
+    res.json({ ok: true, mode, scope, sort, entries });
+  });
+
+  app.post("/api/leaderboards", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Авторизуйтесь для отправки рекордов." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const out = authStore.submitLeaderboardRun(auth.user.uid, body);
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, rejected: Boolean(out.rejected), error: out.error });
+      return;
+    }
+    res.status(201).json({ ok: true, entry: out.entry });
+  });
+
+  // Shared mods catalog API (used by website, game client, Telegram bot, and VK bot)
   app.get("/api/mods", (req: Request, res: Response) => {
     const q = String(req.query.q || "");
-    const list = store.listMods({ status: "approved", query: q }).map((m) => ({
+    const category = String(req.query.category || "all");
+    const list = store.listMods({ status: "approved", query: q, category }).map((m) => ({
       id: m.id,
       title: m.title,
       filename: m.filename,
@@ -647,46 +781,96 @@ export async function createDarkVaultApp() {
   });
 
   app.post("/api/mods", (req: Request, res: Response) => {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
+    const body = req.body && typeof req.body === "object" ? { ...req.body } : {};
+    if (auth && !body.authorName) {
+      body.authorName = auth.user.username;
+    }
     const result = store.publishMod(body, {
-      source: "web",
-      sourceUserId: "web_portal",
+      source: auth ? "game_or_web_auth" : "web",
+      sourceUserId: auth?.user?.uid || "web_portal",
     });
     if (!result.ok) {
       res.status(400).json({ error: result.errors?.[0] || "Некорректные данные мода.", errors: result.errors });
       return;
     }
-    res.status(201).json({ mod: result.mod });
+    res.status(201).json({ ok: true, mod: result.mod });
   });
 
-  // Support tickets API (shared across web, Telegram, and VK; works offline without external bot tokens)
+  // Account-Linked Two-Way Support Tickets API
   app.get("/api/support", (_req: Request, res: Response) => {
     const tickets = store.listOpenSupportTickets().slice(0, 25).map((t) => ({
       id: t.id,
       platform: t.platform,
+      category: t.category || "bug",
       userName: t.userName,
       subject: t.subject,
       status: t.status,
+      hasCrashLog: Boolean(t.hasCrashLog || t.crashLog),
       createdAtMs: t.createdAtMs,
     }));
     res.json({ tickets });
   });
 
+  app.get("/api/support/my", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Войдите в аккаунт для просмотра ваших тикетов." });
+      return;
+    }
+    const tickets = store.listUserSupportTickets(auth.user.uid).map((t) => ({
+      id: t.id,
+      platform: t.platform,
+      category: t.category || "bug",
+      userName: t.userName,
+      authorTag: t.authorTag || auth.user.accountTag,
+      subject: t.subject,
+      message: t.message,
+      status: t.status,
+      hasCrashLog: Boolean(t.hasCrashLog || t.crashLog),
+      messages: Array.isArray(t.messages) ? t.messages : [],
+      createdAtMs: t.createdAtMs,
+      updatedAtMs: t.updatedAtMs,
+    }));
+    res.json({ ok: true, tickets });
+  });
+
+  app.get("/api/support/all", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth || !isUserAdmin(auth.user)) {
+      res.status(403).json({ ok: false, error: "Доступ только для администратора." });
+      return;
+    }
+    const status = String(req.query.status || "all");
+    const category = String(req.query.category || "all");
+    const tickets = store.listAllSupportTickets({ status, category }).slice(0, 100);
+    res.json({ ok: true, tickets });
+  });
+
   app.post("/api/support", async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const created = store.createSupportTicket({
-      platform: "web",
-      userName: body.authorName,
+      platform: body.platform === "game_client" ? "game_client" : "web",
+      userId: auth?.user?.uid || "",
+      userName: auth?.user?.progress?.accountName || auth?.user?.username || body.authorName,
+      authorTag: auth?.user?.accountTag || body.authorTag || "",
+      category: body.category || "bug",
       subject: body.subject,
       message: body.message,
+      crashLog: body.crashLog || "",
     });
     if (!created.ok) {
-      res.status(400).json({ error: created.error });
+      res.status(400).json({ ok: false, error: created.error });
       return;
     }
 
     const alertText =
-      `🆘 Новое обращение ${created.ticket.id} (САЙТ) от ${created.ticket.userName}\n` +
+      `[SUPPORT] ${created.ticket.id} (${String(created.ticket.category || "bug").toUpperCase()}) от ${created.ticket.userName}\n` +
       `Тема: ${created.ticket.subject}\n` +
       `${created.ticket.message}\n\nОтветить: /reply ${created.ticket.id} <ваш ответ>`;
 
@@ -696,34 +880,114 @@ export async function createDarkVaultApp() {
     });
 
     res.status(201).json({
+      ok: true,
       ticket: {
         id: created.ticket.id,
+        category: created.ticket.category,
         status: created.ticket.status,
         subject: created.ticket.subject,
+        hasCrashLog: created.ticket.hasCrashLog,
+        messages: created.ticket.messages,
         createdAtMs: created.ticket.createdAtMs,
       },
     });
   });
 
   app.get("/api/support/:ticketId", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
     const ticket = store.getSupportTicket(String(req.params.ticketId || ""));
     if (!ticket) {
-      res.status(404).json({ error: "Обращение с таким кодом не найдено." });
+      res.status(404).json({ ok: false, error: "Обращение с таким кодом не найдено." });
       return;
     }
+    const canViewCrash = !ticket.userId || (auth && (auth.user.uid === ticket.userId || isUserAdmin(auth.user)));
     res.json({
+      ok: true,
       ticket: {
         id: ticket.id,
         platform: ticket.platform,
+        category: ticket.category || "bug",
+        userName: ticket.userName,
         subject: ticket.subject,
         message: ticket.message,
         status: ticket.status,
+        hasCrashLog: Boolean(ticket.hasCrashLog || ticket.crashLog),
+        crashLog: canViewCrash ? ticket.crashLog || "" : "",
+        messages: Array.isArray(ticket.messages) ? ticket.messages : [],
         replyText: ticket.replyText,
         repliedBy: ticket.repliedBy,
         repliedAtMs: ticket.repliedAtMs,
         createdAtMs: ticket.createdAtMs,
+        updatedAtMs: ticket.updatedAtMs,
       },
     });
+  });
+
+  app.post("/api/support/:ticketId/reply", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const ticket = store.getSupportTicket(String(req.params.ticketId || ""));
+    if (!ticket) {
+      res.status(404).json({ ok: false, error: "Тикет не найден." });
+      return;
+    }
+    const admin = isUserAdmin(auth.user);
+    if (ticket.userId && ticket.userId !== auth.user.uid && !admin) {
+      res.status(403).json({ ok: false, error: "Нет прав для ответа в этом тикете." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const msg = String(body.message || body.text || "").trim();
+    if (!msg) {
+      res.status(400).json({ ok: false, error: "Введите текст сообщения." });
+      return;
+    }
+    const senderRole = admin && body.asAdmin !== false && ticket.userId !== auth.user.uid ? "admin" : admin && body.asAdmin === true ? "admin" : "user";
+    const updated = store.addSupportMessage(ticket.id, {
+      senderRole,
+      authorName: auth.user.progress?.accountName || auth.user.username,
+      text: msg,
+    });
+    if (!updated) {
+      res.status(400).json({ ok: false, error: "Не удалось добавить сообщение." });
+      return;
+    }
+    res.json({ ok: true, ticket: updated });
+  });
+
+  app.patch("/api/support/:ticketId/status", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const ticket = store.getSupportTicket(String(req.params.ticketId || ""));
+    if (!ticket) {
+      res.status(404).json({ ok: false, error: "Тикет не найден." });
+      return;
+    }
+    const admin = isUserAdmin(auth.user);
+    if (ticket.userId !== auth.user.uid && !admin) {
+      res.status(403).json({ ok: false, error: "Недостаточно прав." });
+      return;
+    }
+    const status = String((req.body && req.body.status) || "").trim().toLowerCase();
+    if (!admin && status === "in_progress") {
+      res.status(403).json({ ok: false, error: "Только администратор может менять статус на «В работе»." });
+      return;
+    }
+    const updated = store.updateSupportTicketStatus(ticket.id, status);
+    if (!updated) {
+      res.status(400).json({ ok: false, error: "Некорректный статус." });
+      return;
+    }
+    res.json({ ok: true, ticket: updated });
   });
 
   // Local Bot Simulator endpoint for web portal testing

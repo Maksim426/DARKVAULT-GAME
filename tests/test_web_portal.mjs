@@ -290,8 +290,13 @@ test('index.html wires Account & Progress tab, local moderation, and Vite LICENS
   assert.ok(html.includes('/api/support'), 'index.html should connect support form to /api/support');
   assert.ok(html.includes('buildShareModCode'), 'index.html should build DVMOD share codes');
   assert.ok(html.includes('/raw`'), 'index.html should build raw .py game links');
-  assert.ok(html.includes('id="support-fab"'), 'index.html should include floating circular support button');
-  assert.ok(html.includes('id="support-popover"'), 'index.html should include floating support popover');
+  assert.ok(!html.includes('id="support-fab"'), 'index.html should remove unauthenticated floating support button');
+  assert.ok(!html.includes('id="support-popover"'), 'index.html should remove unauthenticated floating support popover');
+  assert.ok(html.includes('id="acc-support-card"'), 'index.html should include account-linked support card');
+  assert.ok(html.includes('id="acc-friends-card"'), 'index.html should include account-linked friends card');
+  assert.ok(html.includes('id="acc-leaderboard-card"'), 'index.html should include account-linked leaderboard card');
+  assert.ok(html.includes('id="lb-mode-select"'), 'index.html should include leaderboard mode filter');
+  assert.ok(html.includes('id="acc-support-category"'), 'index.html should include support ticket category selector');
   assert.ok(html.includes('.dvmod'), 'index.html should support .dvmod mod files');
   for (const authId of [
     'id="auth-modal"',

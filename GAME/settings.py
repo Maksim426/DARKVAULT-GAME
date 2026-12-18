@@ -21,8 +21,8 @@ SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
 APP_AUTHOR = "WeaveNode Lab"
-GAME_VERSION_SEMVER = "2.2.0"
-GAME_VERSION = "Alpha 2.2"
+GAME_VERSION_SEMVER = "2.4.0"
+GAME_VERSION = "Alpha 2.4"
 TITLE = f"Подземелье Тьмы · DarkVault {GAME_VERSION}"
 
 _VIEW_WIDTH = BASE_WIDTH
@@ -72,6 +72,10 @@ GAME_MODES = [
     "eclipse_curse",
     "ricochet_arena",
     "vampire_pact",
+    "pact_run",
+    "dark_trial",
+    "symbiosis",
+    "abyss_echo",
 ]
 
 ENDLESS_MODIFIERS = [

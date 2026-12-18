@@ -246,6 +246,7 @@ COMMAND_NAMES = [
     "hero",
     "play",
     "mode",
+    "set_mode",
     "coop",
     "preview",
     "exec",
@@ -299,6 +300,68 @@ PICKUP_TYPES = [
     "key",
     "battery",
 ]
+
+
+CHEAT_CONSOLE_COMMANDS = frozenset({
+    "gamemode",
+    "gm",
+    "god",
+    "give",
+    "stat",
+    "set_combo",
+    "heal",
+    "hearts",
+    "soul",
+    "damage",
+    "dmg",
+    "speed",
+    "spd",
+    "luck",
+    "charge",
+    "coins",
+    "bombs",
+    "keys",
+    "light",
+    "resonance",
+    "nova",
+    "spawn",
+    "summon",
+    "spawn_boss",
+    "room",
+    "floor",
+    "tp",
+    "reveal",
+    "kill",
+    "killall",
+    "clearroom",
+    "timescale",
+    "noclip",
+    "fly",
+    "freeze",
+    "hero",
+    "unlock_all",
+    "exec",
+})
+
+
+def is_cheat_console_command(cmd, args):
+    c = str(cmd or "").strip().lower().lstrip("/")
+    al = [str(a).strip().lower() for a in (args or [])]
+    if c in CHEAT_CONSOLE_COMMANDS:
+        if c in ("gamemode", "gm") and not al:
+            return False
+        if c in ("give", "stat", "set_combo", "coins", "bombs", "keys", "hearts", "soul", "damage", "dmg", "speed", "spd", "luck", "tp", "room", "floor", "hero") and not al:
+            return False
+        return True
+    if c == "effect":
+        return bool(al and al[0] != "list")
+    if c == "oath":
+        return bool(al and al[0] in ("pledge", "break", "cleanse"))
+    if c == "companion_cmd":
+        return bool(al and al[0] == "recruit")
+    if c == "editor":
+        return (not al) or (al[0] in ("on", "1", "true", "enable"))
+    return False
 
 
 def _default_room_center():
@@ -414,8 +477,9 @@ class DevConsole:
             candidates = [h["id"] for h in HERO_ROSTER]
         elif cmd == "room":
             candidates = list(ROOM_TYPE_LIST)
-        elif cmd in ("play", "mode"):
-            candidates = ["classic", "fading_light", "endless_abyss", "free_roam", "boss_rush", "shared_seed", "chaos_draft"]
+        elif cmd in ("play", "mode", "set_mode"):
+            from settings import GAME_MODES
+            candidates = list(GAME_MODES)
         elif cmd == "coop":
             candidates = ["on", "off"]
         elif cmd == "stat":
@@ -477,6 +541,15 @@ class DevConsole:
         player = game.player
         room = game.current_room
         is_ru = GAME_SETTINGS.get("language", "ru") == "ru"
+        if is_cheat_console_command(cmd, args) and hasattr(game, "mark_test_run"):
+            newly_flagged = game.mark_test_run(cmd)
+            if newly_flagged:
+                self.log(
+                    "[TEST RUN] Чит-команда зафиксирована — забег исключён из честного рейтинга."
+                    if is_ru
+                    else "[TEST RUN] Cheat command logged — run excluded from honest leaderboards.",
+                    220,
+                )
 
         if cmd == "help":
             helps_ru = {
@@ -490,6 +563,7 @@ class DevConsole:
                 "effect": "/effect give <id> [сек] | clear [id] | list | enemy <burn|poison|freeze> [сек]",
                 "stat": "/stat <hp|max_hp|soul|black|coins|bombs|keys|dmg|spd|luck|charge> <знач>",
                 "set_combo": "/set_combo <число> [p1|p2|all] — Задать множитель серии комбо игрока (пороги x5, x10, x20).",
+                "set_mode": "/set_mode <id> — Запустить забег в одном из 14 игровых режимов (pact_run, dark_trial, symbiosis, abyss_echo...).",
                 "companion_cmd": "/companion_cmd <follow|guard|hold|dismiss|list|recruit [npc]> — Управление отрядом НПС.",
                 "oath": "/oath <list|pledge <id>|break|cleanse> — Управление присягами и проклятиями.",
                 "coins": "/coins <число|+число> — Установить или добавить монеты. Пример: /coins +25",
@@ -537,6 +611,7 @@ class DevConsole:
                 "effect": "/effect give <id> [sec] | clear [id] | list | enemy <burn|poison|freeze> [sec]",
                 "stat": "/stat <hp|max_hp|soul|black|coins|bombs|keys|dmg|spd|luck|charge> <val>",
                 "set_combo": "/set_combo <count> [p1|p2|all] — Set player combo streak counter (thresholds x5, x10, x20).",
+                "set_mode": "/set_mode <id> — Switch and start run in one of 14 modes (pact_run, dark_trial, symbiosis, abyss_echo...).",
                 "companion_cmd": "/companion_cmd <follow|guard|hold|dismiss|list|recruit [npc]> — Control NPC squadmates.",
                 "oath": "/oath <list|pledge <id>|break|cleanse> — Manage active Oaths and Punisher curses.",
                 "coins": "/coins <n|+n> — Set or add coins. Example: /coins +25",
@@ -617,32 +692,31 @@ class DevConsole:
                 self.log("Room Editor DISABLED.", 190)
             return
 
-        if cmd in ("play", "mode"):
+        if cmd in ("play", "mode", "set_mode"):
+            from settings import GAME_MODES
+
             if not args:
-                self.log("Modes: classic, fading_light, endless_abyss, free_roam, boss_rush, shared_seed, chaos_draft", 190)
+                self.log("Modes (" + str(len(GAME_MODES)) + "): " + ", ".join(GAME_MODES), 205)
                 return
             m = args[0].lower()
-            mapping = {
-                "classic": "classic",
-                "fading_light": "fading_light",
+            mapping = {gm: gm for gm in GAME_MODES}
+            mapping.update({
                 "endless": "endless_abyss",
-                "endless_abyss": "endless_abyss",
-                "free_roam": "free_roam",
-                "boss_rush": "boss_rush",
-                "shared_seed": "shared_seed",
-                "chaos_draft": "chaos_draft",
                 "normal": "classic",
-            }
+                "shared_seed": "classic",
+                "pact": "pact_run",
+                "trial": "dark_trial",
+                "echo": "abyss_echo",
+            })
             if m in mapping:
-                from settings import GAME_MODES
-
-                game.game_mode = mapping[m]
-                if game.game_mode in GAME_MODES:
-                    game.selected_mode_idx = GAME_MODES.index(game.game_mode)
+                target_mode = mapping[m]
+                game.game_mode = target_mode
+                if target_mode in GAME_MODES:
+                    game.selected_mode_idx = GAME_MODES.index(target_mode)
                 game.start_new_run()
                 self.log(f"Started run in mode '{game.game_mode}'.", 240)
             else:
-                self.log(f"Unknown mode '{m}'. Use classic, fading_light, endless_abyss, free_roam, boss_rush, shared_seed, chaos_draft.", 160)
+                self.log(f"Unknown mode '{m}'. Available: {', '.join(GAME_MODES)}.", 160)
             return
 
         if cmd == "coop":

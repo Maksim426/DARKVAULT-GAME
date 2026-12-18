@@ -70,7 +70,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
         && data.filename is string && data.filename.size() >= 4 && data.filename.size() <= 64
         && data.filename.matches('^[a-z0-9][a-z0-9_\\-]{0,58}\\.py$')
-        && data.category in ['item', 'hero', 'gameplay', 'balance', 'coop', 'other']
+        && data.category in ['item', 'hero', 'gameplay', 'balance', 'coop', 'dialogues', 'oaths', 'companions', 'rooms', 'other']
         && data.version is string && data.version.size() >= 1 && data.version.size() <= 20
         && data.description is string && data.description.size() >= 4 && data.description.size() <= 400
         && data.moderatorNote is string && data.moderatorNote.size() <= 500

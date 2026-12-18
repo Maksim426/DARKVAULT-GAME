@@ -28,14 +28,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r GAME/requirements.txt pyinstaller
 
-      - name: Preflight import & content check
+      - name: Preflight import & bundle integrity check
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
         run: |
           python scripts/validate_no_tears_no_bell.py
-          python -c "import glob, py_compile; [py_compile.compile(p, doraise=True) for p in glob.glob('GAME/*.py')]"
-          python -c "import sys; sys.path.insert(0, 'GAME'); import main, social_systems, room, enemy, bosses; print('PREFLIGHT OK')"
+          python -c "import glob, py_compile; [py_compile.compile(p, doraise=True) for p in glob.glob('GAME/*.py') + ['run_game.py']]"
+          python -c "import sys, importlib; sys.path.insert(0, 'GAME'); import build_common; build_common.preflight_bundle_check(); [importlib.import_module(m) for m in build_common.GAME_MODULES]; import main; print('WINDOWS PREFLIGHT OK')"
 
       - name: Build Windows DarkVault.exe
         run: |
@@ -48,7 +48,7 @@ jobs:
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PFX_B64) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
-            Write-Host "[SKIP] WINDOWS_CERT_PFX_B64 not set; EXE retains embedded VersionInfo (WeaveNode Lab, Alpha 2.2)."
+            Write-Host "[SKIP] WINDOWS_CERT_PFX_B64 not set; EXE retains embedded VersionInfo (WeaveNode Lab, Alpha 2.4)."
             exit 0
           }
           $pfxPath = Join-Path $env:RUNNER_TEMP "weavenode_codesign.pfx"
@@ -58,7 +58,7 @@ jobs:
             if (-not $signtool) {
               throw "signtool.exe not found on Windows runner"
             }
-            & $signtool.FullName sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /tr "http://timestamp.digicert.com" /td SHA256 /d "DarkVault Alpha 2.2 — WeaveNode Lab" "dist/windows/DarkVault.exe"
+            & $signtool.FullName sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /tr "http://timestamp.digicert.com" /td SHA256 /d "DarkVault Alpha 2.4 — WeaveNode Lab" "dist/windows/DarkVault.exe"
             if ($LASTEXITCODE -ne 0) {
               throw "signtool sign failed with exit code $LASTEXITCODE"
             }
@@ -71,16 +71,20 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path "dist/windows/DarkVault.exe")) {
-            throw "dist/windows/DarkVault.exe was not generated"
+            Write-Host "::error::dist/windows/DarkVault.exe was not generated"
+            exit 1
           }
           $item = Get-Item "dist/windows/DarkVault.exe"
-          if ($item.Length -lt 1048576) {
-            throw "dist/windows/DarkVault.exe is unexpectedly small: $($item.Length) bytes"
+          if ($item.Length -lt 2097152) {
+            Write-Host "::error::dist/windows/DarkVault.exe is unexpectedly small: $($item.Length) bytes"
+            exit 1
           }
+          python -c "import sys; sys.path.insert(0, 'GAME'); import build_common; print(build_common.verify_packaged_artifact('dist/windows/DarkVault.exe', 'exe'))"
           $vi = $item.VersionInfo
           Write-Host "CompanyName=$($vi.CompanyName) ProductName=$($vi.ProductName) ProductVersion=$($vi.ProductVersion)"
           if ($vi.CompanyName -ne "WeaveNode Lab") {
-            throw "Expected CompanyName 'WeaveNode Lab', got '$($vi.CompanyName)'"
+            Write-Host "::error::Expected CompanyName 'WeaveNode Lab', got '$($vi.CompanyName)'"
+            exit 1
           }
           $item | Format-List Name, Length
 
@@ -116,16 +120,16 @@ jobs:
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x /tmp/appimagetool
 
-      - name: Preflight import & content check
+      - name: Preflight import & bundle integrity check
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
         run: |
           python scripts/validate_no_tears_no_bell.py
-          python -m py_compile GAME/*.py
-          python -c "import sys; sys.path.insert(0, 'GAME'); import main, social_systems, room, enemy, bosses; print('PREFLIGHT OK')"
+          python -m py_compile GAME/*.py run_game.py
+          python -c "import sys, importlib; sys.path.insert(0, 'GAME'); import build_common; build_common.preflight_bundle_check(); [importlib.import_module(m) for m in build_common.GAME_MODULES]; import main; print('LINUX PREFLIGHT OK')"
 
-      - name: Build Linux DarkVault binary, AppImage, .deb, .tar.gz & Setup.sh
+      - name: Build & verify Linux DarkVault binary, AppImage, .deb, .tar.gz & Setup.sh
         env:
           APPIMAGETOOL: /tmp/appimagetool
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -133,11 +137,17 @@ jobs:
           python "Linux installer/build_linux.py" --require-all --clean
           chmod +x dist/linux/DarkVault dist/linux/DarkVault-x86_64.AppImage dist/linux/DarkVault_Setup.sh
           for f in DarkVault DarkVault-x86_64.AppImage DarkVault_Setup.sh DarkVault.deb DarkVault-Linux.tar.gz; do
-            test -s "dist/linux/$f"
+            if [ ! -s "dist/linux/$f" ]; then
+              echo "::error::Linux build artifact missing or empty: dist/linux/$f"
+              exit 1
+            fi
           done
+          dist/linux/DarkVault_Setup.sh --help >/dev/null
           file dist/linux/DarkVault dist/linux/DarkVault-x86_64.AppImage
           dpkg-deb --info dist/linux/DarkVault.deb
+          dpkg-deb --contents dist/linux/DarkVault.deb
           tar -tzf dist/linux/DarkVault-Linux.tar.gz
+          python -c "import sys; sys.path.insert(0, 'GAME'); import build_common; [print(build_common.verify_packaged_artifact(p, k)) for p, k in [('dist/linux/DarkVault','elf'),('dist/linux/DarkVault-x86_64.AppImage','appimage'),('dist/linux/DarkVault.deb','deb'),('dist/linux/DarkVault-Linux.tar.gz','tar_gz'),('dist/linux/DarkVault_Setup.sh','setup_sh')]]"
           ls -lh dist/linux/
 
       - name: Upload Linux artifacts
@@ -185,8 +195,10 @@ jobs:
           "${{ github.workspace }}/.build_venv_android/bin/python" -m pip install --upgrade "pip<25" "setuptools<72" wheel
           "${{ github.workspace }}/.build_venv_android/bin/python" -m pip install "buildozer==1.5.0" "cython==0.29.37" Pillow packaging
 
-      - name: Prepare Android assets
+      - name: Preflight & prepare Android assets
         run: |
+          python3 scripts/validate_no_tears_no_bell.py
+          python3 -m py_compile GAME/*.py
           "${{ github.workspace }}/.build_venv_android/bin/python" "Android installer/prepare_android.py" --assets-only
 
       - name: Cache Buildozer global directory & signing keystore
@@ -195,8 +207,9 @@ jobs:
           path: |
             ~/.buildozer
             ~/.android
-          key: buildozer-sdk-v2026-v5-${{ hashFiles('buildozer.spec', 'Android installer/prepare_android.py') }}
+          key: buildozer-sdk-v2026-v6-${{ hashFiles('buildozer.spec', 'Android installer/prepare_android.py') }}
           restore-keys: |
+            buildozer-sdk-v2026-v6-
             buildozer-sdk-v2026-v5-
             buildozer-sdk-v2026-v4-
             buildozer-sdk-v2026-
@@ -274,6 +287,11 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Set up Python 3.12 (for release verification)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
@@ -306,14 +324,15 @@ jobs:
 
           for f in DarkVault.exe DarkVault DarkVault-x86_64.AppImage DarkVault_Setup.sh DarkVault.deb DarkVault-Linux.tar.gz DarkVault.apk; do
             if [ ! -s "release_files/out/$f" ]; then
-              echo "Missing or empty release file: $f"
+              echo "::error::Missing or empty release file: $f"
               exit 1
             fi
           done
+          python -c "import sys; sys.path.insert(0, 'GAME'); import build_common; targets=[('DarkVault.exe','exe'),('DarkVault','elf'),('DarkVault-x86_64.AppImage','appimage'),('DarkVault_Setup.sh','setup_sh'),('DarkVault.deb','deb'),('DarkVault-Linux.tar.gz','tar_gz'),('DarkVault.apk','apk')]; [print(build_common.verify_packaged_artifact('release_files/out/' + name, kind)) for name, kind in targets]"
           ls -lh release_files/out/
 
           {
-            echo "### Готовые сборки DarkVault"
+            echo "### Готовые сборки DarkVault Alpha 2.4"
             echo "| Платформа | Файл | Размер |"
             echo "|---|---|---|"
             echo "| Windows | \`DarkVault.exe\` | $(du -h release_files/out/DarkVault.exe | cut -f1) |"
@@ -337,13 +356,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'DarkVault Alpha 2.2 · WeaveNode Lab (Windows .exe · Linux · Android .apk)' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'DarkVault Alpha 2.4 · WeaveNode Lab (Windows .exe · Linux · Android .apk)' }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
           body: |
-            ## Подземелье Тьмы · DarkVault — Alpha 2.2
+            ## Подземелье Тьмы · DarkVault — Alpha 2.4
             **Автор / издатель:** WeaveNode Lab
 
             Готовые сборки игры:
@@ -386,7 +405,7 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             ITCH_VERSION="${GITHUB_REF_NAME#v}"
           else
-            ITCH_VERSION="2.2.0-alpha-${GITHUB_SHA::7}"
+            ITCH_VERSION="2.4.0-alpha-${GITHUB_SHA::7}"
           fi
 
           /tmp/butler_dl/butler push release_files/out/DarkVault.exe "maksim426/darkvault-game:windows" --userversion "$ITCH_VERSION"
@@ -419,7 +438,7 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             export RELEASE_VERSION="${GITHUB_REF_NAME#v}"
           else
-            export RELEASE_VERSION="2.2.0-alpha-${GITHUB_SHA::7}"
+            export RELEASE_VERSION="2.4.0-alpha-${GITHUB_SHA::7}"
           fi
           OUTPUT=$(node scripts/announce_release.mjs)
           echo "$OUTPUT"
