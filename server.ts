@@ -6,9 +6,9 @@ import crypto from "node:crypto";
 import { createServer as createViteServer } from "vite";
 import {
   MAX_BOT_DOC_BYTES,
+  buildModPackageBundle,
   createBotStore,
   handleIncomingBotUpdate,
-  isValidVkDocUrl,
 } from "./server_bot_core.mjs";
 import { buildGameReadyModFile, sanitizeSubmissionFilename } from "./web_mod_moderation.mjs";
 import { createAuthStore, isUserAdmin, publicUserView } from "./server_auth.mjs";
@@ -36,30 +36,6 @@ function formatBotKeyboardForTelegram(keyboard: { buttons?: Array<{ label: strin
     rows.push(chunk);
   }
   return { inline_keyboard: rows };
-}
-
-function formatBotKeyboardForVk(keyboard: { buttons?: Array<{ label: string; action?: string; url?: string }> } | undefined) {
-  if (!keyboard?.buttons?.length) return undefined;
-  const rows: Array<Array<Record<string, unknown>>> = [];
-  for (let i = 0; i < keyboard.buttons.length; i += 2) {
-    const chunk = keyboard.buttons.slice(i, i + 2).map((btn) => {
-      if (btn.url) {
-        return {
-          action: { type: "open_link", link: btn.url, label: btn.label.slice(0, 40) },
-        };
-      }
-      return {
-        color: "secondary",
-        action: {
-          type: "callback",
-          label: btn.label.slice(0, 40),
-          payload: JSON.stringify({ action: btn.action || "cmd:menu" }),
-        },
-      };
-    });
-    rows.push(chunk);
-  }
-  return JSON.stringify({ inline: true, buttons: rows });
 }
 
 async function tgApiCall(method: string, payload: Record<string, unknown>) {
@@ -106,63 +82,12 @@ async function fetchTelegramPyDocument(fileId: string, originalName: string) {
   return { filename: sanitizeSubmissionFilename(originalName), code: buf.toString("utf8") };
 }
 
-async function vkApiCall(method: string, params: Record<string, string | number>) {
-  const token = process.env.VK_GROUP_TOKEN;
-  if (!token) return null;
-  const body = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    body.set(k, String(v));
-  }
-  body.set("access_token", token);
-  body.set("v", "5.199");
-  const res = await fetch(`https://api.vk.com/method/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  return res.json();
-}
-
-async function vkUploadDocForMessage(peerId: string, filename: string, content: string): Promise<string | null> {
-  const uploadSrv = (await vkApiCall("docs.getMessagesUploadServer", {
-    type: "doc",
-    peer_id: peerId,
-  })) as { response?: { upload_url?: string } } | null;
-
-  const uploadUrl = uploadSrv?.response?.upload_url;
-  if (!uploadUrl) return null;
-  try {
-    const u = new URL(uploadUrl);
-    if (u.protocol !== "https:" || !/^(?:[a-z0-9-]+\.)?(?:vk\.com|userapi\.com)$/i.test(u.hostname)) {
-      return null;
-    }
-  } catch (_) {
-    return null;
-  }
-
-  const form = new FormData();
-  form.append("file", new Blob([content], { type: "text/plain;charset=utf-8" }), filename);
-  const upRes = await fetch(uploadUrl, { method: "POST", body: form });
-  const upJson = (await upRes.json()) as { file?: string };
-  if (!upJson?.file) return null;
-
-  const saved = (await vkApiCall("docs.save", {
-    file: upJson.file,
-    title: filename,
-  })) as { response?: { doc?: { owner_id?: number; id?: number } } } | null;
-
-  const doc = saved?.response?.doc;
-  if (!doc?.owner_id || !doc?.id) return null;
-  return `doc${doc.owner_id}_${doc.id}`;
-}
-
 async function dispatchBotSideEffects(
-  sourcePlatform: "telegram" | "vk",
+  _sourcePlatform: "telegram",
   result: ReturnType<typeof handleIncomingBotUpdate>
 ) {
   for (const r of result.responses) {
-    const dest = (r.targetPlatform || sourcePlatform) as "telegram" | "vk";
-    if (dest === "telegram" && process.env.TELEGRAM_BOT_TOKEN) {
+    if ((r.targetPlatform || "telegram") === "telegram" && process.env.TELEGRAM_BOT_TOKEN) {
       if (r.document) {
         await tgSendDocument(r.chatId, r.document.filename, r.document.content, r.text);
       } else {
@@ -172,20 +97,6 @@ async function dispatchBotSideEffects(
           ...(r.keyboard ? { reply_markup: formatBotKeyboardForTelegram(r.keyboard) } : {}),
         });
       }
-    } else if (dest === "vk" && process.env.VK_GROUP_TOKEN) {
-      let attachment = "";
-      if (r.document) {
-        attachment = (await vkUploadDocForMessage(r.chatId, r.document.filename, r.document.content)) || "";
-      }
-      const params: Record<string, string | number> = {
-        peer_id: r.chatId,
-        random_id: crypto.randomInt(1, 2_000_000_000),
-        message: r.text,
-      };
-      if (attachment) params.attachment = attachment;
-      const kb = formatBotKeyboardForVk(r.keyboard);
-      if (kb) params.keyboard = kb;
-      await vkApiCall("messages.send", params);
     }
   }
 
@@ -206,27 +117,13 @@ async function dispatchBotSideEffects(
                 reply_markup: {
                   inline_keyboard: [
                     [
-                      { text: "✅ Одобрить", callback_data: `adm_approve:${alert.modId}` },
-                      { text: "❌ Отклонить", callback_data: `adm_reject:${alert.modId}` },
+                      { text: "Одобрить", callback_data: `adm_approve:${alert.modId}` },
+                      { text: "Отклонить", callback_data: `adm_reject:${alert.modId}` },
                     ],
                   ],
                 },
               }
             : {}),
-        });
-      }
-    }
-
-    const vkAdmins = String(process.env.VK_ADMIN_USER_ID || "886852151")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    for (const adminPeer of vkAdmins) {
-      if (process.env.VK_GROUP_TOKEN) {
-        await vkApiCall("messages.send", {
-          peer_id: adminPeer,
-          random_id: crypto.randomInt(1, 2_000_000_000),
-          message: alert.text,
         });
       }
     }
@@ -276,82 +173,6 @@ async function processTelegramUpdate(upd: Record<string, any>) {
   await dispatchBotSideEffects("telegram", res);
 }
 
-async function processVkEvent(evt: Record<string, any>) {
-  if (!evt || typeof evt !== "object") return;
-  if (evt.type === "message_event") {
-    const obj = evt.object || {};
-    const peerId = String(obj.peer_id || obj.user_id || "");
-    const userId = String(obj.user_id || peerId);
-    let action = "";
-    try {
-      const payload = typeof obj.payload === "string" ? JSON.parse(obj.payload) : obj.payload;
-      action = String(payload?.action || "");
-    } catch (_) {}
-    if (obj.event_id && process.env.VK_GROUP_TOKEN) {
-      await vkApiCall("messages.sendMessageEventAnswer", {
-        event_id: obj.event_id,
-        user_id: userId,
-        peer_id: peerId,
-      });
-    }
-    const res = handleIncomingBotUpdate(store, {
-      platform: "vk",
-      userId,
-      chatId: peerId,
-      userName: `vk_${userId}`,
-      callbackData: action,
-    });
-    await dispatchBotSideEffects("vk", res);
-    return;
-  }
-
-  if (evt.type === "message_new") {
-    const msg = evt.object?.message || evt.object || {};
-    const peerId = String(msg.peer_id || msg.from_id || "");
-    const userId = String(msg.from_id || peerId);
-    if (!peerId || Number(userId) < 0) return;
-
-    let docPayload: { filename: string; code: string } | null = null;
-    const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
-    for (const att of atts) {
-      if (att?.type === "doc" && att.doc?.ext === "py" && Number(att.doc.size || 0) <= MAX_BOT_DOC_BYTES && isValidVkDocUrl(att.doc.url)) {
-        try {
-          const dlRes = await fetch(att.doc.url);
-          if (dlRes.ok) {
-            const buf = Buffer.from(await dlRes.arrayBuffer());
-            if (buf.byteLength <= MAX_BOT_DOC_BYTES) {
-              docPayload = {
-                filename: sanitizeSubmissionFilename(att.doc.title || "vk_mod.py"),
-                code: buf.toString("utf8"),
-              };
-              break;
-            }
-          }
-        } catch (_) {}
-      }
-    }
-
-    let callbackData = "";
-    if (msg.payload) {
-      try {
-        const p = typeof msg.payload === "string" ? JSON.parse(msg.payload) : msg.payload;
-        if (p?.action) callbackData = String(p.action);
-      } catch (_) {}
-    }
-
-    const res = handleIncomingBotUpdate(store, {
-      platform: "vk",
-      userId,
-      chatId: peerId,
-      userName: `vk_${userId}`,
-      text: String(msg.text || ""),
-      callbackData,
-      document: docPayload,
-    });
-    await dispatchBotSideEffects("vk", res);
-  }
-}
-
 function startLongPollingWorkers() {
   if (process.env.TELEGRAM_BOT_TOKEN && String(process.env.TELEGRAM_POLLING || "true").toLowerCase() !== "false") {
     let tgOffset = 0;
@@ -375,45 +196,6 @@ function startLongPollingWorkers() {
       setTimeout(pollTg, 5000);
     };
     setTimeout(pollTg, 1000);
-  }
-
-  if (
-    process.env.VK_GROUP_TOKEN &&
-    process.env.VK_GROUP_ID &&
-    String(process.env.VK_POLLING || "true").toLowerCase() !== "false"
-  ) {
-    const pollVk = async () => {
-      try {
-        const srv = (await vkApiCall("groups.getLongPollServer", {
-          group_id: process.env.VK_GROUP_ID as string,
-        })) as { response?: { server: string; key: string; ts: string } } | null;
-        const info = srv?.response;
-        if (!info?.server || !info?.key) {
-          setTimeout(pollVk, 10000);
-          return;
-        }
-        let ts = info.ts;
-        while (true) {
-          const lpRes = await fetch(
-            `${info.server}?act=a_check&key=${encodeURIComponent(info.key)}&ts=${encodeURIComponent(ts)}&wait=20`
-          );
-          const lpData = (await lpRes.json()) as { failed?: number; ts?: string; updates?: Array<Record<string, any>> };
-          if (lpData.failed === 1 && lpData.ts) {
-            ts = lpData.ts;
-            continue;
-          }
-          if (lpData.failed) break;
-          if (lpData.ts) ts = lpData.ts;
-          if (Array.isArray(lpData.updates)) {
-            for (const evt of lpData.updates) {
-              await processVkEvent(evt);
-            }
-          }
-        }
-      } catch (_) {}
-      setTimeout(pollVk, 8000);
-    };
-    setTimeout(pollVk, 1500);
   }
 }
 
@@ -482,7 +264,6 @@ export async function createDarkVaultApp() {
       openTicketsCount: store.listOpenSupportTickets().length,
       bots: {
         telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN),
-        vk: Boolean(process.env.VK_GROUP_TOKEN),
       },
     });
   });
@@ -490,24 +271,12 @@ export async function createDarkVaultApp() {
   app.get("/api/bots/meta", (_req: Request, res: Response) => {
     const rawTgUser = String(process.env.TELEGRAM_BOT_USERNAME || "darkvault_assistant_bot").replace(/^@/, "").trim();
     const safeTgUser = /^[a-zA-Z0-9_]{3,64}$/.test(rawTgUser) ? rawTgUser : "darkvault_assistant_bot";
-    const rawVkUrl = String(process.env.VK_GROUP_URL || "https://vk.com/club243946710").trim();
-    let safeVkUrl = "https://vk.com/club243946710";
-    try {
-      if (rawVkUrl) {
-        const u = new URL(rawVkUrl);
-        if (u.protocol === "https:" && /^(?:www\.)?vk\.com$/i.test(u.hostname)) {
-          safeVkUrl = u.toString();
-        }
-      }
-    } catch (_) {}
 
     res.json({
       telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
-      vkConfigured: Boolean(process.env.VK_GROUP_TOKEN),
       capabilities: {
         ai: Boolean(process.env.GEMINI_API_KEY) ? "gemini" : "template_engine",
         telegram: Boolean(process.env.TELEGRAM_BOT_TOKEN) ? "live" : "local_simulator",
-        vk: Boolean(process.env.VK_GROUP_TOKEN) ? "live" : "local_simulator",
         cloudAccounts: true,
         portalAuth: true,
         localSupportInbox: true,
@@ -515,28 +284,70 @@ export async function createDarkVaultApp() {
       telegramUsername: safeTgUser ? `@${safeTgUser}` : "",
       telegramUrl: safeTgUser ? `https://t.me/${safeTgUser}` : "",
       telegramChannelUrl: "https://t.me/darkvault_game",
-      vkGroupUrl: safeVkUrl,
       siteUrl: "https://darkvault-1.ai.studio/",
       webhookPaths: {
         telegram: "/api/bots/telegram/webhook",
-        vk: "/api/bots/vk/callback",
       },
     });
   });
 
-  // Portal & Game Account Authentication API (Registration, Login, Session, Progress Sync)
+  // Portal & Game Account Authentication API (Registration, Login, HttpOnly Cookie + Bearer, Progress Sync)
+  const SESSION_COOKIE_NAME = "dv_session";
+  const parseCookieToken = (req: Request): string => {
+    const rawCookie = String(req.header("cookie") || "");
+    if (!rawCookie) return "";
+    for (const part of rawCookie.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      if (k === SESSION_COOKIE_NAME) {
+        try {
+          return decodeURIComponent(part.slice(idx + 1).trim());
+        } catch (_) {
+          return part.slice(idx + 1).trim();
+        }
+      }
+    }
+    return "";
+  };
+
   const extractBearerToken = (req: Request): string => {
     const authHdr = String(req.header("authorization") || "").trim();
     if (authHdr.toLowerCase().startsWith("bearer ")) {
       return authHdr.slice(7).trim();
     }
-    return "";
+    return parseCookieToken(req);
+  };
+
+  const isHttpsReq = (req: Request): boolean => {
+    const xfProto = String(req.header("x-forwarded-proto") || "").toLowerCase();
+    return Boolean(req.secure || xfProto.includes("https"));
+  };
+
+  const setSessionCookie = (req: Request, res: Response, token: string) => {
+    const maxAgeSec = 60 * 60 * 24 * 14;
+    const secure = isHttpsReq(req) ? "; Secure" : "";
+    const sameSite = isHttpsReq(req) ? "SameSite=None" : "SameSite=Lax";
+    res.setHeader(
+      "Set-Cookie",
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAgeSec}${secure}`
+    );
+  };
+
+  const clearSessionCookie = (req: Request, res: Response) => {
+    const secure = isHttpsReq(req) ? "; Secure" : "";
+    const sameSite = isHttpsReq(req) ? "SameSite=None" : "SameSite=Lax";
+    res.setHeader(
+      "Set-Cookie",
+      `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; ${sameSite}; Max-Age=0${secure}`
+    );
   };
 
   app.use("/api/auth", (req: Request, res: Response, next) => {
     const allowedOrigin = isAllowedAuthOrigin(req);
     if (allowedOrigin) {
       res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
       res.setHeader("Vary", "Origin");
     }
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
@@ -567,6 +378,7 @@ export async function createDarkVaultApp() {
       });
       return;
     }
+    setSessionCookie(req, res, result.token);
     res.status(201).json({
       ok: true,
       user: result.user,
@@ -591,6 +403,7 @@ export async function createDarkVaultApp() {
       });
       return;
     }
+    setSessionCookie(req, res, result.token);
     res.json({
       ok: true,
       user: result.user,
@@ -604,6 +417,7 @@ export async function createDarkVaultApp() {
     if (token) {
       authStore.revokeToken(token);
     }
+    clearSessionCookie(req, res);
     res.json({ ok: true });
   });
 
@@ -614,11 +428,27 @@ export async function createDarkVaultApp() {
       res.status(401).json({ ok: false, error: "Требуется авторизация." });
       return;
     }
+    authStore.touchPresence(auth.user.uid);
     res.json({
       ok: true,
       user: publicUserView(auth.user),
       progress: auth.user.progress,
     });
+  });
+
+  app.post("/api/auth/presence", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const presence = authStore.touchPresence(auth.user.uid, {
+      inRun: typeof body.inRun === "boolean" ? body.inRun : undefined,
+      currentMode: typeof body.currentMode === "string" ? body.currentMode : undefined,
+    });
+    res.json({ ok: true, presence });
   });
 
   const handleSaveAuthProgress = (req: Request, res: Response) => {
@@ -773,7 +603,28 @@ export async function createDarkVaultApp() {
     res.status(201).json({ ok: true, entry: out.entry });
   });
 
-  // Shared mods catalog API (used by website, game client, Telegram bot, and VK bot)
+  // Honest Ghost Runs API (Test/cheat runs strictly rejected)
+  app.get("/api/ghosts/:mode", (req: Request, res: Response) => {
+    const ghost = authStore.getBestGhostRun(String(req.params.mode || "classic"));
+    res.json({ ok: true, ghost });
+  });
+
+  app.post("/api/ghosts/:mode", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация для загрузки призрачного повтора." });
+      return;
+    }
+    const out = authStore.saveGhostRun(auth.user.uid, String(req.params.mode || "classic"), req.body || {});
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, rejected: Boolean(out.rejected), error: out.error });
+      return;
+    }
+    res.status(201).json(out);
+  });
+
+  // Shared mods catalog API (used by website, game client, and Telegram bot)
   app.get("/api/mods", (req: Request, res: Response) => {
     const q = String(req.query.q || "");
     const category = String(req.query.category || "all");
@@ -786,11 +637,18 @@ export async function createDarkVaultApp() {
       version: m.version,
       description: m.description,
       moderatorNote: m.moderatorNote || "",
+      tags: Array.isArray(m.tags) ? m.tags : [],
       hooks: m.hooks,
       code: m.code,
       status: m.status,
       source: m.source,
+      sourceUserId: m.sourceUserId || "",
       downloads: m.downloads || 0,
+      ratingAvg: Number(m.ratingAvg || 0),
+      ratingCount: Number(m.ratingCount || 0),
+      historyCount: Number(m.historyCount || 0),
+      manifestValid: Boolean(m.manifestValid !== false),
+      packageSha256: m.packageSha256 || "",
       createdAtMs: m.createdAtMs,
       updatedAtMs: m.updatedAtMs,
     }));
@@ -812,6 +670,22 @@ export async function createDarkVaultApp() {
     res.send(content);
   });
 
+  app.get("/api/mods/:id/package", (req: Request, res: Response) => {
+    const idParam = String(req.params.id || "");
+    const mod = store.getModByIdOrFilename(idParam);
+    if (!mod || mod.status !== "approved") {
+      res.status(404).json({ error: "Мод не найден в общем каталоге." });
+      return;
+    }
+    store.recordDownload(mod.id);
+    const bundle = buildModPackageBundle(mod);
+    const pkgName = bundle.filename.replace(/\.py$/i, "") + ".dvmod";
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${pkgName}"`);
+    res.setHeader("X-DarkVault-Sha256", bundle.sha256);
+    res.send(JSON.stringify(bundle, null, 2));
+  });
+
   app.get("/api/mods/:id/raw", (req: Request, res: Response) => {
     const idParam = String(req.params.id || "");
     const mod = store.getModByIdOrFilename(idParam);
@@ -824,6 +698,44 @@ export async function createDarkVaultApp() {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("X-DarkVault-Filename", safeFilename);
     res.send(content);
+  });
+
+  app.post("/api/mods/:id/rate", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = token ? authStore.authenticateToken(token) : null;
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const voterKey = auth?.user?.uid || `ip_${crypto.createHash("sha256").update(String(req.ip || "anon")).digest("hex").slice(0, 12)}`;
+    const out = store.rateMod(String(req.params.id || ""), voterKey, body.stars ?? body.rating);
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, error: out.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      id: out.mod.id,
+      ratingAvg: out.mod.ratingAvg,
+      ratingCount: out.mod.ratingCount,
+    });
+  });
+
+  app.post("/api/mods/:id/rollback", (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    const auth = authStore.authenticateToken(token);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: "Требуется авторизация для отката версии мода." });
+      return;
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const out = store.rollbackMod(String(req.params.id || ""), {
+      actorUid: auth.user.uid,
+      isAdmin: isUserAdmin(auth.user),
+      versionIndex: Number(body.versionIndex || 0),
+    });
+    if (!out.ok) {
+      res.status(out.status || 400).json({ ok: false, error: out.error });
+      return;
+    }
+    res.json({ ok: true, mod: out.mod });
   });
 
   app.post("/api/mods", (req: Request, res: Response) => {
@@ -841,7 +753,7 @@ export async function createDarkVaultApp() {
       res.status(400).json({ error: result.errors?.[0] || "Некорректные данные мода.", errors: result.errors });
       return;
     }
-    res.status(201).json({ ok: true, mod: result.mod });
+    res.status(201).json({ ok: true, mod: result.mod, bundle: buildModPackageBundle(result.mod) });
   });
 
   // Account-Linked Two-Way Support Tickets API
@@ -1036,10 +948,9 @@ export async function createDarkVaultApp() {
     res.json({ ok: true, ticket: updated });
   });
 
-  // Local Bot Simulator endpoint for web portal testing
+  // Local Bot Simulator endpoint for web portal testing (Telegram only)
   app.post("/api/bots/simulate", (req: Request, res: Response) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    const platform = body.platform === "vk" ? "vk" : "telegram";
     const userId = String(body.userId || "sim_user_123");
     const chatId = String(body.chatId || userId);
     const userName = String(body.userName || "Тестер");
@@ -1047,7 +958,7 @@ export async function createDarkVaultApp() {
     const callbackData = String(body.callbackData || "").trim();
 
     const result = handleIncomingBotUpdate(store, {
-      platform,
+      platform: "telegram",
       userId,
       chatId,
       userName,
@@ -1080,31 +991,6 @@ export async function createDarkVaultApp() {
     }
   });
 
-  // VK Callback API endpoint
-  app.post("/api/bots/vk/callback", async (req: Request, res: Response) => {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const expectedSecret = process.env.VK_SECRET || "";
-    if (expectedSecret && !timingSafeEqualStr(String(body.secret || ""), expectedSecret)) {
-      res.status(403).send("forbidden");
-      return;
-    }
-    if (body.type === "confirmation") {
-      const expectedGroupId = String(process.env.VK_GROUP_ID || "243946710").trim();
-      if (expectedGroupId && String(body.group_id || "") !== expectedGroupId) {
-        res.status(403).send("invalid group");
-        return;
-      }
-      res.type("text/plain").send(process.env.VK_CONFIRMATION || process.env.VK_CONFIRMATION_TOKEN || "0375280e");
-      return;
-    }
-    try {
-      await processVkEvent(body);
-    } catch (err) {
-      console.error("VK callback error:", err instanceof Error ? err.message : String(err));
-    }
-    res.type("text/plain").send("ok");
-  });
-
   // Serve plain-text LICENSE and README.md cleanly in both dev and production
   app.get(["/LICENSE", "/README.md"], (req: Request, res: Response, next) => {
     const file = req.path.slice(1);
@@ -1115,6 +1001,10 @@ export async function createDarkVaultApp() {
       return;
     }
     next();
+  });
+
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ ok: false, error: "Маршрут API не найден." });
   });
 
   if (!IS_PROD) {

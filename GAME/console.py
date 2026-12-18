@@ -240,6 +240,10 @@ COMMAND_NAMES = [
     "goto_floor",
     "set_mode",
     "companion_cmd",
+    "ghost",
+    "share_build",
+    "load_build",
+    "mutation",
     "god_safe",
     "reset_cooldowns",
     "list_ids",
@@ -1796,6 +1800,70 @@ class DevConsole:
                 f"Pos: ({player.x:.0f}, {player.y:.0f}) | Room: {getattr(game, 'current_coord', (0,0))} "
                 f"({getattr(room, 'room_type', '?')}) | Floor: {getattr(game, 'floor_level', 1)} | Seed: {getattr(game, 'run_seed', '-')}",
                 232,
+            )
+            return
+
+        if cmd == "ghost":
+            gs = getattr(game, "ghost_system", None)
+            if gs is None:
+                self.log("Ghost system unavailable.", 165)
+                return
+            state_on = gs.toggle()
+            self.log(f"Ghost replay: {'ON' if state_on else 'OFF'}", 242)
+            return
+
+        if cmd == "mutation":
+            ms = getattr(game, "mutation_system", None)
+            if ms is None:
+                self.log("Mutation system unavailable.", 165)
+                return
+            if not args:
+                lbl = ms.label("ru" if is_ru else "en") or "none"
+                self.log(f"Room mutation: {lbl} (options: echo_strikes, reverse_telegraph, mirror_zones, off)", 232)
+                return
+            res = ms.set_forced(args[0], getattr(game, "current_coord", (0, 0)))
+            if res is None:
+                self.log("Unknown mutation. Use: echo_strikes | reverse_telegraph | mirror_zones | off", 180)
+            else:
+                self.log(f"Room mutation set: {res or 'off'}", 242)
+            return
+
+        if cmd == "share_build":
+            from features_alpha27 import BuildShareCodec
+            from mods import mod_manager
+            oaths = sorted(getattr(getattr(game, "oath_manager", None), "active_oaths", ()))
+            mods = [k for k, v in getattr(mod_manager, "enabled_map", {}).items() if v]
+            code = BuildShareCodec.encode(
+                hero=getattr(player, "hero_id", "isaac"),
+                mode=getattr(game, "game_mode", "classic"),
+                seed=getattr(game, "active_seed", ""),
+                artifacts=list(getattr(player, "collected_ids", ())),
+                oaths=oaths,
+                mods=mods,
+            )
+            self.log(code, 250)
+            try:
+                pygame.scrap.init()
+                pygame.scrap.put(pygame.SCRAP_TEXT, code.encode("utf-8"))
+                self.log("Copied to clipboard." if not is_ru else "Код билда скопирован.", 195)
+            except Exception:
+                pass
+            return
+
+        if cmd == "load_build":
+            if not args:
+                self.log("Usage: /load_build <DVB1-...>", 185)
+                return
+            from features_alpha27 import BuildShareCodec
+            ok, data = BuildShareCodec.decode(args[0])
+            if not ok:
+                self.log(str(data), 165)
+                return
+            game.custom_seed = str(data.get("seed", "") or "")
+            self.log(
+                f"Build OK: hero={data['hero']} mode={data['mode']} seed={data['seed'] or '-'} "
+                f"items={len(data['artifacts'])} oaths={len(data['oaths'])} mods={len(data['mods'])}",
+                245,
             )
             return
 

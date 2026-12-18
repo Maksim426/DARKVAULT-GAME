@@ -210,9 +210,9 @@ test("Express server API serves mods, support tickets, and authenticates TG/VK w
     const metaJson = await metaRes.json();
     assert.equal("token" in metaJson, false);
     assert.equal(metaJson.webhookPaths.telegram, "/api/bots/telegram/webhook");
-    assert.equal(metaJson.webhookPaths.vk, "/api/bots/vk/callback");
+    assert.equal("vk" in metaJson.webhookPaths, false);
 
-    // Publish & download mod
+    // Publish & download mod (plus v2 update to test rollback)
     const pubRes = await fetch(`${base}/api/mods`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -222,17 +222,36 @@ test("Express server API serves mods, support tickets, and authenticates TG/VK w
         authorName: "Tester",
         category: "item",
         version: "1.0",
+        tags: ["релики", "тест"],
         description: "Мод через API для сайта и ботов.",
-        code: "def on_register(api):\n    api.log('API sync')\n",
+        code: "def on_register(api):\n    api.log('API sync v1')\n",
       }),
     });
     assert.equal(pubRes.status, 201);
     const pubData = await pubRes.json();
+    assert.deepEqual(pubData.mod.tags, ["релики", "тест"]);
+    assert.ok(pubData.bundle && pubData.bundle.schema === "darkvault-dvmod-v2");
 
     const dlRes = await fetch(`${base}/api/mods/${pubData.mod.id}/download`);
     assert.equal(dlRes.status, 200);
     const dlText = await dlRes.text();
     assert.ok(dlText.includes("def on_register(api):"));
+
+    const pkgRes = await fetch(`${base}/api/mods/${pubData.mod.id}/package`);
+    assert.equal(pkgRes.status, 200);
+    const pkgJson = await pkgRes.json();
+    assert.equal(pkgJson.schema, "darkvault-dvmod-v2");
+    assert.ok(pkgJson.sha256 && pkgJson.sha256.length === 64);
+
+    const rateRes = await fetch(`${base}/api/mods/${pubData.mod.id}/rate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stars: 5 }),
+    });
+    assert.equal(rateRes.status, 200);
+    const rateJson = await rateRes.json();
+    assert.equal(rateJson.ratingAvg, 5);
+    assert.equal(rateJson.ratingCount, 1);
 
     const rawRes = await fetch(`${base}/api/mods/${pubData.mod.id}/raw`);
     assert.equal(rawRes.status, 200);
@@ -240,6 +259,89 @@ test("Express server API serves mods, support tickets, and authenticates TG/VK w
     assert.equal(rawRes.headers.get("access-control-allow-origin"), "*");
     const rawText = await rawRes.text();
     assert.ok(rawText.includes("def on_register(api):"));
+
+    // Register with HttpOnly cookie + NFC Cyrillic normalization + Ghost Run test
+    const regRes = await fetch(`${base}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "Йожик",
+        email: "yozhik@example.com",
+        password: "strong_password_1",
+        confirmPassword: "strong_password_1",
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const setCookie = regRes.headers.get("set-cookie") || "";
+    assert.ok(setCookie.includes("dv_session=") && setCookie.includes("HttpOnly"));
+    const cookiePair = setCookie.split(";")[0];
+
+    const meByCookie = await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookiePair } });
+    assert.equal(meByCookie.status, 200);
+
+    // Login using NFD decomposed Cyrillic 'Й'
+    const nfdLogin = "Йожик".normalize("NFD");
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login: nfdLogin, password: "strong_password_1" }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = await loginRes.json();
+
+    // Update presence & verify rich player card fields
+    const presRes = await fetch(`${base}/api/auth/presence`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginJson.token}` },
+      body: JSON.stringify({ inRun: true, currentMode: "pact_run" }),
+    });
+    assert.equal(presRes.status, 200);
+    const profRes = await fetch(`${base}/api/profiles?q=yoz`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    const profAll = await (await fetch(`${base}/api/profiles`)).json();
+    const yoz = profAll.profiles.find((p) => p.username === "Йожик");
+    assert.ok(yoz && yoz.status === "in_run" && yoz.currentMode === "pact_run" && yoz.level >= 1);
+    assert.ok(profRes.status === 200);
+
+    // Update mod -> rollback to v1
+    await fetch(`${base}/api/mods`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginJson.token}` },
+      body: JSON.stringify({
+        title: "API Sync Relic",
+        filename: "api_sync_relic.py",
+        authorName: "Tester",
+        category: "item",
+        version: "2.0",
+        description: "Обновлённый мод через API.",
+        code: "def on_register(api):\n    api.log('API sync v2')\n",
+      }),
+    });
+    const rbRes = await fetch(`${base}/api/mods/${pubData.mod.id}/rollback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginJson.token}` },
+      body: JSON.stringify({ versionIndex: 0 }),
+    });
+    assert.equal(rbRes.status, 200);
+    const rbJson = await rbRes.json();
+    assert.equal(rbJson.mod.version, "1.0");
+
+    // Ghost run rejects test_run and accepts honest run
+    const badGhost = await fetch(`${base}/api/ghosts/pact_run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginJson.token}` },
+      body: JSON.stringify({ isTestRun: true, samples: [[100, 100, 1], [120, 120, 10]], score: 900 }),
+    });
+    assert.equal(badGhost.status, 400);
+    const okGhost = await fetch(`${base}/api/ghosts/pact_run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${loginJson.token}` },
+      body: JSON.stringify({ hero: "isaac", floor: 3, score: 1500, won: true, samples: [[100, 100, 1], [140, 120, 10]] }),
+    });
+    assert.equal(okGhost.status, 201);
+    const getGhost = await (await fetch(`${base}/api/ghosts/pact_run`)).json();
+    assert.equal(getGhost.ghost.score, 1500);
 
     // Support ticket create & lookup
     const supRes = await fetch(`${base}/api/support`, {
@@ -270,21 +372,13 @@ test("Express server API serves mods, support tickets, and authenticates TG/VK w
     });
     assert.equal(tgGood.status, 200);
 
-    // VK callback confirmation & secret check
-    const vkBad = await fetch(`${base}/api/bots/vk/callback`, {
+    // VK bot callback endpoint removed
+    const vkRemoved = await fetch(`${base}/api/bots/vk/callback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "confirmation", group_id: 4242, secret: "wrong" }),
+      body: JSON.stringify({ type: "confirmation", group_id: 4242 }),
     });
-    assert.equal(vkBad.status, 403);
-
-    const vkConfirm = await fetch(`${base}/api/bots/vk/callback`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "confirmation", group_id: 4242, secret: "vk_secret_abc" }),
-    });
-    assert.equal(vkConfirm.status, 200);
-    assert.equal(await vkConfirm.text(), "vk_confirm_xyz");
+    assert.equal(vkRemoved.status, 404);
 
     // Simulator endpoint tests
     const simRes = await fetch(`${base}/api/bots/simulate`, {

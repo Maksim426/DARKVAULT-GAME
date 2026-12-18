@@ -1337,6 +1337,113 @@
     .auth-form[hidden] {
       display: none;
     }
+    body {
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .player-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      background: #101013;
+      border: 1px solid #2b2b32;
+      border-radius: 10px;
+      flex-wrap: wrap;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .player-card:hover {
+      border-color: #6b6b76;
+      background: #15151a;
+    }
+    .player-emblem {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      border: 1px solid #484852;
+      background: #09090b;
+      color: #f4f4f4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .player-card-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-left: auto;
+    }
+    .mod-card-rich {
+      align-items: flex-start;
+      gap: 14px;
+      padding: 14px;
+      background: #101013;
+      border: 1px solid #2b2b32;
+      border-radius: 10px;
+    }
+    .mod-preview-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 8px;
+      border: 1px solid #3f3f48;
+      background: #08080a;
+      flex-shrink: 0;
+      display: block;
+    }
+    .mod-meta-strip {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    .mod-rating-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-top: 2px;
+    }
+    .mod-star-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #666670;
+      font-size: 14px;
+      line-height: 1;
+      padding: 2px 3px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .mod-star-btn.lit,
+    .mod-star-btn:hover {
+      color: #f5f5f5;
+    }
+    .support-reply-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: stretch;
+    }
+    .support-reply-row .field-input {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+    @media (max-width: 640px) {
+      .player-card-actions {
+        width: 100%;
+        margin-left: 0;
+      }
+      .mod-card-rich {
+        flex-direction: column;
+      }
+      .mod-controls {
+        width: 100%;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1709,7 +1816,7 @@
         </div>
 
         <div class="card" style="padding:16px; margin-bottom:14px;">
-          <h2 style="font-size:15px;">Режим работы интеграций (без скрытых токенов)</h2>
+          <h2 style="font-size:15px;">Статус сервисов</h2>
           <div id="acc-system-readiness" class="acc-readiness-grid"></div>
         </div>
 
@@ -1871,7 +1978,7 @@
             <div id="acc-support-thread-box" style="display:flex; flex-direction:column; gap:8px;">
               <span id="acc-support-thread-title" class="field-label">Выберите тикет для просмотра переписки</span>
               <div id="acc-support-thread-messages" class="support-thread-list"></div>
-              <div style="display:flex; gap:8px;">
+              <div class="support-reply-row">
                 <label for="acc-support-reply-input" class="sr-only">Ответ в тикет</label>
                 <input type="text" id="acc-support-reply-input" class="field-input" maxlength="1000" placeholder="Написать ответ в обращение..." />
                 <button type="button" id="btn-acc-support-reply" class="btn btn-primary btn-sm">Ответить</button>
@@ -2097,6 +2204,11 @@
         </div>
 
         <div class="field-group">
+          <label for="sub-tags-input" class="field-label">Теги (через запятую, до 6)</label>
+          <input type="text" id="sub-tags-input" class="field-input" maxlength="120" placeholder="например: хардкор, боссы, реликвии, кооп" />
+        </div>
+
+        <div class="field-group">
           <label for="sub-note-input" class="field-label">Заметка или инструкция по установке (необязательно)</label>
           <input type="text" id="sub-note-input" class="field-input" maxlength="500" placeholder="Как протестировать, совместимость с кооперативом и т.д." />
         </div>
@@ -2109,10 +2221,11 @@
         <div id="sub-live-status" class="editor-status" aria-live="polite"></div>
       </div>
       <div class="modal-footer-sticky">
-        <span class="meta">Анкета сохраняется локально и доступна для экспорта (.py / .json)</span>
+        <span class="meta">Автосборка пакета .dvmod и проверка манифеста при публикации</span>
         <div class="modal-footer-group">
           <button type="button" id="btn-cancel-sub-modal" class="btn btn-secondary">Отмена</button>
-          <button type="button" id="btn-submit-moderation" class="btn btn-primary">Сохранить анкету</button>
+          <button type="button" id="btn-submit-moderation" class="btn btn-secondary">Сохранить черновик</button>
+          <button type="button" id="btn-publish-direct-mod" class="btn btn-primary">Опубликовать в каталог</button>
         </div>
       </div>
     </div>
@@ -2317,10 +2430,12 @@
     const elSubCategory = document.getElementById("sub-category-select");
     const elSubVersion = document.getElementById("sub-version-input");
     const elSubDesc = document.getElementById("sub-desc-input");
+    const elSubTags = document.getElementById("sub-tags-input");
     const elSubNote = document.getElementById("sub-note-input");
     const elSubCode = document.getElementById("sub-code-textarea");
     const elSubStatus = document.getElementById("sub-live-status");
     const elSubSubmitBtn = document.getElementById("btn-submit-moderation");
+    const elSubPublishBtn = document.getElementById("btn-publish-direct-mod");
 
     const elReviewModal = document.getElementById("moderation-review-modal");
     const elReviewMeta = document.getElementById("review-meta-line");
@@ -2406,16 +2521,66 @@
     }
 
     function mergeCatalogWithServer(localApproved, remoteMods) {
-      const merged = [...localApproved];
-      const seenFiles = new Set(localApproved.map((m) => String(m.filename || "").toLowerCase()));
+      const remoteByFile = new Map();
       for (const rm of Array.isArray(remoteMods) ? remoteMods : []) {
-        const key = String(rm.filename || "").toLowerCase();
-        if (!seenFiles.has(key)) {
-          merged.push(rm);
-          seenFiles.add(key);
-        }
+        remoteByFile.set(String(rm.filename || "").toLowerCase(), rm);
+      }
+      const merged = localApproved.map((localItem) => {
+        const key = String(localItem.filename || "").toLowerCase();
+        const remote = remoteByFile.get(key);
+        if (!remote) return localItem;
+        remoteByFile.delete(key);
+        return {
+          ...localItem,
+          ...remote,
+          tags: Array.isArray(remote.tags) && remote.tags.length ? remote.tags : localItem.tags || [],
+        };
+      });
+      for (const rm of remoteByFile.values()) {
+        merged.push(rm);
       }
       return merged;
+    }
+
+    function drawModPreviewCanvas(canvas, mod) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = "#08080a";
+      ctx.fillRect(0, 0, w, h);
+      const seedStr = `${mod.filename || ""}:${mod.category || ""}`;
+      let hash = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash = ((hash << 5) - hash + seedStr.charCodeAt(i)) | 0;
+      }
+      ctx.strokeStyle = "#26262e";
+      ctx.lineWidth = 1;
+      for (let i = 8; i < w; i += 10) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, h);
+        ctx.stroke();
+      }
+      const cx = w / 2;
+      const cy = h / 2;
+      ctx.strokeStyle = "#e8e8ee";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const sides = 3 + (Math.abs(hash) % 4);
+      const rad = 16;
+      for (let i = 0; i <= sides; i++) {
+        const ang = (Math.PI * 2 * i) / sides - Math.PI / 2;
+        const px = cx + Math.cos(ang) * rad;
+        const py = cy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#f4f4f4";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     function refreshSubmissionViews() {
@@ -2604,10 +2769,19 @@
 
     function createSubmissionCardRow(sub, mode) {
       const row = document.createElement("div");
-      row.className = "mod-item";
+      row.className = mode === "approved" ? "mod-item mod-card-rich" : "mod-item";
+
+      if (mode === "approved") {
+        const thumb = document.createElement("canvas");
+        thumb.width = 56;
+        thumb.height = 56;
+        thumb.className = "mod-preview-thumb";
+        drawModPreviewCanvas(thumb, sub);
+        row.appendChild(thumb);
+      }
 
       const left = document.createElement("div");
-      left.style.cssText = "display:flex; flex-direction:column; gap:4px; flex:1; min-width:0;";
+      left.style.cssText = "display:flex; flex-direction:column; gap:5px; flex:1; min-width:0;";
 
       const titleRow = document.createElement("div");
       titleRow.className = "mod-title-row";
@@ -2618,14 +2792,21 @@
       titleSpan.textContent = sub.title;
 
       const metaSpan = document.createElement("span");
-      metaSpan.className = "meta";
-      const hookInfo = Array.isArray(sub.hooks) && sub.hooks.length ? ` · ${sub.hooks.join(", ")}` : "";
+      metaSpan.className = "mod-meta-strip";
+      const hookInfo = Array.isArray(sub.hooks) && sub.hooks.length ? ` · Хуки: ${sub.hooks.join(", ")}` : "";
       const sourceLabel = sub.source === "telegram" ? " · Telegram" : sub.source === "web" ? " · Сайт" : "";
-      metaSpan.textContent = `${sub.filename} · ${sub.authorName} · v${sub.version} · ${getCategoryLabel(sub.category)}${sourceLabel}${hookInfo}`;
+      const dlInfo = mode === "approved" ? ` · Скачиваний: ${Number(sub.downloads || 0)}` : "";
+      const ratingText =
+        mode === "approved"
+          ? ` · Рейтинг: ${Number(sub.ratingAvg || 0) > 0 ? Number(sub.ratingAvg).toFixed(1) : "—"}${Number(sub.ratingCount || 0) > 0 ? ` (${sub.ratingCount})` : ""}`
+          : "";
+      metaSpan.textContent = `${sub.filename} · ${sub.authorName} · v${sub.version} · ${getCategoryLabel(sub.category)}${sourceLabel}${dlInfo}${ratingText}${hookInfo}`;
 
       const statusSpan = document.createElement("span");
       statusSpan.className = `status-line status-${sub.status || "pending"}`;
-      statusSpan.textContent = `Статус: ${getStatusLabel(sub.status)}`;
+      statusSpan.textContent = mode === "approved"
+        ? `Пакет проверен${sub.packageSha256 ? ` · SHA ${String(sub.packageSha256).slice(0, 8)}` : ""}`
+        : `Статус: ${getStatusLabel(sub.status)}`;
 
       titleRow.append(titleSpan, metaSpan, statusSpan);
 
@@ -2634,6 +2815,54 @@
       descSpan.textContent = sub.description;
 
       left.append(titleRow, descSpan);
+
+      if (Array.isArray(sub.tags) && sub.tags.length > 0) {
+        const tagLine = document.createElement("span");
+        tagLine.className = "meta";
+        tagLine.textContent = `Теги: ${sub.tags.map((t) => `#${t}`).join("  ")}`;
+        left.appendChild(tagLine);
+      }
+
+      if (mode === "approved" && sub.id && !String(sub.id).startsWith("sub_")) {
+        const rateWrap = document.createElement("div");
+        rateWrap.className = "mod-rating-bar";
+        const rLbl = document.createElement("span");
+        rLbl.className = "meta";
+        rLbl.style.marginRight = "4px";
+        rLbl.textContent = "Оценка:";
+        rateWrap.appendChild(rLbl);
+        const curAvg = Math.round(Number(sub.ratingAvg || 0));
+        for (let star = 1; star <= 5; star++) {
+          const sb = document.createElement("button");
+          sb.type = "button";
+          sb.className = `mod-star-btn ${star <= curAvg ? "lit" : ""}`;
+          sb.textContent = star <= curAvg ? "★" : "☆";
+          sb.title = `Поставить ${star}/5`;
+          sb.setAttribute("aria-label", `Оценить ${sub.title} на ${star} из 5`);
+          sb.addEventListener("click", async () => {
+            try {
+              const token = sessionStorage.getItem("darkvault_portal_token_v1") || "";
+              const res = await fetch(`/api/mods/${encodeURIComponent(sub.id)}/rate`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({ stars: star }),
+              });
+              const out = await res.json();
+              if (res.ok && out?.ok) {
+                sub.ratingAvg = out.ratingAvg;
+                sub.ratingCount = out.ratingCount;
+                renderApprovedMods();
+              }
+            } catch (_) {}
+          });
+          rateWrap.appendChild(sb);
+        }
+        left.appendChild(rateWrap);
+      }
 
       if (sub.reviewComment) {
         const note = document.createElement("div");
@@ -2701,9 +2930,31 @@
 
         controls.append(editBtn, reviewBtn, toEditorBtn, dlPyBtn, dlJsonBtn, deleteBtn);
       } else if (mode === "approved") {
+        const installed = modsData.find((m) => String(m.filename || "").toLowerCase() === String(sub.filename || "").toLowerCase());
+        const installBtn = document.createElement("button");
+        installBtn.type = "button";
+        installBtn.className = installed && installed.enabled ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
+        installBtn.textContent = installed ? (installed.enabled ? "Включён" : "Включить") : "Установить";
+        installBtn.addEventListener("click", () => {
+          loadSubmissionIntoEditor(sub);
+          installBtn.textContent = "Включён";
+        });
+
+        const dlPkgBtn = document.createElement("button");
+        dlPkgBtn.type = "button";
+        dlPkgBtn.className = "btn btn-secondary btn-sm";
+        dlPkgBtn.textContent = "Скачать .dvmod";
+        dlPkgBtn.addEventListener("click", () => {
+          if (sub.id && !String(sub.id).startsWith("sub_") && !String(sub.source || "").includes("community")) {
+            window.location.href = `/api/mods/${encodeURIComponent(sub.id)}/package`;
+          } else {
+            triggerDvmodDownload(sub.filename, buildGameReadyModFile(sub));
+          }
+        });
+
         const copyLinkBtn = document.createElement("button");
         copyLinkBtn.type = "button";
-        copyLinkBtn.className = "btn btn-primary btn-sm";
+        copyLinkBtn.className = "btn btn-secondary btn-sm";
         copyLinkBtn.textContent = "Ссылка для игры";
         copyLinkBtn.addEventListener("click", () => {
           copyTextWithFeedback(getModRawLink(sub), copyLinkBtn, "Ссылка для игры");
@@ -2717,19 +2968,33 @@
           copyTextWithFeedback(buildShareModCode(sub), copyCodeBtn, "Код импорта");
         });
 
-        const addBtn = document.createElement("button");
-        addBtn.type = "button";
-        addBtn.className = "btn btn-secondary btn-sm";
-        addBtn.textContent = "В редактор";
-        addBtn.addEventListener("click", () => loadSubmissionIntoEditor(sub));
+        controls.append(installBtn, dlPkgBtn, copyLinkBtn, copyCodeBtn);
 
-        const dlBtn = document.createElement("button");
-        dlBtn.type = "button";
-        dlBtn.className = "btn btn-secondary btn-sm";
-        dlBtn.textContent = "Скачать .py";
-        dlBtn.addEventListener("click", () => triggerPyDownload(sub.filename, buildGameReadyModFile(sub)));
-
-        controls.append(copyLinkBtn, copyCodeBtn, addBtn, dlBtn);
+        if (Number(sub.historyCount || 0) > 0 && sub.id) {
+          const rbBtn = document.createElement("button");
+          rbBtn.type = "button";
+          rbBtn.className = "btn btn-danger btn-sm";
+          rbBtn.textContent = `Откат (${sub.historyCount})`;
+          rbBtn.addEventListener("click", async () => {
+            try {
+              const token = sessionStorage.getItem("darkvault_portal_token_v1") || "";
+              const res = await fetch(`/api/mods/${encodeURIComponent(sub.id)}/rollback`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({ versionIndex: 0 }),
+              });
+              const out = await res.json();
+              if (res.ok && out?.ok) {
+                await fetchServerMods();
+              }
+            } catch (_) {}
+          });
+          controls.appendChild(rbBtn);
+        }
       }
 
       row.append(left, controls);
@@ -2886,10 +3151,11 @@
       elSubCategory.value = "gameplay";
       elSubVersion.value = "1.0";
       elSubDesc.value = "";
+      if (elSubTags) elSubTags.value = "";
       elSubNote.value = "";
       elSubCode.value = `MOD_NAME = "My DarkVault Mod"\nMOD_DESC = "Краткое описание эффекта"\n\ndef on_register(api):\n    api.log("Mod loaded")\n\ndef on_run_start(api, game, player):\n    player.coins += 3\n`;
       document.getElementById("sub-file-input").value = "";
-      elSubSubmitBtn.textContent = "Сохранить анкету";
+      elSubSubmitBtn.textContent = "Сохранить черновик";
       updateSubmissionDiagnostics();
       elSubModal.classList.add("open");
       elSubTitle.focus();
@@ -2905,10 +3171,11 @@
       elSubCategory.value = "gameplay";
       elSubVersion.value = "1.0";
       elSubDesc.value = mod.desc || meta.desc || "";
+      if (elSubTags) elSubTags.value = Array.isArray(mod.tags) ? mod.tags.join(", ") : "";
       elSubNote.value = "";
       elSubCode.value = mod.code || "";
       document.getElementById("sub-file-input").value = "";
-      elSubSubmitBtn.textContent = "Сохранить анкету";
+      elSubSubmitBtn.textContent = "Сохранить черновик";
       updateSubmissionDiagnostics();
       elSubModal.classList.add("open");
       elSubTitle.focus();
@@ -2923,6 +3190,7 @@
       elSubCategory.value = sub.category || "gameplay";
       elSubVersion.value = sub.version || "1.0";
       elSubDesc.value = sub.description || "";
+      if (elSubTags) elSubTags.value = Array.isArray(sub.tags) ? sub.tags.join(", ") : "";
       elSubNote.value = sub.moderatorNote || "";
       elSubCode.value = sub.code || "";
       document.getElementById("sub-file-input").value = "";
@@ -3191,14 +3459,59 @@
     elSubSubmitBtn.addEventListener("click", () => {
       const check = updateSubmissionDiagnostics();
       if (!check.valid) return;
+      const tags = (elSubTags?.value || "").split(/[,;#]+/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
+      const payload = { ...check.normalized, tags };
       if (editingSubmissionId) {
-        updateLocalSubmission(editingSubmissionId, check.normalized);
+        updateLocalSubmission(editingSubmissionId, payload);
       } else {
-        createLocalSubmission(check.normalized);
+        createLocalSubmission(payload);
       }
       refreshSubmissionViews();
       closeModerationSubmitModal();
       setActiveTab("my");
+    });
+
+    elSubPublishBtn?.addEventListener("click", async () => {
+      const check = updateSubmissionDiagnostics();
+      if (!check.valid) return;
+      const tags = (elSubTags?.value || "").split(/[,;#]+/).map((t) => t.trim()).filter(Boolean).slice(0, 6);
+      const payload = { ...check.normalized, tags };
+      elSubPublishBtn.disabled = true;
+      elSubStatus.className = "editor-status";
+      elSubStatus.textContent = "Проверка манифеста, сборка .dvmod и публикация...";
+      try {
+        const token = sessionStorage.getItem("darkvault_portal_token_v1") || "";
+        const res = await fetch("/api/mods", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          elSubStatus.className = "editor-status invalid";
+          elSubStatus.textContent = (data?.errors && data.errors[0]) || data?.error || "Ошибка публикации мода.";
+          return;
+        }
+        const saved = editingSubmissionId
+          ? updateLocalSubmission(editingSubmissionId, payload)
+          : createLocalSubmission(payload);
+        if (saved) {
+          setLocalSubmissionStatus(saved.id, data.mod?.status || "approved", "Опубликован пакет .dvmod на портале");
+        }
+        await fetchServerMods();
+        refreshSubmissionViews();
+        closeModerationSubmitModal();
+        setActiveTab("approved");
+      } catch (_) {
+        elSubStatus.className = "editor-status invalid";
+        elSubStatus.textContent = "Сервер недоступен. Сохраните черновик локально (оффлайн-режим).";
+      } finally {
+        elSubPublishBtn.disabled = false;
+      }
     });
 
     // Wire Local Review & Publish Modal Events

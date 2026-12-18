@@ -309,6 +309,10 @@ class NpcCompanion:
         self.pending_target = None
         self.hit_flash = 0.0
         self.dodged_hazards = 0
+        self.sync_bond = 0.0
+        self.sync_flash_timer = 0.0
+        self.sync_finisher_pos = None
+        self.sync_finishers_count = 0
 
     def reset_for_room(self, player, room, slot_index=None, occupied=None):
         """Immediately relocate companion to a valid free tile near player and purge all stale room state."""
@@ -503,6 +507,35 @@ class NpcCompanion:
 
         self.attack_cd = float(self.spec.get("cooldown", 46.0))
         self.gcd_timer = float(self.spec.get("gcd", 18.0))
+        self.sync_bond = min(100.0, self.sync_bond + 22.0)
+
+    def _try_sync_finisher(self, player, target, room, particles):
+        if player is None or target is None or not getattr(target, "alive", False):
+            return False
+        if self.sync_bond < 100.0:
+            return False
+        hp_cur = float(getattr(target, "hp", 0.0))
+        hp_max = max(1.0, float(getattr(target, "max_hp", hp_cur or 1.0)))
+        if hp_cur > hp_max * 0.45 and hp_cur > 14.0:
+            return False
+        if math.hypot(target.x - self.x, target.y - self.y) > 340.0:
+            return False
+        fin_dmg = max(12.0, float(player.get_effective_damage()) * 3.2)
+        try:
+            target.take_damage(fin_dmg, 0.0, 0.0, armor_pierce=1.0)
+        except TypeError:
+            target.take_damage(fin_dmg)
+        self.sync_bond = 0.0
+        self.sync_flash_timer = 14.0
+        self.sync_finisher_pos = (float(target.x), float(target.y))
+        self.sync_finishers_count += 1
+        if hasattr(player, "combo"):
+            player.combo.register_hit(3)
+        if particles is not None:
+            particles.append(RingParticle(target.x, target.y, 58, (252, 252, 252), 14, 2))
+            particles.append(RingParticle(target.x, target.y, 34, (215, 215, 220), 10, 1))
+        play_sound("boss_die", min_interval=0.25)
+        return True
 
     def update(self, player, room, enemies, enemy_projectiles=None, player_shots=None, particles=None, dt=1.0):
         if not self.alive or player is None:
@@ -518,6 +551,10 @@ class NpcCompanion:
             self.gcd_timer = max(0.0, self.gcd_timer - dt)
         if self.dodge_cd > 0.0:
             self.dodge_cd = max(0.0, self.dodge_cd - dt)
+        if self.sync_flash_timer > 0.0:
+            self.sync_flash_timer = max(0.0, self.sync_flash_timer - dt)
+            if self.sync_flash_timer <= 0.0:
+                self.sync_finisher_pos = None
 
         # Medic out-of-combat utility
         if self.npc_key == "blood_bank_keeper" and player.max_hp > 0 and player.hp < player.max_hp:
@@ -529,6 +566,10 @@ class NpcCompanion:
                     particles.append(RingParticle(player.x, player.y, 28, (242, 242, 242), 12, 1))
 
         target = self._pick_target(player, room, enemies)
+        if target is not None and math.hypot(player.x - self.x, player.y - self.y) <= 210.0:
+            self.sync_bond = min(100.0, self.sync_bond + 0.14 * dt)
+            if self.sync_bond >= 100.0:
+                self._try_sync_finisher(player, target, room, particles)
 
         # Compute tactical goal position
         angle_slot = self.slot_index * 2.09 + 2.35
@@ -622,6 +663,19 @@ class NpcCompanion:
         pygame.draw.rect(screen, (14, 14, 16), (bx, by, 16, 13), border_radius=3)
         pygame.draw.rect(screen, (ring_lum, ring_lum, ring_lum), (bx, by, 16, 13), 1, border_radius=3)
         screen.blit(ts, (int(self.x - ts.get_width() * 0.5), by + 1))
+        # Compact monochrome Sync Bond bar beneath companion badge
+        bar_w = 24
+        bx_bar = int(self.x - bar_w * 0.5)
+        by_bar = by - 5
+        pygame.draw.rect(screen, (20, 20, 22), (bx_bar, by_bar, bar_w, 3))
+        fill_w = int(bar_w * max(0.0, min(1.0, self.sync_bond / 100.0)))
+        if fill_w > 0:
+            fill_col = (255, 255, 255) if self.sync_bond >= 100.0 else (188, 188, 194)
+            pygame.draw.rect(screen, fill_col, (bx_bar, by_bar, fill_w, 3))
+        if self.sync_flash_timer > 0.0 and self.sync_finisher_pos is not None:
+            tx, ty = self.sync_finisher_pos
+            pygame.draw.aaline(screen, (255, 255, 255), (self.x, self.y - 4), (tx, ty))
+            draw_aa_ring(screen, (252, 252, 252), int(round(tx)), int(round(ty)), int(22 + (14.0 - self.sync_flash_timer) * 2.5), 2)
 
     def to_dict(self):
         return {

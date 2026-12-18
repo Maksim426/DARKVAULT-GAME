@@ -305,10 +305,10 @@ function initAccountPortal() {
         value: syncText,
       },
       {
-        label: "Telegram / VK боты",
+        label: "Telegram бот",
         value:
-          caps.telegram === "live" || caps.vk === "live"
-            ? `Подключено (${[caps.telegram === "live" ? "TG" : null, caps.vk === "live" ? "VK" : null].filter(Boolean).join(" · ")})`
+          caps.telegram === "live"
+            ? "Подключено (Telegram)"
             : "Автономный симулятор портала",
       },
       {
@@ -501,18 +501,26 @@ function initAccountPortal() {
       elPublicProfileBox.hidden = false;
       elPublicProfileBox.replaceChildren();
 
+      const formatPresenceText = (p: any) => {
+        if (p?.inRun || p?.status === "in_run") {
+          const modeLabel = String(p.currentMode || "classic").replace(/_/g, " ");
+          return `В ЗАБЕГЕ · ${modeLabel}`;
+        }
+        return p?.online ? "ONLINE" : "OFFLINE";
+      };
+
       const header = document.createElement("div");
       header.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
       const title = document.createElement("strong");
-      title.textContent = `${pr.displayName} (@${pr.username}) [${pr.accountTag}]`;
+      title.textContent = `${pr.displayName} (@${pr.username}) [${pr.accountTag}] · Ур. ${pr.level || 1}`;
       const badge = document.createElement("span");
       badge.className = `presence-badge ${pr.online ? "online" : ""}`;
-      badge.textContent = pr.online ? "ONLINE" : "OFFLINE";
+      badge.textContent = formatPresenceText(pr);
       header.append(title, badge);
 
       const stats = document.createElement("div");
       stats.className = "meta";
-      stats.textContent = `Лучший ярус: ${pr.bestFloor} · Волна: ${pr.bestWave} · Спуски/Победы: ${pr.runs}/${pr.wins} · Любимый герой: ${pr.favoriteHero} · Достижения: ${pr.achievementsCount} · Присяги: ${pr.oathsCompleted || 0}`;
+      stats.textContent = `Лучший ярус: ${pr.bestFloor} · Волна: ${pr.bestWave} · Спуски/Победы: ${pr.runs}/${pr.wins} · Герой: ${pr.favoriteHero} · Достижения: ${pr.achievementsCount} · Друзья: ${pr.friendsCount ?? 0} · Присяги: ${pr.oathsCompleted || 0}`;
 
       const endings = document.createElement("div");
       endings.className = "meta";
@@ -530,7 +538,7 @@ function initAccountPortal() {
 
     if (elProfilesList) {
       try {
-        const res = await fetch(`/api/profiles?q=${encodeURIComponent(q)}`, { headers });
+        const res = await fetch(`/api/profiles?q=${encodeURIComponent(q)}`, { headers, credentials: "same-origin" });
         const data = await res.json();
         const profiles = Array.isArray(data?.profiles) ? data.profiles : [];
         elProfilesList.replaceChildren();
@@ -542,25 +550,39 @@ function initAccountPortal() {
         } else {
           for (const pr of profiles) {
             const row = document.createElement("div");
-            row.className = "social-row";
+            row.className = "social-row player-card";
+
+            const emblem = document.createElement("div");
+            emblem.className = "player-emblem";
+            const glyphs = ["◈", "◇", "✦", "◎", "▲", "▣", "❖", "⬡"];
+            emblem.textContent = glyphs[Math.abs(Number(pr.emblem || 0)) % glyphs.length];
+
             const main = document.createElement("div");
             main.className = "social-row-main";
             const line1 = document.createElement("div");
             line1.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
             const nm = document.createElement("strong");
             nm.style.fontSize = "13.5px";
-            nm.textContent = `${pr.displayName} (@${pr.username}) [${pr.accountTag}]`;
+            nm.textContent = `${pr.displayName} (@${pr.username})`;
+            const lvl = document.createElement("span");
+            lvl.className = "meta";
+            lvl.textContent = `[${pr.accountTag}] · Ур. ${pr.level || 1}`;
             const pres = document.createElement("span");
             pres.className = `presence-badge ${pr.online ? "online" : ""}`;
-            pres.textContent = pr.online ? "ONLINE" : "OFFLINE";
-            line1.append(nm, pres);
+            pres.textContent = pr.inRun || pr.status === "in_run"
+              ? `В ЗАБЕГЕ · ${String(pr.currentMode || "classic").replace(/_/g, " ")}`
+              : pr.online
+              ? "ONLINE"
+              : "OFFLINE";
+            line1.append(nm, lvl, pres);
+
             const sub = document.createElement("span");
             sub.className = "meta";
-            sub.textContent = `Ярус ${pr.bestFloor} · Побед: ${pr.wins} · Герой: ${pr.favoriteHero} · Достижений: ${pr.achievementsCount}`;
+            sub.textContent = `Ярус ${pr.bestFloor} · Побед: ${pr.wins} · Достижений: ${pr.achievementsCount} · Друзей: ${pr.friendsCount ?? 0} · Режим: ${String(pr.currentMode || "classic").replace(/_/g, " ")}`;
             main.append(line1, sub);
 
             const btns = document.createElement("div");
-            btns.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+            btns.className = "player-card-actions";
             const profBtn = document.createElement("button");
             profBtn.type = "button";
             profBtn.className = "btn btn-secondary btn-sm";
@@ -577,7 +599,7 @@ function initAccountPortal() {
               btns.appendChild(addBtn);
             } else if (pr.friendStatus && pr.friendStatus !== "none" && pr.friendStatus !== "self") {
               const tag = document.createElement("span");
-              tag.className = "mod-tag";
+              tag.className = "meta";
               tag.textContent =
                 pr.friendStatus === "friend"
                   ? "В друзьях"
@@ -586,7 +608,7 @@ function initAccountPortal() {
                   : "Входящая заявка";
               btns.appendChild(tag);
             }
-            row.append(main, btns);
+            row.append(emblem, main, btns);
             elProfilesList.appendChild(row);
           }
         }
@@ -1012,6 +1034,7 @@ function initAccountPortal() {
     if (!portalToken || guestMode) return null;
     const res = await fetch("/api/auth/progress", {
       method: "PUT",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${portalToken}`,
@@ -1212,7 +1235,8 @@ function initAccountPortal() {
       try {
         await fetch("/api/auth/logout", {
           method: "POST",
-          headers: { Authorization: `Bearer ${portalToken}` },
+          credentials: "same-origin",
+          headers: portalToken ? { Authorization: `Bearer ${portalToken}` } : {},
         });
       } catch (_) {}
     }
@@ -1318,6 +1342,7 @@ function initAccountPortal() {
       const mergeGuest = Boolean(elRegMergeGuest?.checked);
       const res = await fetch("/api/auth/register", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username,
@@ -1395,6 +1420,7 @@ function initAccountPortal() {
       const mergeGuest = Boolean(elLoginMergeGuest?.checked);
       const res = await fetch("/api/auth/login", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           login,
@@ -1484,11 +1510,11 @@ function initAccountPortal() {
   });
 
   const restorePortalSession = async () => {
-    if (!portalToken || guestMode) return;
+    if (guestMode) return;
     try {
-      const res = await fetch("/api/auth/me", {
-        headers: { Authorization: `Bearer ${portalToken}` },
-      });
+      const headers: Record<string, string> = {};
+      if (portalToken) headers.Authorization = `Bearer ${portalToken}`;
+      const res = await fetch("/api/auth/me", { headers, credentials: "same-origin" });
       if (res.status === 401 || res.status === 403) {
         portalToken = "";
         portalUser = null;

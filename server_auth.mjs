@@ -58,8 +58,12 @@ function safeReadJson(filePath, fallback) {
   }
 }
 
+function normalizeText(value) {
+  return String(value || "").normalize("NFC").trim();
+}
+
 export function validateUsername(username) {
-  const clean = String(username || "").trim();
+  const clean = normalizeText(username);
   if (!clean) {
     return { ok: false, field: "username", error: "Введите логин (3–24 символа)." };
   }
@@ -77,7 +81,7 @@ export function validateUsername(username) {
 }
 
 export function validateEmail(email) {
-  const clean = String(email || "").trim().toLowerCase();
+  const clean = normalizeText(email).toLowerCase();
   if (!clean) {
     return { ok: false, field: "email", error: "Укажите адрес электронной почты." };
   }
@@ -168,6 +172,7 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
   const resolvedDir = path.resolve(String(dataDir || "data"));
   const filePath = path.join(resolvedDir, "accounts_auth.json");
   const lbFilePath = path.join(resolvedDir, "leaderboards.json");
+  const ghostFilePath = path.join(resolvedDir, "ghost_runs.json");
   const envSecret = String(
     sessionSecret || process.env.DARKVAULT_SESSION_SECRET || process.env.SESSION_SECRET || ""
   ).trim();
@@ -202,6 +207,11 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     entries: [],
   };
 
+  let ghostState = {
+    version: 1,
+    byMode: {},
+  };
+
   function ensureSocialFields(u) {
     if (!Array.isArray(u.friends)) u.friends = [];
     if (!Array.isArray(u.friendRequestsIn)) u.friendRequestsIn = [];
@@ -210,6 +220,8 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       u.careerMeta = { favoriteHero: "isaac", unlockedEndings: [], oathsCompleted: 0 };
     }
     if (!u.lastSeenMs) u.lastSeenMs = Number(u.updatedAtMs || u.createdAtMs || 0);
+    if (typeof u.inRun !== "boolean") u.inRun = false;
+    if (typeof u.currentMode !== "string") u.currentMode = "classic";
     return u;
   }
 
@@ -231,6 +243,10 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
         entries: Array.isArray(rawLb.entries) ? rawLb.entries.filter((e) => e && e.uid && e.mode) : [],
       };
     }
+    const rawGhosts = safeReadJson(ghostFilePath, null);
+    if (rawGhosts && typeof rawGhosts === "object" && rawGhosts.byMode && typeof rawGhosts.byMode === "object") {
+      ghostState = { version: 1, byMode: rawGhosts.byMode };
+    }
   }
 
   function persist() {
@@ -239,6 +255,10 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
 
   function persistLb() {
     atomicWriteJson(lbFilePath, lbState);
+  }
+
+  function persistGhosts() {
+    atomicWriteJson(ghostFilePath, ghostState);
   }
 
   load();
@@ -380,7 +400,7 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
   }
 
   function loginUser({ login, password, guestProgress = null, mergeGuest = false } = {}) {
-    const cleanLogin = String(login || "").trim().toLowerCase();
+    const cleanLogin = normalizeText(login).toLowerCase();
     if (!cleanLogin) {
       return { ok: false, status: 400, field: "login", error: "Введите логин или почту." };
     }
@@ -390,8 +410,8 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
 
     const user = state.users.find(
       (u) =>
-        String(u.usernameLower || u.username.toLowerCase()) === cleanLogin ||
-        String(u.email || "").toLowerCase() === cleanLogin
+        normalizeText(u.usernameLower || u.username).toLowerCase() === cleanLogin ||
+        normalizeText(u.email).toLowerCase() === cleanLogin
     );
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
@@ -431,10 +451,27 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     return { payload, user };
   }
 
-  function touchPresence(uid) {
+  function touchPresence(uid, meta = {}) {
     const user = state.users.find((u) => u.uid === uid);
-    if (!user) return;
+    if (!user) return null;
+    ensureSocialFields(user);
     user.lastSeenMs = Date.now();
+    let dirty = false;
+    if (typeof meta?.inRun === "boolean") {
+      user.inRun = meta.inRun;
+      dirty = true;
+    }
+    if (typeof meta?.currentMode === "string" && DARKVAULT_MODES.includes(meta.currentMode)) {
+      user.currentMode = meta.currentMode;
+      dirty = true;
+    }
+    if (dirty) persist();
+    return {
+      online: true,
+      inRun: Boolean(user.inRun),
+      currentMode: user.currentMode || "classic",
+      lastSeenMs: user.lastSeenMs,
+    };
   }
 
   function revokeToken(token) {
@@ -531,6 +568,19 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       else if (viewerUser.friendRequestsIn.includes(user.uid)) friendStatus = "incoming";
     }
 
+    const derivedXp =
+      (Number(p.wins) || 0) * 120 +
+      (Number(p.bestFloor) || 1) * 35 +
+      (Number(p.bestWave) || 0) * 20 +
+      Math.min(2000, Number(p.kills) || 0) +
+      (Number(p.bossesKilled) || 0) * 25 +
+      p.achievementsUnlocked.length * 45 +
+      (Number(cm.oathsCompleted) || 0) * 30;
+    const level = Math.max(1, Math.min(99, 1 + Math.floor(derivedXp / 140)));
+    const inRun = online && Boolean(user.inRun);
+    const status = inRun ? "in_run" : online ? "online" : "offline";
+    const currentMode = DARKVAULT_MODES.includes(user.currentMode) ? user.currentMode : "classic";
+
     const base = {
       uid: user.uid,
       username: user.username,
@@ -540,7 +590,13 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
       tag: user.accountTag,
       emblem: Number(user.emblem || 0) % 8,
       online,
+      inRun,
+      status,
+      currentMode,
+      level,
+      friendsCount: Array.isArray(user.friends) ? user.friends.length : 0,
       lastSeenMs: lastSeen,
+      createdAtMs: Number(user.createdAtMs || 0),
       runs: p.runs,
       wins: p.wins,
       coopWins: p.coopWins,
@@ -849,9 +905,54 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     return enriched.slice(0, 100).map((row, idx) => ({ rank: idx + 1, ...row }));
   }
 
+  function saveGhostRun(uid, modeRaw, payload = {}) {
+    const user = state.users.find((u) => u.uid === uid);
+    if (!user) return { ok: false, status: 401, error: "Требуется авторизация." };
+    const cheatFlags = Array.isArray(payload.cheatFlags) ? payload.cheatFlags : [];
+    if (Boolean(payload.isTestRun) || Boolean(payload.test_run) || cheatFlags.length > 0) {
+      return { ok: false, status: 400, rejected: true, error: "Тестовые забеги не допускаются в призрачные повторы." };
+    }
+    const mode = DARKVAULT_MODES.includes(modeRaw) ? modeRaw : "classic";
+    const samplesRaw = Array.isArray(payload.samples) ? payload.samples : [];
+    if (samplesRaw.length < 2) {
+      return { ok: false, status: 400, error: "Недостаточно кадров повтора." };
+    }
+    const samples = samplesRaw.slice(0, 600).map((s) => [
+      Math.max(0, Math.min(2000, Math.round(Number(s?.[0] ?? s?.x ?? 0)))),
+      Math.max(0, Math.min(2000, Math.round(Number(s?.[1] ?? s?.y ?? 0)))),
+      Math.max(0, Math.min(99999, Math.round(Number(s?.[2] ?? s?.t ?? 0)))),
+    ]);
+    const score = Math.max(0, Math.min(999999999, Math.trunc(Number(payload.score || 0)) || 0));
+    const prev = ghostState.byMode[mode];
+    if (prev && Number(prev.score || 0) > score) {
+      return { ok: true, replaced: false, ghost: prev };
+    }
+    const entry = {
+      uid: user.uid,
+      username: user.username,
+      displayName: user.progress?.accountName || user.username,
+      mode,
+      hero: String(payload.hero || "isaac").slice(0, 32),
+      floor: Math.max(1, Math.min(999, Math.trunc(Number(payload.floor || 1)) || 1)),
+      score,
+      won: Boolean(payload.won),
+      samples,
+      updatedAtMs: Date.now(),
+    };
+    ghostState.byMode[mode] = entry;
+    persistGhosts();
+    return { ok: true, replaced: true, ghost: entry };
+  }
+
+  function getBestGhostRun(modeRaw) {
+    const mode = DARKVAULT_MODES.includes(modeRaw) ? modeRaw : "classic";
+    return ghostState.byMode[mode] || null;
+  }
+
   return {
     filePath,
     lbFilePath,
+    ghostFilePath,
     registerUser,
     loginUser,
     authenticateToken,
@@ -867,6 +968,8 @@ export function createAuthStore(dataDir, { sessionSecret = "" } = {}) {
     removeFriend,
     submitLeaderboardRun,
     getLeaderboard,
+    saveGhostRun,
+    getBestGhostRun,
   };
 }
 

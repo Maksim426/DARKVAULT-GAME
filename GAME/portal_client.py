@@ -759,3 +759,102 @@ class PortalClient:
         self.outbox = kept
         self._save_outbox()
         return {"flushed": flushed, "remaining": len(self.outbox)}
+
+    def update_presence(self, account_manager, in_run: bool = False, current_mode: str = "classic") -> dict:
+        if account_manager is None:
+            return {"ok": False, "offline": True}
+        acc = account_manager.get_active()
+        if self._is_guest(acc):
+            return {"ok": False, "guest_blocked": True}
+        token = str(acc.get("portal_token", "") or "")
+        if not token:
+            return {"ok": False, "offline": True}
+        base_url = get_portal_base_url(account_manager)
+        try:
+            st, res = self._request(
+                "POST",
+                f"{base_url}/api/auth/presence",
+                {"inRun": bool(in_run), "currentMode": str(current_mode or "classic")},
+                token=token,
+            )
+            if 200 <= st < 300 and res.get("ok"):
+                return {"ok": True, "offline": False, "presence": res.get("presence")}
+        except Exception:
+            pass
+        return {"ok": False, "offline": True}
+
+    def fetch_ghost(self, account_manager, mode: str = "classic") -> dict:
+        base_url = get_portal_base_url(account_manager)
+        try:
+            st, res = self._request("GET", f"{base_url}/api/ghosts/{urllib.parse.quote(str(mode or 'classic'))}")
+            if 200 <= st < 300 and res.get("ok"):
+                return {"ok": True, "offline": False, "ghost": res.get("ghost")}
+        except Exception:
+            pass
+        return {"ok": False, "offline": True, "ghost": None}
+
+    def upload_ghost(self, account_manager, mode: str, ghost_payload: dict) -> dict:
+        if account_manager is None:
+            return {"ok": False, "offline": True}
+        acc = account_manager.get_active()
+        if self._is_guest(acc):
+            return {"ok": False, "guest_blocked": True}
+        if ghost_payload.get("isTestRun") or ghost_payload.get("test_run") or ghost_payload.get("cheatFlags"):
+            return {"ok": False, "rejected": True, "error": "test_run_excluded"}
+        token = str(acc.get("portal_token", "") or "")
+        if not token:
+            return {"ok": False, "offline": True}
+        base_url = get_portal_base_url(account_manager)
+        try:
+            st, res = self._request(
+                "POST",
+                f"{base_url}/api/ghosts/{urllib.parse.quote(str(mode or 'classic'))}",
+                ghost_payload,
+                token=token,
+            )
+            if 200 <= st < 300 and res.get("ok"):
+                return {"ok": True, "offline": False, "replaced": bool(res.get("replaced"))}
+            return {"ok": False, "offline": False, "error": res.get("error", "upload_failed")}
+        except Exception:
+            return {"ok": False, "offline": True}
+
+    def rate_mod(self, account_manager, mod_id: str, stars: int) -> dict:
+        base_url = get_portal_base_url(account_manager)
+        acc = account_manager.get_active() if account_manager is not None else {}
+        token = str((acc or {}).get("portal_token", "") or "")
+        try:
+            st, res = self._request(
+                "POST",
+                f"{base_url}/api/mods/{urllib.parse.quote(str(mod_id))}/rate",
+                {"stars": int(stars)},
+                token=token,
+            )
+            if 200 <= st < 300 and res.get("ok"):
+                return {"ok": True, "offline": False, "ratingAvg": res.get("ratingAvg"), "ratingCount": res.get("ratingCount")}
+            return {"ok": False, "offline": False, "error": res.get("error", "rate_failed")}
+        except Exception:
+            return {"ok": False, "offline": True}
+
+    def rollback_mod(self, account_manager, mod_id: str, version_index: int = 0) -> dict:
+        if account_manager is None:
+            return {"ok": False, "offline": True}
+        acc = account_manager.get_active()
+        if self._is_guest(acc):
+            return {"ok": False, "guest_blocked": True}
+        token = str(acc.get("portal_token", "") or "")
+        if not token:
+            return {"ok": False, "offline": True}
+        base_url = get_portal_base_url(account_manager)
+        try:
+            st, res = self._request(
+                "POST",
+                f"{base_url}/api/mods/{urllib.parse.quote(str(mod_id))}/rollback",
+                {"versionIndex": int(version_index)},
+                token=token,
+            )
+            if 200 <= st < 300 and res.get("ok"):
+                return {"ok": True, "offline": False, "mod": res.get("mod")}
+            return {"ok": False, "offline": False, "error": res.get("error", "rollback_failed")}
+        except Exception:
+            return {"ok": False, "offline": True}
+

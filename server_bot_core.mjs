@@ -34,20 +34,96 @@ function inferSeedCategory(filename) {
   return "gameplay";
 }
 
+function normalizeModTags(rawTags, category = "other", hooks = []) {
+  const list = Array.isArray(rawTags)
+    ? rawTags
+    : typeof rawTags === "string"
+    ? rawTags.split(/[,;#]+/)
+    : [];
+  const cleaned = [];
+  for (const item of list) {
+    const tag = String(item || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9а-яё_\-]/gi, "")
+      .slice(0, 18);
+    if (tag && !cleaned.includes(tag)) cleaned.push(tag);
+    if (cleaned.length >= 6) break;
+  }
+  if (!cleaned.length) {
+    const catTag = String(category || "other").toLowerCase();
+    if (catTag && catTag !== "other") cleaned.push(catTag);
+    if (Array.isArray(hooks) && hooks.includes("on_register")) cleaned.push("items");
+    if (Array.isArray(hooks) && hooks.some((h) => String(h).includes("room"))) cleaned.push("rooms");
+  }
+  return cleaned.slice(0, 6);
+}
+
+export function computeModPackageSha256(code = "") {
+  return crypto.createHash("sha256").update(String(code || ""), "utf8").digest("hex");
+}
+
+export function buildModPackageBundle(mod) {
+  const readyCode = buildGameReadyModFile(mod);
+  const sha256 = computeModPackageSha256(readyCode);
+  return {
+    schema: "darkvault-dvmod-v2",
+    id: mod.id,
+    filename: sanitizeSubmissionFilename(mod.filename),
+    title: mod.title,
+    authorName: mod.authorName,
+    category: mod.category || "other",
+    version: mod.version || "1.0",
+    description: mod.description || "",
+    tags: normalizeModTags(mod.tags, mod.category, mod.hooks),
+    hooks: Array.isArray(mod.hooks) ? mod.hooks : [],
+    sha256,
+    manifestValid: Boolean(readyCode && Array.isArray(mod.hooks)),
+    createdAtMs: Number(mod.createdAtMs || 0),
+    updatedAtMs: Number(mod.updatedAtMs || Date.now()),
+    code: readyCode,
+  };
+}
+
+function enrichModRecord(m) {
+  const ratingsMap = m.ratingsByUser && typeof m.ratingsByUser === "object" ? m.ratingsByUser : {};
+  const vals = Object.values(ratingsMap)
+    .map((v) => Math.max(1, Math.min(5, Math.round(Number(v) || 0))))
+    .filter((v) => v >= 1 && v <= 5);
+  const ratingCount = vals.length > 0 ? vals.length : Math.max(0, Number(m.ratingCount) || 0);
+  const ratingSum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) : Math.max(0, Number(m.ratingSum) || 0);
+  const ratingAvg = ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : 0;
+  const tags = normalizeModTags(m.tags, m.category, m.hooks);
+  const history = Array.isArray(m.history) ? m.history : [];
+  const packageSha256 = m.packageSha256 || computeModPackageSha256(m.code || "");
+  return {
+    ...m,
+    tags,
+    ratingCount,
+    ratingSum,
+    ratingAvg,
+    historyCount: history.length,
+    manifestValid: Boolean(m.code && Array.isArray(m.hooks)),
+    packageSha256,
+  };
+}
+
 function createSeededMods() {
   return DEFAULT_MODS.filter((m) => COMMUNITY_SEED_FILENAMES.has(m.filename)).map((m) => {
     const syn = validatePythonLikeSyntax(m.code);
     const verMatch = m.code.match(/["']version["']\s*:\s*["']([^"'\n]+)["']/);
     const authorMatch = m.code.match(/["']author["']\s*:\s*["']([^"'\n]+)["']/);
+    const category = inferSeedCategory(m.filename);
     return {
       id: `seed_${m.filename.replace(/\.py$/i, "")}`,
       authorName: authorMatch ? authorMatch[1] : "DarkVault",
       title: m.title,
       filename: m.filename,
-      category: inferSeedCategory(m.filename),
+      category,
       version: verMatch ? verMatch[1] : "1.0",
       description: m.desc,
       moderatorNote: "",
+      tags: normalizeModTags([], category, syn.hooks),
       code: m.code,
       hooks: syn.hooks,
       status: "approved",
@@ -57,6 +133,9 @@ function createSeededMods() {
       createdAtMs: 1,
       updatedAtMs: 1,
       downloads: 0,
+      ratingsByUser: {},
+      history: [],
+      packageSha256: computeModPackageSha256(m.code),
       isSeed: true,
     };
   });
@@ -126,6 +205,7 @@ export function createBotStore(dataDir = path.resolve("data")) {
     const q = String(query || "").trim().toLowerCase();
     const cat = String(category || "all").trim().toLowerCase();
     return state.mods
+      .map(enrichModRecord)
       .filter((m) => (status === "all" ? true : m.status === status))
       .filter((m) => (cat === "all" || !cat ? true : String(m.category || "other").toLowerCase() === cat))
       .filter((m) => {
@@ -134,7 +214,8 @@ export function createBotStore(dataDir = path.resolve("data")) {
           String(m.title || "").toLowerCase().includes(q) ||
           String(m.filename || "").toLowerCase().includes(q) ||
           String(m.description || "").toLowerCase().includes(q) ||
-          String(m.authorName || "").toLowerCase().includes(q)
+          String(m.authorName || "").toLowerCase().includes(q) ||
+          (Array.isArray(m.tags) && m.tags.some((t) => String(t).toLowerCase().includes(q)))
         );
       })
       .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
@@ -144,11 +225,11 @@ export function createBotStore(dataDir = path.resolve("data")) {
     const key = String(idOrName || "").trim().toLowerCase();
     if (!key) return null;
     const state = loadState();
-    return (
+    const found =
       state.mods.find(
         (m) => String(m.id || "").toLowerCase() === key || String(m.filename || "").toLowerCase() === key
-      ) || null
-    );
+      ) || null;
+    return found ? enrichModRecord(found) : null;
   }
 
   function recordDownload(modId) {
@@ -160,7 +241,75 @@ export function createBotStore(dataDir = path.resolve("data")) {
       return found;
     });
     if (found) saveState(state);
-    return found;
+    return found ? enrichModRecord(found) : null;
+  }
+
+  function rateMod(modId, userKey, starsRaw) {
+    const stars = Math.round(Number(starsRaw));
+    if (!Number.isFinite(stars) || stars < 1 || stars > 5) {
+      return { ok: false, status: 400, error: "Оценка должна быть от 1 до 5." };
+    }
+    const cleanKey = String(userKey || "anon").trim().slice(0, 80) || "anon";
+    const state = loadState();
+    let found = null;
+    state.mods = state.mods.map((m) => {
+      if (m.id !== modId && String(m.filename || "").toLowerCase() !== String(modId || "").toLowerCase()) {
+        return m;
+      }
+      const nextRatings = {
+        ...(m.ratingsByUser && typeof m.ratingsByUser === "object" ? m.ratingsByUser : {}),
+        [cleanKey]: stars,
+      };
+      found = { ...m, ratingsByUser: nextRatings };
+      return found;
+    });
+    if (!found) return { ok: false, status: 404, error: "Мод не найден." };
+    saveState(state);
+    return { ok: true, mod: enrichModRecord(found) };
+  }
+
+  function rollbackMod(modId, { actorUid = "", isAdmin = false, versionIndex = 0 } = {}) {
+    const state = loadState();
+    const idx = state.mods.findIndex(
+      (m) => m.id === modId || String(m.filename || "").toLowerCase() === String(modId || "").toLowerCase()
+    );
+    if (idx < 0) return { ok: false, status: 404, error: "Мод не найден." };
+    const mod = state.mods[idx];
+    const owner = String(mod.sourceUserId || "");
+    if (!isAdmin && owner && owner !== "web_portal" && actorUid !== owner) {
+      return { ok: false, status: 403, error: "Откатить версию может только автор или администратор." };
+    }
+    const history = Array.isArray(mod.history) ? [...mod.history] : [];
+    const targetIdx = Math.max(0, Math.min(history.length - 1, Math.trunc(Number(versionIndex) || 0)));
+    if (!history.length || !history[targetIdx]) {
+      return { ok: false, status: 400, error: "Для этого мода нет сохранённых предыдущих версий." };
+    }
+    const snap = history.splice(targetIdx, 1)[0];
+    const currentSnapshot = {
+      title: mod.title,
+      version: mod.version,
+      description: mod.description,
+      tags: normalizeModTags(mod.tags, mod.category, mod.hooks),
+      code: mod.code,
+      hooks: mod.hooks,
+      updatedAtMs: mod.updatedAtMs,
+    };
+    const nextHistory = [currentSnapshot, ...history].slice(0, 5);
+    const restored = {
+      ...mod,
+      title: snap.title || mod.title,
+      version: snap.version || mod.version,
+      description: snap.description || mod.description,
+      tags: normalizeModTags(snap.tags || mod.tags, mod.category, snap.hooks || mod.hooks),
+      code: snap.code || mod.code,
+      hooks: Array.isArray(snap.hooks) ? snap.hooks : mod.hooks,
+      packageSha256: computeModPackageSha256(snap.code || mod.code),
+      history: nextHistory,
+      updatedAtMs: Date.now(),
+    };
+    state.mods[idx] = restored;
+    saveState(state);
+    return { ok: true, mod: enrichModRecord(restored) };
   }
 
   function publishMod(rawInput, meta = {}) {
@@ -173,13 +322,29 @@ export function createBotStore(dataDir = path.resolve("data")) {
     const requireModeration = String(meta.requireModeration ?? process.env.BOT_REQUIRE_MODERATION ?? "false").toLowerCase() === "true";
     const status = meta.forceStatus || (requireModeration ? "pending" : "approved");
     const norm = check.normalized;
+    const tags = normalizeModTags(rawInput?.tags, norm.category, norm.hooks);
 
     const existingIdx = state.mods.findIndex(
       (m) => !m.isSeed && String(m.filename || "").toLowerCase() === norm.filename.toLowerCase()
     );
+    const existing = existingIdx >= 0 ? state.mods[existingIdx] : null;
+    const history = existing
+      ? [
+          {
+            title: existing.title,
+            version: existing.version,
+            description: existing.description,
+            tags: normalizeModTags(existing.tags, existing.category, existing.hooks),
+            code: existing.code,
+            hooks: existing.hooks,
+            updatedAtMs: existing.updatedAtMs || now,
+          },
+          ...(Array.isArray(existing.history) ? existing.history : []),
+        ].slice(0, 5)
+      : [];
 
     const record = {
-      id: existingIdx >= 0 ? state.mods[existingIdx].id : generateSubmissionId(norm.filename),
+      id: existing ? existing.id : generateSubmissionId(norm.filename),
       title: norm.title,
       filename: norm.filename,
       authorName: norm.authorName,
@@ -187,16 +352,20 @@ export function createBotStore(dataDir = path.resolve("data")) {
       version: norm.version,
       description: norm.description,
       moderatorNote: norm.moderatorNote || "",
+      tags,
       code: norm.code,
       hooks: norm.hooks,
       status,
       source: String(meta.source || "web"),
-      sourceUserId: String(meta.sourceUserId || ""),
-      sourceChatId: String(meta.sourceChatId || ""),
-      reviewComment: existingIdx >= 0 ? state.mods[existingIdx].reviewComment || "" : "",
-      createdAtMs: existingIdx >= 0 ? state.mods[existingIdx].createdAtMs || now : now,
+      sourceUserId: String(meta.sourceUserId || existing?.sourceUserId || ""),
+      sourceChatId: String(meta.sourceChatId || existing?.sourceChatId || ""),
+      reviewComment: existing ? existing.reviewComment || "" : "",
+      createdAtMs: existing ? existing.createdAtMs || now : now,
       updatedAtMs: now,
-      downloads: existingIdx >= 0 ? Number(state.mods[existingIdx].downloads) || 0 : 0,
+      downloads: existing ? Number(existing.downloads) || 0 : 0,
+      ratingsByUser: existing?.ratingsByUser && typeof existing.ratingsByUser === "object" ? existing.ratingsByUser : {},
+      history,
+      packageSha256: computeModPackageSha256(norm.code),
       isSeed: false,
     };
 
@@ -206,7 +375,7 @@ export function createBotStore(dataDir = path.resolve("data")) {
       state.mods.unshift(record);
     }
     saveState(state);
-    return { ok: true, mod: record };
+    return { ok: true, mod: enrichModRecord(record) };
   }
 
   function setModStatus(modId, status, reviewComment = "") {
@@ -226,7 +395,7 @@ export function createBotStore(dataDir = path.resolve("data")) {
       return updated;
     });
     if (updated) saveState(state);
-    return updated;
+    return updated ? enrichModRecord(updated) : null;
   }
 
   function createSupportTicket({
@@ -464,6 +633,8 @@ export function createBotStore(dataDir = path.resolve("data")) {
     listMods,
     getModByIdOrFilename,
     recordDownload,
+    rateMod,
+    rollbackMod,
     publishMod,
     setModStatus,
     createSupportTicket,

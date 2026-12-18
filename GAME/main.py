@@ -49,6 +49,7 @@ from lan_coop import DEFAULT_TCP_PORT, LanClient, LanHost, get_local_ip, parse_h
 from lighting import LightingSystem
 from mods import ModBrowserScreen, mod_manager
 from oaths import OathManager
+from features_alpha27 import GhostRunSystem, RoomMutationSystem, draw_oath_diary_card
 from portal_client import PortalClient, SUPPORT_CATEGORIES
 from quests import QuestManager
 from player import Player, draw_network_hero_character
@@ -872,6 +873,8 @@ class Game:
         self.shop_chat = ShopChatScene()
         self.lan_chat = LanChatOverlay()
         self.oath_manager = OathManager()
+        self.mutation_system = RoomMutationSystem()
+        self.ghost_system = GhostRunSystem(self.account_manager.data_dir)
         self.mode_manager = GameModeManager()
         self.ending_tracker = EndingTracker()
         self._last_ending_summary = None
@@ -1599,12 +1602,25 @@ class Game:
                     "won": bool(won),
                     "test_run": is_test,
                 }
+                if hasattr(self, "ghost_system"):
+                    g_score = (1200 if won else 0) + int(self.floor_level) * 250 + int(kills_total) * 4
+                    g_entry = self.ghost_system.finish_run(
+                        g_score,
+                        floor_level=self.floor_level,
+                        won=bool(won),
+                        is_test_run=is_test,
+                        cheat_flags=list(getattr(self, "cheat_flags", ())),
+                    )
+                    if g_entry is not None:
+                        run_payload["_ghost"] = {**g_entry, "isTestRun": is_test}
                 def _sync_end(rp=run_payload, skip_lb=is_test):
                     try:
                         self.portal_client.flush_outbox(self.account_manager)
                         self.portal_client.sync_account(self.account_manager)
                         if not skip_lb:
                             self.portal_client.submit_leaderboard_run(self.account_manager, rp)
+                            if "_ghost" in rp:
+                                self.portal_client.upload_ghost(self.account_manager, rp.get("mode", "classic"), rp["_ghost"])
                     except Exception:
                         pass
                 self._spawn_portal_bg(_sync_end)
@@ -1747,8 +1763,10 @@ class Game:
         self.touch.reset()
         self.quest_manager.reset()
         self.oath_manager.reset()
+        self.mutation_system.reset()
         self._last_oath_coins = None
         self.game_mode = GAME_MODES[self.selected_mode_idx]
+        self.ghost_system.start_run(self.game_mode, HERO_ROSTER[self.selected_hero_idx % len(HERO_ROSTER)]["id"])
         self.mode_manager.reset(self.game_mode)
         self.ending_tracker.reset(self.game_mode)
         self._last_ending_summary = None
@@ -2169,6 +2187,13 @@ class Game:
                         cp.soul_hp = min(14, cp.soul_hp + 1)
 
         mod_manager.dispatch_room_enter(self, self.current_room, self._primary_alive_player() or self.player)
+        if hasattr(self, "mutation_system"):
+            self.mutation_system.on_enter_room(
+                self.current_room,
+                self.current_coord,
+                floor_level=self.floor_level,
+                seed_val=getattr(self, "active_seed", 0),
+            )
 
         alive_bosses = [b for b in self.current_room.bosses if b.alive]
         if alive_bosses and self.current_room.room_type == "boss":
@@ -3178,6 +3203,15 @@ class Game:
                 return
         sim_dt = dt * self.timescale * self.mode_manager.get_room_sim_dt_mult(self.current_coord)
         self.mode_manager.update_symbiosis(self.player, sim_dt)
+        if hasattr(self, "mutation_system"):
+            self.mutation_system.update(self.current_room, self.player, sim_dt)
+        if hasattr(self, "ghost_system"):
+            self.ghost_system.record_frame(
+                self.player,
+                dt=sim_dt,
+                is_test_run=bool(getattr(self, "is_test_run", False)),
+                cheat_flags=list(getattr(self, "cheat_flags", ())),
+            )
         for _acp in self._get_active_players():
             self.mode_manager.apply_player_runtime_modifiers(_acp)
         if self.resonance_flash > 0.0:
@@ -4546,6 +4580,10 @@ class Game:
             pr.draw(world)
         for pt in self.particles:
             pt.draw(world)
+        if hasattr(self, "mutation_system"):
+            self.mutation_system.draw_floor_cues(world)
+        if hasattr(self, "ghost_system"):
+            self.ghost_system.draw_ghost(world, font=self.ui.font_tiny)
 
         if res_tier >= 3:
             pulse_r = int(26 + math.sin(self.time_acc * 0.22) * 3.5)
@@ -4630,6 +4668,8 @@ class Game:
             self.code_editor.draw(self.screen, self.ui)
 
         lang = GAME_SETTINGS.get("language", "ru")
+        if hasattr(self, "mutation_system"):
+            self.mutation_system.draw_hud_badge(self.screen, self.ui.font_tiny, lang=lang)
         self.quest_manager.draw_hud_widget(self.screen, self.ui, lang)
         if self.quest_manager.log_open:
             self.quest_manager.draw_log_modal(self.screen, self.ui, lang)
@@ -10881,6 +10921,15 @@ class Game:
         elif self.state == "PAUSED":
             self._draw_playing()
             self.ui.draw_pause(self.screen, self.pause_idx, hover_idx=self.hover_pause_btn, touch_active=self.touch.is_active())
+            draw_oath_diary_card(
+                self.screen,
+                self.ui,
+                self.oath_manager,
+                mutation_sys=getattr(self, "mutation_system", None),
+                ghost_sys=getattr(self, "ghost_system", None),
+                touch_active=self.touch.is_active(),
+                lang=GAME_SETTINGS.get("language", "ru"),
+            )
             if self.lan_host.running and self.lan_host.client_connected:
                 self.lan_net_tick = (self.lan_net_tick + 1) % 10000
                 if self.lan_net_tick % 6 == 0:
