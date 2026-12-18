@@ -1798,7 +1798,7 @@ class DevConsole:
         if cmd == "pos":
             self.log(
                 f"Pos: ({player.x:.0f}, {player.y:.0f}) | Room: {getattr(game, 'current_coord', (0,0))} "
-                f"({getattr(room, 'room_type', '?')}) | Floor: {getattr(game, 'floor_level', 1)} | Seed: {getattr(game, 'run_seed', '-')}",
+                f"({getattr(room, 'room_type', '?')}) | Floor: {getattr(game, 'floor_level', 1)} | Seed: {getattr(game, 'active_seed', None) or '-'}",
                 232,
             )
             return
@@ -1855,13 +1855,28 @@ class DevConsole:
                 self.log("Usage: /load_build <DVB1-...>", 185)
                 return
             from features_alpha27 import BuildShareCodec
+            from settings import GAME_MODES
             ok, data = BuildShareCodec.decode(args[0])
             if not ok:
                 self.log(str(data), 165)
                 return
-            game.custom_seed = str(data.get("seed", "") or "")
+            applied = []
+            seed_val = str(data.get("seed", "") or "")
+            if seed_val:
+                game.custom_seed = seed_val
+                applied.append(f"seed={seed_val}")
+            target_mode = str(data.get("mode", "") or "")
+            if target_mode in GAME_MODES:
+                game.selected_mode_idx = GAME_MODES.index(target_mode)
+                applied.append(f"mode={target_mode}")
+            target_hero = str(data.get("hero", "") or "")
+            for idx_h, h_obj in enumerate(HERO_ROSTER):
+                if h_obj.get("id") == target_hero:
+                    game.selected_hero_idx = idx_h
+                    applied.append(f"hero={target_hero}")
+                    break
             self.log(
-                f"Build OK: hero={data['hero']} mode={data['mode']} seed={data['seed'] or '-'} "
+                f"Build loaded ({', '.join(applied) or 'ok'}) | "
                 f"items={len(data['artifacts'])} oaths={len(data['oaths'])} mods={len(data['mods'])}",
                 245,
             )

@@ -1173,6 +1173,7 @@ class SoundBank:
         self.sounds["boss_dash"] = self._synth(0.20, 190, 92, 0.24, "saw", noise=0.48, sub_mix=0.35, lp_alpha=0.46)
         self.sounds["boss_homing"] = self._synth(0.26, 420, 620, 0.20, "sine", harmonics=[(1.5, 0.32), (2.25, 0.16)], vib_hz=16.0, vib_depth=0.11)
         self.sounds["boss_slam"] = self._synth(0.36, 125, 34, 0.32, "saw", noise=0.52, sub_mix=0.55, decay_pow=1.6, lp_alpha=0.32)
+        self.sounds["boss_die"] = self._synth_chord([146.83, 130.81, 98.0, 65.41], 0.68, 0.30, "saw", arpeggio_step=0.08)
 
         # Progression & UI SFX
         self.sounds["hero_unlock"] = self._synth_chord([293.66, 440.0, 587.33, 739.99, 880.0], 0.65, 0.26, "tri", arpeggio_step=0.07)

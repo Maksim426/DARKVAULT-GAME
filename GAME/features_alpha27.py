@@ -238,6 +238,7 @@ class GhostRunSystem:
         self.best_by_mode = self._load()
         self.playback_samples = []
         self.playback_meta = None
+        self._ghost_surf = None
 
     def _load(self):
         try:
@@ -335,12 +336,14 @@ class GhostRunSystem:
         if pos is None:
             return
         gx, gy = int(round(pos[0])), int(round(pos[1]))
-        surf = pygame.Surface((40, 48), pygame.SRCALPHA)
-        pygame.draw.ellipse(surf, (235, 235, 235, 58), (10, 22, 20, 20))
-        pygame.draw.circle(surf, (245, 245, 245, 86), (20, 14), 8)
-        pygame.draw.circle(surf, (255, 255, 255, 110), (20, 14), 8, 1)
-        pygame.draw.line(surf, (240, 240, 240, 65), (14, 38), (26, 38), 1)
-        screen.blit(surf, (gx - 20, gy - 24))
+        if self._ghost_surf is None:
+            surf = pygame.Surface((40, 48), pygame.SRCALPHA)
+            pygame.draw.ellipse(surf, (235, 235, 235, 58), (10, 22, 20, 20))
+            pygame.draw.circle(surf, (245, 245, 245, 86), (20, 14), 8)
+            pygame.draw.circle(surf, (255, 255, 255, 110), (20, 14), 8, 1)
+            pygame.draw.line(surf, (240, 240, 240, 65), (14, 38), (26, 38), 1)
+            self._ghost_surf = surf
+        screen.blit(self._ghost_surf, (gx - 20, gy - 24))
         if font is not None:
             tag = render_text_cached(font, "GHOST", (195, 195, 200))
             screen.blit(tag, (gx - tag.get_width() // 2, gy - 36))

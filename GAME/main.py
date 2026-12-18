@@ -1592,6 +1592,18 @@ class Game:
             )
             self.achievement_manager.evaluate()
             self._check_hero_unlocks()
+            local_ghost = None
+            if hasattr(self, "ghost_system"):
+                g_score = (1200 if won else 0) + int(self.floor_level) * 250 + int(kills_total) * 4
+                g_entry = self.ghost_system.finish_run(
+                    g_score,
+                    floor_level=self.floor_level,
+                    won=bool(won),
+                    is_test_run=is_test,
+                    cheat_flags=list(getattr(self, "cheat_flags", ())),
+                )
+                if g_entry is not None and not is_test:
+                    local_ghost = {**g_entry, "isTestRun": False}
             if not self.account_manager.is_active_guest():
                 run_payload = {
                     "hero": hero_id,
@@ -1602,25 +1614,15 @@ class Game:
                     "won": bool(won),
                     "test_run": is_test,
                 }
-                if hasattr(self, "ghost_system"):
-                    g_score = (1200 if won else 0) + int(self.floor_level) * 250 + int(kills_total) * 4
-                    g_entry = self.ghost_system.finish_run(
-                        g_score,
-                        floor_level=self.floor_level,
-                        won=bool(won),
-                        is_test_run=is_test,
-                        cheat_flags=list(getattr(self, "cheat_flags", ())),
-                    )
-                    if g_entry is not None:
-                        run_payload["_ghost"] = {**g_entry, "isTestRun": is_test}
-                def _sync_end(rp=run_payload, skip_lb=is_test):
+                def _sync_end(rp=run_payload, skip_lb=is_test, gp=local_ghost, cur_mode=self.game_mode):
                     try:
+                        self.portal_client.update_presence(self.account_manager, in_run=False, current_mode=cur_mode)
                         self.portal_client.flush_outbox(self.account_manager)
                         self.portal_client.sync_account(self.account_manager)
                         if not skip_lb:
                             self.portal_client.submit_leaderboard_run(self.account_manager, rp)
-                            if "_ghost" in rp:
-                                self.portal_client.upload_ghost(self.account_manager, rp.get("mode", "classic"), rp["_ghost"])
+                            if gp is not None:
+                                self.portal_client.upload_ghost(self.account_manager, rp.get("mode", "classic"), gp)
                     except Exception:
                         pass
                 self._spawn_portal_bg(_sync_end)
@@ -1943,6 +1945,11 @@ class Game:
         if self.lan_host.running:
             self.lan_host.update_lobby_meta(host_hero_id=hero_id, game_mode=self.game_mode, in_run=True)
             self._push_lan_snapshot()
+        if not self.account_manager.is_active_guest():
+            _mode_p = self.game_mode
+            self._spawn_portal_bg(
+                lambda m=_mode_p: self.portal_client.update_presence(self.account_manager, in_run=True, current_mode=m)
+            )
         self._drain_clock()
         play_sound("door")
 

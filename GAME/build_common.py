@@ -40,6 +40,7 @@ GAME_MODULES = [
     "dungeon",
     "enemy",
     "enemy_visuals",
+    "features_alpha27",
     "game_modes",
     "hero_showcase",
     "hero_visuals",

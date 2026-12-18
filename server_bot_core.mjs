@@ -670,13 +670,6 @@ export function isBotAdmin(platform, userId, chatId, env = process.env) {
       .filter(Boolean);
     return admins.some((id) => id === uid || id === cid);
   }
-  if (platform === "vk") {
-    const admins = String(env.VK_ADMIN_USER_ID || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return admins.some((id) => id === uid || id === cid);
-  }
   return false;
 }
 
