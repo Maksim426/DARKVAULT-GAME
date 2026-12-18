@@ -1,3 +1,4 @@
+import ast
 import builtins
 import math
 import os
@@ -226,14 +227,28 @@ CONSOLE_DOC_ENTRIES = [
 COMMAND_NAMES = [
     "help",
     "clear",
+    "status",
+    "spawn_enemy",
+    "spawn_boss",
+    "clear_enemies",
+    "give_artifact",
+    "remove_artifact",
+    "heal",
+    "set_gold",
+    "set_combo",
+    "next_room",
+    "goto_floor",
+    "set_mode",
+    "companion_cmd",
+    "god_safe",
+    "reset_cooldowns",
+    "list_ids",
+    "code_editor",
     "editor",
     "effect",
     "give",
     "stat",
-    "set_combo",
-    "companion_cmd",
     "oath",
-    "heal",
     "spawn",
     "room",
     "floor",
@@ -246,7 +261,6 @@ COMMAND_NAMES = [
     "hero",
     "play",
     "mode",
-    "set_mode",
     "coop",
     "preview",
     "exec",
@@ -262,7 +276,6 @@ COMMAND_NAMES = [
     "lang",
     "screen",
     "info",
-    "status",
     "unlock_all",
     "seed",
     "stats",
@@ -306,10 +319,15 @@ CHEAT_CONSOLE_COMMANDS = frozenset({
     "gamemode",
     "gm",
     "god",
+    "god_safe",
     "give",
+    "give_artifact",
+    "remove_artifact",
     "stat",
+    "set_gold",
     "set_combo",
     "heal",
+    "reset_cooldowns",
     "hearts",
     "soul",
     "damage",
@@ -325,10 +343,14 @@ CHEAT_CONSOLE_COMMANDS = frozenset({
     "resonance",
     "nova",
     "spawn",
+    "spawn_enemy",
     "summon",
     "spawn_boss",
+    "clear_enemies",
     "room",
+    "next_room",
     "floor",
+    "goto_floor",
     "tp",
     "reveal",
     "kill",
@@ -341,16 +363,19 @@ CHEAT_CONSOLE_COMMANDS = frozenset({
     "hero",
     "unlock_all",
     "exec",
+    "code_editor",
 })
 
 
 def is_cheat_console_command(cmd, args):
     c = str(cmd or "").strip().lower().lstrip("/")
     al = [str(a).strip().lower() for a in (args or [])]
+    if c == "code_editor":
+        return (not al) or (al[0] not in ("close", "off", "check"))
     if c in CHEAT_CONSOLE_COMMANDS:
         if c in ("gamemode", "gm") and not al:
             return False
-        if c in ("give", "stat", "set_combo", "coins", "bombs", "keys", "hearts", "soul", "damage", "dmg", "speed", "spd", "luck", "tp", "room", "floor", "hero") and not al:
+        if c in ("give", "give_artifact", "remove_artifact", "stat", "set_gold", "set_combo", "coins", "bombs", "keys", "hearts", "soul", "damage", "dmg", "speed", "spd", "luck", "tp", "room", "floor", "goto_floor", "hero", "spawn_enemy") and not al:
             return False
         return True
     if c == "effect":
@@ -469,8 +494,20 @@ class DevConsole:
                 candidates = list(ENEMY_EFFECT_DEFINITIONS.keys())
             elif len(parts) == 3:
                 candidates = list(EFFECT_DEFINITIONS.keys())
-        elif cmd == "give":
+        elif cmd in ("give", "give_artifact"):
             candidates = ["random"] + [it["id"] for it in ITEM_POOL_65]
+        elif cmd == "remove_artifact":
+            candidates = [it["id"] for it in ITEM_POOL_65]
+        elif cmd == "spawn_enemy":
+            candidates = list(REGULAR_ENEMY_TYPES)
+        elif cmd == "spawn_boss":
+            candidates = list(PLAYABLE_BOSS_KEYS)
+        elif cmd == "list_ids":
+            candidates = ["enemies", "bosses", "artifacts", "modes", "npcs", "oaths", "heroes"]
+        elif cmd == "code_editor":
+            candidates = ["open", "close", "check", "rollback"]
+        elif cmd == "god_safe":
+            candidates = ["on", "off"]
         elif cmd == "editor":
             candidates = ["on", "off"]
         elif cmd == "hero":
@@ -598,6 +635,17 @@ class DevConsole:
                 "seed": "/seed — Показать текущий сид подземелья.",
                 "pos": "/pos — Показать координаты игрока, комнаты и яруса.",
                 "editor": "/editor [on|off] — Режим редактора комнат [F2].",
+                "code_editor": "/code_editor [open|close|check|rollback] — Скрытый редактор кода (проверка синтаксиса и откат).",
+                "spawn_enemy": "/spawn_enemy <type> [count] — Призвать врагов указанного архетипа.",
+                "clear_enemies": "/clear_enemies — Убрать всех врагов и боссов из комнаты.",
+                "give_artifact": "/give_artifact <id|random> [count] — Выдать артефакт игроку.",
+                "remove_artifact": "/remove_artifact <id> — Забрать артефакт из инвентаря.",
+                "set_gold": "/set_gold <число> — Установить количество монет.",
+                "next_room": "/next_room — Перейти в следующую комнату яруса.",
+                "goto_floor": "/goto_floor <n> — Перейти на указанный этаж.",
+                "god_safe": "/god_safe [on|off] — Безопасное бессмертие (тестовый забег).",
+                "reset_cooldowns": "/reset_cooldowns — Сбросить кулдауны рывка, атаки, активки и врагов.",
+                "list_ids": "/list_ids <enemies|bosses|artifacts|modes|npcs|oaths|heroes> — Список ID.",
                 "clear": "/clear — Очистить окно консоли.",
             }
             helps_en = {
@@ -1409,6 +1457,174 @@ class DevConsole:
             self.execute(f"spawn boss {bkey}", game)
             return
 
+        if cmd == "spawn_enemy":
+            if not args:
+                self.log("Usage: spawn_enemy <type> [count] (use list_ids enemies)", 190)
+                return
+            etype = args[0].lower()
+            try:
+                ecnt = int(clamp(int(args[1]), 1, 12)) if len(args) >= 2 else 1
+            except ValueError:
+                ecnt = 1
+            if etype not in REGULAR_ENEMY_TYPES:
+                self.log(f"Unknown enemy '{etype}'. Use: list_ids enemies", 165)
+                return
+            cx, cy = _default_room_center()
+            for i in range(ecnt):
+                ang = (i / max(1, ecnt)) * math.pi * 2.0
+                sx = clamp(cx + math.cos(ang) * 90.0, PLAYABLE_LEFT + 34, PLAYABLE_RIGHT - 34)
+                sy = clamp(cy + math.sin(ang) * 65.0, PLAYABLE_TOP + 34, PLAYABLE_BOTTOM - 34)
+                room.enemies.append(create_enemy(etype, sx, sy, game.floor_level, room.floor_modifier))
+            room.cleared = False
+            self.log(f"Spawned {ecnt}x enemy '{etype}'.", 240)
+            return
+
+        if cmd == "clear_enemies":
+            self.execute("killall", game)
+            return
+
+        if cmd == "give_artifact":
+            if not args:
+                self.log("Usage: give_artifact <id|random> [count] (use list_ids artifacts)", 185)
+                return
+            self.execute("give " + " ".join(args), game)
+            return
+
+        if cmd == "remove_artifact":
+            if not args:
+                self.log("Usage: remove_artifact <id>", 185)
+                return
+            rid = args[0].lower()
+            removed = False
+            if rid in getattr(player, "collected_ids", ()):
+                player.collected_ids.discard(rid)
+                removed = True
+            if hasattr(player, "passive_items"):
+                before = len(player.passive_items)
+                player.passive_items = [it for it in player.passive_items if it.get("id") != rid]
+                removed = removed or len(player.passive_items) < before
+            if hasattr(player, "active_items"):
+                before = len(player.active_items)
+                player.active_items = [it for it in player.active_items if it.get("id") != rid]
+                removed = removed or len(player.active_items) < before
+            if hasattr(player, "_recompute_synergies"):
+                player._recompute_synergies()
+            self.log(f"Removed artifact '{rid}'." if removed else f"Artifact '{rid}' not found on player.", 240 if removed else 175)
+            return
+
+        if cmd == "set_gold":
+            if not args:
+                self.log(f"Gold (coins) = {getattr(player, 'coins', 0)} | Usage: set_gold <0..999>", 200)
+                return
+            try:
+                nv = int(clamp(int(args[0]), 0, 999))
+            except ValueError:
+                self.log("Usage: set_gold <0..999>", 165)
+                return
+            player.coins = nv
+            self.log(f"Gold -> {nv}", 244)
+            return
+
+        if cmd == "goto_floor":
+            if not args:
+                self.log(f"Current floor: {game.floor_level} | Usage: goto_floor <1..99>", 200)
+                return
+            self.execute("floor " + args[0], game)
+            return
+
+        if cmd == "next_room":
+            rooms = getattr(game, "rooms", {}) or {}
+            cur_c = getattr(game, "current_coord", (0, 0))
+            if not rooms:
+                self.log("No active dungeon map.", 165)
+                return
+            unvisited = [c for c, r in rooms.items() if c != cur_c and not getattr(r, "visited", False)]
+            neighbors = [d.target_coord for d in getattr(room, "doors", {}).values() if getattr(d, "target_coord", None) in rooms]
+            target_c = unvisited[0] if unvisited else (neighbors[0] if neighbors else None)
+            if target_c is None:
+                self.log("No other rooms on this floor. Try goto_floor.", 185)
+                return
+            if hasattr(game, "_enter_room"):
+                game._enter_room(target_c, "south")
+            else:
+                game.current_coord = target_c
+                game.current_room = rooms[target_c]
+            self.log(f"Moved to room {target_c} ({getattr(game.current_room, 'room_type', '?')}).", 242)
+            return
+
+        if cmd == "god_safe":
+            want = (not getattr(player, "god_mode", False)) if not args else (args[0].lower() in ("on", "1", "true"))
+            player.god_mode = want
+            if want:
+                player.hp = max(player.hp, max(2, player.max_hp))
+            self.log(f"God Safe Mode: {'ON' if want else 'OFF'} (test run flagged).", 244)
+            return
+
+        if cmd == "reset_cooldowns":
+            player.dash_cd = 0.0
+            player.melee_cd = 0.0
+            player.fire_timer = 0.0
+            player.invuln_timer = 0.0
+            if getattr(player, "active_items", None):
+                player.active_charge = player.max_charge
+            if hasattr(player, "combo"):
+                player.combo.timer = player.combo.max_timer
+            for ent in list(getattr(room, "enemies", ())) + list(getattr(room, "bosses", ())):
+                for attr in ("attack_cd", "gcd", "recovery_timer", "shot_timer"):
+                    if hasattr(ent, attr):
+                        setattr(ent, attr, 0.0)
+            self.log("All player and room cooldowns reset.", 244)
+            return
+
+        if cmd == "list_ids":
+            cat = args[0].lower() if args else "categories"
+            if cat == "enemies":
+                self.log(f"Enemies ({len(REGULAR_ENEMY_TYPES)}): " + ", ".join(REGULAR_ENEMY_TYPES), 220)
+            elif cat == "bosses":
+                self.log(f"Bosses ({len(PLAYABLE_BOSS_KEYS)}): " + ", ".join(PLAYABLE_BOSS_KEYS[:34]), 220)
+                if len(PLAYABLE_BOSS_KEYS) > 34:
+                    self.log("  ... " + ", ".join(PLAYABLE_BOSS_KEYS[34:]), 200)
+            elif cat == "artifacts":
+                ids = [it["id"] for it in ITEM_POOL_65]
+                self.log(f"Artifacts ({len(ids)}): " + ", ".join(ids[:30]), 220)
+                if len(ids) > 30:
+                    self.log("  ... " + ", ".join(ids[30:]), 200)
+            elif cat == "modes":
+                from settings import GAME_MODES
+                self.log(f"Modes ({len(GAME_MODES)}): " + ", ".join(GAME_MODES), 220)
+            elif cat == "npcs":
+                from companion_ai import COMPANION_ARCHETYPES
+                self.log(f"NPCs ({len(COMPANION_ARCHETYPES)}): " + ", ".join(sorted(COMPANION_ARCHETYPES.keys())), 220)
+            elif cat == "oaths":
+                from oaths import OATH_REGISTRY
+                self.log(f"Oaths ({len(OATH_REGISTRY)}): " + ", ".join(sorted(OATH_REGISTRY.keys())), 220)
+            elif cat == "heroes":
+                self.log(f"Heroes ({len(HERO_ROSTER)}): " + ", ".join(h["id"] for h in HERO_ROSTER), 220)
+            else:
+                self.log("Usage: list_ids <enemies|bosses|artifacts|modes|npcs|oaths|heroes>", 195)
+            return
+
+        if cmd == "code_editor":
+            ce = getattr(game, "code_editor", None)
+            if ce is None:
+                self.log("CodeEditor unavailable.", 165)
+                return
+            sub_ce = args[0].lower() if args else "open"
+            if sub_ce in ("close", "off"):
+                ce.open = False
+                self.log("Hidden Code Editor closed.", 200)
+            elif sub_ce == "check":
+                ok_s, msg_s = ce.check_syntax()
+                self.log(msg_s, 240 if ok_s else 160)
+            elif sub_ce == "rollback":
+                ok_r, msg_r = ce.rollback(game)
+                self.log(msg_r, 240 if ok_r else 165)
+            else:
+                ce.toggle(True)
+                self.open = False
+                self.log("Hidden Code Editor opened ([F5] Apply, [F6] Rollback, [F9] Check, [ESC] Close).", 242)
+            return
+
         if cmd in ("coins", "bombs", "keys"):
             if not args:
                 self.log(f"{cmd} = {getattr(player, cmd, 0)}", 220)
@@ -1655,7 +1871,7 @@ class DevConsole:
 
         hdr = render_text_cached(
             ui.font_tiny,
-            "DEV CONSOLE  [` / ~ / F1]   |   [TAB] AUTOCOMPLETE   |   [UP/DOWN] HISTORY   |   TYPE 'help' OR 'editor on'",
+            "DEV CONSOLE  [` / ~ / F1]   |   [TAB] AUTOCOMPLETE   |   [UP/DOWN] HISTORY   |   TYPE 'help'",
             PALETTE["text_muted"],
         )
         screen.blit(hdr, (px + 16, py + 10))
@@ -1983,3 +2199,279 @@ class RoomEditor:
         )
         info_s = render_text_cached(ui.font_tiny, info_txt, PALETTE["text_main"])
         screen.blit(info_s, (ox + 210, 44))
+
+
+_BLOCKED_CODE_IMPORTS = frozenset({
+    "os",
+    "sys",
+    "subprocess",
+    "shutil",
+    "socket",
+    "urllib",
+    "http",
+    "requests",
+    "pathlib",
+    "ctypes",
+})
+
+
+class HiddenCodeEditor:
+    """In-game monochrome Python code editor invoked strictly via console command `code_editor`.
+    Includes AST syntax validation, restricted import check, and rollback snapshot stack."""
+
+    DEFAULT_SOURCE = (
+        "# DARKVAULT Hidden Script Buffer\n"
+        "# Invoked only via console: /code_editor\n"
+        "# Available vars: game, player, room, math, random\n"
+        "player.coins = max(player.coins, 10)\n"
+    )
+
+    def __init__(self):
+        self.open = False
+        self.lines = self.DEFAULT_SOURCE.splitlines()
+        self.backup_stack = []
+        self.cursor_row = len(self.lines) - 1
+        self.cursor_col = len(self.lines[-1]) if self.lines else 0
+        self.scroll_row = 0
+        self.status_msg = "READY — [F5] Run+Save  [F6] Rollback  [F9] Check  [ESC] Close"
+        self.status_ok = True
+        self._cursor_tick = 0.0
+
+    def get_source(self):
+        return "\n".join(self.lines)
+
+    def set_source(self, text):
+        raw_lines = str(text or "").replace("\r\n", "\n").split("\n")
+        self.lines = raw_lines if raw_lines else [""]
+        self.cursor_row = max(0, min(len(self.lines) - 1, self.cursor_row))
+        self.cursor_col = max(0, min(len(self.lines[self.cursor_row]), self.cursor_col))
+
+    def toggle(self, force=None):
+        self.open = (not self.open) if force is None else bool(force)
+        if self.open:
+            try:
+                pygame.key.start_text_input()
+            except Exception:
+                pass
+        else:
+            try:
+                pygame.key.stop_text_input()
+            except Exception:
+                pass
+
+    def check_syntax(self, src=None):
+        code = self.get_source() if src is None else str(src)
+        try:
+            tree = ast.parse(code, filename="<darkvault_code_editor>", mode="exec")
+        except SyntaxError as exc:
+            msg = f"SYNTAX ERROR line {exc.lineno}: {exc.msg}"
+            self.status_msg = msg
+            self.status_ok = False
+            return False, msg
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root = alias.name.split(".")[0]
+                    if root in _BLOCKED_CODE_IMPORTS:
+                        msg = f"BLOCKED IMPORT: '{root}' is disabled in safe code editor."
+                        self.status_msg = msg
+                        self.status_ok = False
+                        return False, msg
+            elif isinstance(node, ast.ImportFrom):
+                root = (node.module or "").split(".")[0]
+                if root in _BLOCKED_CODE_IMPORTS:
+                    msg = f"BLOCKED IMPORT: '{root}' is disabled in safe code editor."
+                    self.status_msg = msg
+                    self.status_ok = False
+                    return False, msg
+        try:
+            compile(tree, "<darkvault_code_editor>", "exec")
+        except Exception as exc:
+            msg = f"COMPILE ERROR: {exc}"
+            self.status_msg = msg
+            self.status_ok = False
+            return False, msg
+        msg = f"SYNTAX OK ({len(self.lines)} lines)."
+        self.status_msg = msg
+        self.status_ok = True
+        return True, msg
+
+    def apply(self, game):
+        src = self.get_source()
+        ok, msg = self.check_syntax(src)
+        if not ok:
+            return False, msg
+        player = getattr(game, "player", None)
+        snap_state = None
+        if player is not None:
+            snap_state = {
+                "hp": player.hp,
+                "max_hp": player.max_hp,
+                "coins": player.coins,
+                "damage": player.damage,
+                "speed": player.speed,
+            }
+        self.backup_stack.append((list(self.lines), snap_state))
+        if len(self.backup_stack) > 12:
+            self.backup_stack = self.backup_stack[-12:]
+        if hasattr(game, "mark_test_run"):
+            game.mark_test_run("code_editor")
+        safe_builtins = {
+            k: getattr(builtins, k)
+            for k in ("abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "len", "list", "max", "min", "range", "round", "set", "sorted", "str", "sum", "tuple", "zip")
+            if hasattr(builtins, k)
+        }
+        env = {
+            "__builtins__": safe_builtins,
+            "game": game,
+            "player": player,
+            "room": getattr(game, "current_room", None),
+            "math": math,
+            "random": random,
+        }
+        try:
+            exec(compile(src, "<darkvault_code_editor>", "exec"), env, env)
+        except Exception as exc:
+            self.status_msg = f"RUNTIME ERROR: {exc} (use [F6] Rollback)"
+            self.status_ok = False
+            return False, self.status_msg
+        self.status_msg = "APPLIED OK — snapshot saved ([F6] Rollback)."
+        self.status_ok = True
+        return True, self.status_msg
+
+    def rollback(self, game=None):
+        if not self.backup_stack:
+            self.status_msg = "NO SNAPSHOT TO ROLLBACK."
+            self.status_ok = False
+            return False, self.status_msg
+        prev_lines, snap_state = self.backup_stack.pop()
+        self.lines = list(prev_lines) if prev_lines else [""]
+        self.cursor_row = min(self.cursor_row, len(self.lines) - 1)
+        self.cursor_col = min(self.cursor_col, len(self.lines[self.cursor_row]))
+        player = getattr(game, "player", None) if game is not None else None
+        if player is not None and snap_state is not None:
+            for k, v in snap_state.items():
+                if hasattr(player, k):
+                    setattr(player, k, v)
+        self.status_msg = "ROLLED BACK TO PREVIOUS SNAPSHOT."
+        self.status_ok = True
+        return True, self.status_msg
+
+    def handle_event(self, event, game):
+        if not self.open:
+            return False
+        if event.type != pygame.KEYDOWN:
+            return True
+        k = event.key
+        if k == pygame.K_ESCAPE:
+            self.toggle(False)
+            return True
+        if k == pygame.K_F5:
+            self.apply(game)
+            return True
+        if k == pygame.K_F6:
+            self.rollback(game)
+            return True
+        if k == pygame.K_F9:
+            self.check_syntax()
+            return True
+        line = self.lines[self.cursor_row]
+        if k == pygame.K_UP:
+            if self.cursor_row > 0:
+                self.cursor_row -= 1
+                self.cursor_col = min(self.cursor_col, len(self.lines[self.cursor_row]))
+        elif k == pygame.K_DOWN:
+            if self.cursor_row < len(self.lines) - 1:
+                self.cursor_row += 1
+                self.cursor_col = min(self.cursor_col, len(self.lines[self.cursor_row]))
+        elif k == pygame.K_LEFT:
+            if self.cursor_col > 0:
+                self.cursor_col -= 1
+            elif self.cursor_row > 0:
+                self.cursor_row -= 1
+                self.cursor_col = len(self.lines[self.cursor_row])
+        elif k == pygame.K_RIGHT:
+            if self.cursor_col < len(line):
+                self.cursor_col += 1
+            elif self.cursor_row < len(self.lines) - 1:
+                self.cursor_row += 1
+                self.cursor_col = 0
+        elif k == pygame.K_HOME:
+            self.cursor_col = 0
+        elif k == pygame.K_END:
+            self.cursor_col = len(line)
+        elif k == pygame.K_RETURN:
+            left, right = line[:self.cursor_col], line[self.cursor_col:]
+            self.lines[self.cursor_row] = left
+            self.lines.insert(self.cursor_row + 1, right)
+            self.cursor_row += 1
+            self.cursor_col = 0
+        elif k == pygame.K_BACKSPACE:
+            if self.cursor_col > 0:
+                self.lines[self.cursor_row] = line[:self.cursor_col - 1] + line[self.cursor_col:]
+                self.cursor_col -= 1
+            elif self.cursor_row > 0:
+                prev_len = len(self.lines[self.cursor_row - 1])
+                self.lines[self.cursor_row - 1] += line
+                del self.lines[self.cursor_row]
+                self.cursor_row -= 1
+                self.cursor_col = prev_len
+        elif k == pygame.K_DELETE:
+            if self.cursor_col < len(line):
+                self.lines[self.cursor_row] = line[:self.cursor_col] + line[self.cursor_col + 1:]
+            elif self.cursor_row < len(self.lines) - 1:
+                self.lines[self.cursor_row] += self.lines.pop(self.cursor_row + 1)
+        elif k == pygame.K_TAB:
+            self.lines[self.cursor_row] = line[:self.cursor_col] + "    " + line[self.cursor_col:]
+            self.cursor_col += 4
+        else:
+            uc = getattr(event, "unicode", "")
+            if uc and uc.isprintable() and len(line) < 120:
+                self.lines[self.cursor_row] = line[:self.cursor_col] + uc + line[self.cursor_col:]
+                self.cursor_col += 1
+        vis_rows = 18
+        if self.cursor_row < self.scroll_row:
+            self.scroll_row = self.cursor_row
+        elif self.cursor_row >= self.scroll_row + vis_rows:
+            self.scroll_row = self.cursor_row - vis_rows + 1
+        return True
+
+    def draw(self, screen, ui):
+        if not self.open:
+            return
+        self._cursor_tick += 1.0
+        vw = get_view_width()
+        pw = min(980, vw - 64)
+        ph = 490
+        px = (vw - pw) // 2
+        py = (SCREEN_HEIGHT - ph) // 2
+        screen.blit(get_panel_surf(pw, ph, fill_lum=8, fill_alpha=246, border_lum=190, radius=10), (px, py))
+        hdr = render_text_cached(
+            ui.font_tiny,
+            "HIDDEN CODE EDITOR (/code_editor)   |   [F5] APPLY   [F6] ROLLBACK   [F9] SYNTAX CHECK   [ESC] CLOSE",
+            (230, 230, 230),
+        )
+        screen.blit(hdr, (px + 18, py + 12))
+        box = pygame.Rect(px + 16, py + 36, pw - 32, ph - 82)
+        pygame.draw.rect(screen, (14, 14, 14), box, border_radius=6)
+        pygame.draw.rect(screen, (78, 78, 78), box, 1, border_radius=6)
+        vis_rows = 18
+        show_cur = int(self._cursor_tick * 0.08) % 2 == 0
+        for i in range(vis_rows):
+            r_idx = self.scroll_row + i
+            if r_idx >= len(self.lines):
+                break
+            ry = box.y + 8 + i * 22
+            ln_s = render_text_cached(ui.font_tiny, f"{r_idx + 1:02d}", (96, 96, 96))
+            screen.blit(ln_s, (box.x + 8, ry + 2))
+            txt = self.lines[r_idx]
+            if r_idx == self.cursor_row and show_cur:
+                txt = txt[:self.cursor_col] + "|" + txt[self.cursor_col:]
+            code_s = render_text_cached(ui.font_small, txt[:108], (238, 238, 238))
+            screen.blit(code_s, (box.x + 36, ry))
+        st_col = (242, 242, 242) if self.status_ok else (188, 188, 188)
+        st_bar = pygame.Rect(px + 16, py + ph - 36, pw - 32, 24)
+        pygame.draw.rect(screen, (22, 22, 22), st_bar, border_radius=4)
+        pygame.draw.rect(screen, (128, 128, 128) if self.status_ok else (228, 228, 228), st_bar, 1, border_radius=4)
+        st_s = render_text_cached(ui.font_tiny, f"{self.status_msg}   |   Snapshots: {len(self.backup_stack)}"[:120], st_col)
+        screen.blit(st_s, (st_bar.x + 10, st_bar.y + 5))

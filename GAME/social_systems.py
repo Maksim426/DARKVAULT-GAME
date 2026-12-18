@@ -17,7 +17,7 @@ import pygame
 
 from i18n import get_lang
 from items import get_random_item
-from npc_visuals import draw_humanoid_npc as draw_npc_visual
+from npc_visuals import draw_humanoid_npc as draw_npc_visual, draw_npc_portrait
 from settings import (
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
@@ -892,7 +892,7 @@ class DialogueScene:
         visual_key = self.npc_key
         if self.npc_key == "shopkeeper" and self.target_obj is not None and hasattr(self.target_obj, "variant"):
             visual_key = self.target_obj.variant
-        draw_npc_visual(screen, visual_key, pbox.centerx, pbox.centery + 18, scale=2.05, age=self.age, activated=True)
+        draw_npc_portrait(screen, visual_key, pbox.centerx, pbox.centery, scale=1.0, age=self.age, emotion=self.emotion)
         self._draw_emotion_overlay(screen, pbox, self.emotion)
 
         # Tiny Hero portrait emblem on bottom-left corner of portrait box showing active protagonist

@@ -1344,12 +1344,18 @@ def draw_humanoid_hero(
     ink = (10, 10, 10)
 
     moving = anim_state == "move"
+    casting = anim_state == "cast"
     atk_p = max(0.0, min(1.0, float(attack_progress)))
     breath = math.sin(idle_phase * 1.45) * 1.15 * s
     hover = (-4.5 + math.sin(walk_phase + idle_phase * 1.3) * 2.4) * s if has_flight else breath * 0.45
 
+    if hurt_active:
+        body_lum = 252
+        cloak_lum = 246
+        acc_lum = 254
+
     stride = math.sin(walk_phase * 2.2) if moving else 0.0
-    bob = abs(math.cos(walk_phase * 2.2)) * 2.0 * s if moving else 0.0
+    bob = abs(math.cos(walk_phase * 2.2)) * 2.2 * s if moving else (math.sin(idle_phase * 2.6) * 0.8 * s if casting else 0.0)
     lean_x = fx * (4.2 * s if dash_active else (1.8 * s if moving else 0.0))
     if hurt_active:
         lean_x -= fx * 3.5 * s
@@ -1436,11 +1442,17 @@ def draw_humanoid_hero(
         arm_swing = -2.2 * s
     l_sh = (cx - sw * 0.96, sh_y + 2.2 * s)
     r_sh = (cx + sw * (0.95 if fx >= -0.25 else -0.45), sh_y + 2.2 * s)
-    l_elb = (l_sh[0] - 2.4 * s, l_sh[1] + 5.6 * s - arm_swing * 0.35)
-    l_hand = (l_elb[0] + (1.0 * s if not hurt_active else 2.8 * s), l_elb[1] + 5.2 * s - arm_swing * 0.5)
-    aim_reach = 5.5 * s if atk_p > 0.01 else 2.6 * s
-    r_elb = (r_sh[0] + 1.8 * s + fx * aim_reach * 0.42, r_sh[1] + 4.8 * s + arm_swing * 0.25 + fy * aim_reach * 0.32)
-    r_hand = (r_elb[0] + fx * aim_reach * 0.95, r_elb[1] + 4.0 * s + arm_swing * 0.25 + fy * aim_reach * 0.82)
+    if casting:
+        cast_wave = 0.5 + 0.5 * math.sin(idle_phase * 6.0)
+        l_elb = (l_sh[0] - 4.2 * s, l_sh[1] - 1.4 * s)
+        l_hand = (l_elb[0] - 2.6 * s, l_elb[1] - (7.6 + cast_wave * 2.2) * s)
+        aim_reach = 4.6 * s
+    else:
+        l_elb = (l_sh[0] - 2.4 * s, l_sh[1] + 5.6 * s - arm_swing * 0.35)
+        l_hand = (l_elb[0] + (1.0 * s if not hurt_active else 2.8 * s), l_elb[1] + 5.2 * s - arm_swing * 0.5)
+        aim_reach = 5.5 * s if atk_p > 0.01 else 2.6 * s
+    r_elb = (r_sh[0] + 1.8 * s + fx * aim_reach * 0.42, r_sh[1] + 4.8 * s + arm_swing * 0.25 + fy * aim_reach * 0.32 - (2.4 * s if casting else 0.0))
+    r_hand = (r_elb[0] + fx * aim_reach * 0.95, r_elb[1] + 4.0 * s + arm_swing * 0.25 + fy * aim_reach * 0.82 - (3.8 * s if casting else 0.0))
 
     arch = cfg["arch"]
     sleeve_lum = max(24, cloak_lum - 8) if arch != "skeleton" else 224
@@ -1598,6 +1610,17 @@ def draw_humanoid_hero(
     draw_aa_circle(screen, ink, l_hand[0], l_hand[1], 3.0 * s)
     draw_aa_circle(screen, _c(glove_lum), l_hand[0], l_hand[1], 1.9 * s)
     _draw_offhand(screen, cfg["off"], l_hand[0], l_hand[1], s, acc_lum, idle_phase)
+    if casting:
+        # Monochrome diamond arcane sigil around raised off-hand
+        c_rad = max(5, int(round(8.2 * s)))
+        draw_aa_ring(screen, (252, 252, 252), l_hand[0], l_hand[1] - 2.0 * s, c_rad, 1)
+        ca, sa = math.cos(idle_phase * 2.2), math.sin(idle_phase * 2.2)
+        sig_d = [(l_hand[0] + ca * 6.5 * s, l_hand[1] - 2.0 * s + sa * 6.5 * s),
+                 (l_hand[0] - sa * 4.2 * s, l_hand[1] - 2.0 * s + ca * 4.2 * s),
+                 (l_hand[0] - ca * 6.5 * s, l_hand[1] - 2.0 * s - sa * 6.5 * s),
+                 (l_hand[0] + sa * 4.2 * s, l_hand[1] - 2.0 * s - ca * 4.2 * s)]
+        pygame.draw.aalines(screen, (244, 244, 244), True, sig_d)
+        draw_aa_circle(screen, (255, 255, 255), l_hand[0], l_hand[1] - 2.0 * s, 2.2 * s)
 
     # 9. Head (proportioned humanoid disc) + headgear + face/mask
     if cfg["head"] not in ("knight_greathelm", "monolith_helm"):
@@ -1628,3 +1651,7 @@ def draw_humanoid_hero(
         mf_r = max(4, int(round((4.0 + 5.5 * (atk_p - 0.55)) * s)))
         mf_g = get_glow_surf(mf_r * 2, 255, int(135 * atk_p))
         screen.blit(mf_g, (int(mux - mf_g.get_width() * 0.5), int(muy - mf_g.get_height() * 0.5)))
+
+    if hurt_active:
+        gl_h = get_glow_surf(max(12, int(round(30 * s))), 255, 118)
+        screen.blit(gl_h, (int(cx - gl_h.get_width() * 0.5), int(sh_y + th * 0.35 - gl_h.get_height() * 0.5)))

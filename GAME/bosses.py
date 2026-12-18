@@ -1507,25 +1507,36 @@ class BossBase:
                 fill_len = length * prog
                 pygame.draw.line(
                     screen,
-                    (246, 246, 246),
+                    (248, 248, 248),
                     (int(self.x), int(self.y)),
                     (int(self.x + ux * fill_len), int(self.y + uy * fill_len)),
                     3,
                 )
+                for ci in range(3):
+                    cd = length * (0.28 + ci * 0.28)
+                    cx_c, cy_c = self.x + ux * cd, self.y + uy * cd
+                    c_pts = [(cx_c - ux * 8 + px * 8, cy_c - uy * 8 + py * 8), (cx_c + ux * 8, cy_c + uy * 8), (cx_c - ux * 8 - px * 8, cy_c - uy * 8 - py * 8)]
+                    pygame.draw.aalines(screen, (242, 242, 242) if cd <= fill_len else (126, 126, 126), False, c_pts)
             elif shape == "beam":
                 diag = self.scheduler.active_skill is not None and self.scheduler.active_skill.skill_id == "beam_x"
                 angles = [math.pi * 0.25 + i * (math.pi * 0.5) for i in range(4)] if diag else [i * (math.pi * 0.5) for i in range(4)]
                 for a in angles:
-                    ex = self.x + math.cos(a) * 320.0
-                    ey = self.y + math.sin(a) * 320.0
-                    pygame.draw.line(screen, (14, 14, 14), (int(self.x), int(self.y)), (int(ex), int(ey)), 5)
+                    bx_u, by_u = math.cos(a), math.sin(a)
+                    px_u, py_u = -by_u, bx_u
+                    ex, ey = self.x + bx_u * 320.0, self.y + by_u * 320.0
+                    pygame.draw.line(screen, (14, 14, 14), (int(self.x), int(self.y)), (int(ex), int(ey)), 6)
                     pygame.draw.line(screen, col, (int(self.x), int(self.y)), (int(ex), int(ey)), 2)
+                    rail = 5.0 * (1.0 - 0.55 * prog)
+                    pygame.draw.aaline(screen, (164, 164, 164), (self.x + px_u * rail, self.y + py_u * rail), (ex + px_u * rail, ey + py_u * rail))
+                    pygame.draw.aaline(screen, (164, 164, 164), (self.x - px_u * rail, self.y - py_u * rail), (ex - px_u * rail, ey - py_u * rail))
             elif shape == "circle":
                 tx, ty = self.telegraph_target if self.telegraph_target is not None else (self.x, self.y)
                 rad = int(max(44, self.radius * 1.45))
                 draw_aa_ring(screen, col, int(tx), int(ty), rad, 2)
-                inner_r = max(8, int(rad * (1.0 - 0.72 * prog)))
-                draw_aa_ring(screen, (246, 246, 246), int(tx), int(ty), inner_r, 1)
+                inner_r = max(8, int(rad * (1.0 - 0.76 * prog)))
+                draw_aa_ring(screen, (248, 248, 248), int(tx), int(ty), inner_r, 1)
+                pygame.draw.line(screen, col, (int(tx - 10), int(ty)), (int(tx + 10), int(ty)), 1)
+                pygame.draw.line(screen, col, (int(tx), int(ty - 10)), (int(tx), int(ty + 10)), 1)
                 pygame.draw.aaline(screen, (148, 148, 148), (self.x, self.y), (tx, ty))
             elif shape == "line":
                 pygame.draw.line(

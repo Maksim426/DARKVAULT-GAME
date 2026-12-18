@@ -1366,27 +1366,25 @@
             <span class="stat-lbl">ПК / Android</span>
           </div>
         </div>
-        <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.apk" target="_blank" rel="noopener noreferrer">
-            Скачать .APK (Android)
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.exe" target="_blank" rel="noopener noreferrer">
-            Скачать .EXE (Windows)
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault-x86_64.AppImage" target="_blank" rel="noopener noreferrer">
-            Скачать AppImage (Linux)
+        <div class="actions" style="align-items:center;">
+          <a id="btn-smart-download" class="btn btn-primary" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.exe" target="_blank" rel="noopener noreferrer">
+            Скачать готовую сборку
           </a>
           <a class="btn btn-secondary" href="./README.md">Документация (README)</a>
         </div>
-        <div class="linux-formats" aria-label="Пакеты установки для Linux">
-          <span class="linux-formats-label">Linux форматы:</span>
-          <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault-x86_64.AppImage" target="_blank" rel="noopener noreferrer">AppImage</a>
-          <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.deb" target="_blank" rel="noopener noreferrer">.deb (Debian/Ubuntu)</a>
-          <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault_Setup.sh" target="_blank" rel="noopener noreferrer">Setup.sh</a>
-          <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault-Linux.tar.gz" target="_blank" rel="noopener noreferrer">.tar.gz</a>
-          <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault" target="_blank" rel="noopener noreferrer">Бинарник DarkVault</a>
-        </div>
-        <div class="linux-formats" aria-label="Официальные площадки DarkVault">
+        <details style="margin-top:10px; border:1px solid #2b2b30; border-radius:6px; padding:8px 12px; background:#0d0d10;">
+          <summary style="cursor:pointer; color:#b8b8c0; font-size:13px; user-select:none;">Другие платформы и установщики (Windows .exe · Android .apk · Linux)</summary>
+          <div class="linux-formats" style="margin-top:10px;" aria-label="Установщики для всех платформ">
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.exe" target="_blank" rel="noopener noreferrer">Windows .EXE</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.apk" target="_blank" rel="noopener noreferrer">Android .APK</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault-x86_64.AppImage" target="_blank" rel="noopener noreferrer">Linux AppImage</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault.deb" target="_blank" rel="noopener noreferrer">.deb (Debian/Ubuntu)</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault_Setup.sh" target="_blank" rel="noopener noreferrer">Setup.sh</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault-Linux.tar.gz" target="_blank" rel="noopener noreferrer">.tar.gz</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/DarkVault" target="_blank" rel="noopener noreferrer">Бинарник DarkVault</a>
+          </div>
+        </details>
+        <div class="linux-formats" style="margin-top:10px;" aria-label="Официальные площадки DarkVault">
           <span class="linux-formats-label">Площадки:</span>
           <a class="btn btn-secondary btn-sm" href="https://maksim426.itch.io/darkvault-game" target="_blank" rel="noopener noreferrer">itch.io</a>
           <a class="btn btn-secondary btn-sm" href="https://github-store.org/app?repo=Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub store (Komi store)</a>
@@ -1394,7 +1392,7 @@
           <a class="btn btn-secondary btn-sm" href="https://trashbox.ru/topics/227824/darkvault-podzemele-tmy-procedurnyj-monohromnyj-nuar-rogalik-na-python-pygame" target="_blank" rel="noopener noreferrer">Trashbox</a>
           <a class="btn btn-secondary btn-sm" href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
-        <div class="meta" id="apk-meta">Версия: Alpha 2.4 · Автор: WeaveNode Lab · Релизы: GitHub Latest (Android .APK · Windows .EXE · Linux AppImage / .deb / Setup.sh / .tar.gz / Бинарник)</div>
+        <div class="meta" id="apk-meta">Версия: Alpha 2.7 · Автор: WeaveNode Lab · Прямая загрузка готового установщика без ручной распаковки</div>
       </div>
     </section>
 
@@ -1853,8 +1851,13 @@
             <textarea id="acc-support-message" class="code-textarea" style="min-height:82px; font-family:inherit;" maxlength="1500" placeholder="Подробно опишите шаги воспроизведения или вопрос..."></textarea>
           </div>
           <div class="field-group">
-            <label for="acc-support-crashlog" class="field-label">Хвост crash_log.txt (необязательно)</label>
-            <textarea id="acc-support-crashlog" class="code-textarea" style="min-height:64px; font-size:12px;" maxlength="4000" placeholder="При необходимости вставьте фрагмент лога из папки игры..."></textarea>
+            <button type="button" id="btn-toggle-crashlog" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="acc-support-crashlog-wrap" style="align-self:flex-start;">
+              Прикрепить crash.log (скрыто)
+            </button>
+            <div id="acc-support-crashlog-wrap" hidden style="margin-top:8px;">
+              <label for="acc-support-crashlog" class="field-label">Фрагмент crash_log.txt (необязательно)</label>
+              <textarea id="acc-support-crashlog" class="code-textarea" style="min-height:64px; font-size:12px;" maxlength="4000" placeholder="Вставьте фрагмент лога при ошибке запуска..."></textarea>
+            </div>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span id="acc-support-status" class="meta" aria-live="polite"></span>
@@ -1944,7 +1947,7 @@
     </section>
 
     <footer class="portal-footer">
-      <span>DarkVault Alpha 2.4 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
+      <span>DarkVault Alpha 2.7 · © 2026 WeaveNode Lab · <a href="https://darkvault-1.ai.studio/">darkvault-1.ai.studio</a></span>
       <span><a href="https://t.me/darkvault_game" target="_blank" rel="noopener noreferrer">Канал Telegram</a> · <a href="https://github.com/Maksim426/DARKVAULT-GAME" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="./LICENSE">Proprietary Source-Available License</a> · <a href="./README.md">README</a></span>
     </footer>
   </main>
@@ -3266,6 +3269,34 @@
     } catch (_) {}
     renderModsList();
     refreshSubmissionViews();
+
+    // Auto-detect visitor platform for a single ready installer download button
+    (function initSmartDownload() {
+      const btn = document.getElementById("btn-smart-download");
+      if (!btn) return;
+      const ua = String(navigator.userAgent || "").toLowerCase();
+      const base = "https://github.com/Maksim426/DARKVAULT-GAME/releases/latest/download/";
+      if (ua.includes("android")) {
+        btn.href = base + "DarkVault.apk";
+        btn.textContent = "Скачать DarkVault (.APK · Android)";
+      } else if (ua.includes("linux") && !ua.includes("android")) {
+        btn.href = base + "DarkVault-x86_64.AppImage";
+        btn.textContent = "Скачать DarkVault (AppImage · Linux)";
+      } else {
+        btn.href = base + "DarkVault.exe";
+        btn.textContent = "Скачать DarkVault (.EXE · Windows)";
+      }
+    })();
+
+    // Keep raw crash_log.txt hidden until user explicitly toggles attachment
+    document.getElementById("btn-toggle-crashlog")?.addEventListener("click", (e) => {
+      const wrap = document.getElementById("acc-support-crashlog-wrap");
+      if (!wrap) return;
+      const willOpen = wrap.hidden;
+      wrap.hidden = !willOpen;
+      e.currentTarget.setAttribute("aria-expanded", String(willOpen));
+      e.currentTarget.textContent = willOpen ? "Скрыть поле crash.log" : "Прикрепить crash.log (скрыто)";
+    });
 
     // Initialize Animated Codex & Chronicle
     initInteractiveCodex();

@@ -116,6 +116,107 @@ class AfterimageParticle:
         screen.blit(surf, (int(round(self.x - surf.get_width() * 0.5)), int(round(self.y - surf.get_height() * 0.5))))
 
 
+_SHARD_MAT_STYLE = {
+    "stone": (162, 198, 224, 4),
+    "wood": (138, 174, 196, 3),
+    "ceramic": (196, 232, 248, 3),
+    "bone": (208, 236, 250, 4),
+    "iron": (146, 188, 240, 4),
+}
+
+
+class ShardParticle:
+    """Spinning angular debris shard with short z-bounce for shattered props."""
+
+    def __init__(self, x, y, vx, vy, material="stone", size=5, life=24):
+        self.x = float(x)
+        self.y = float(y)
+        self.vx = float(vx)
+        self.vy = float(vy)
+        self.z = random.uniform(3.0, 9.0)
+        self.vz = random.uniform(1.8, 3.6)
+        self.material = material if material in _SHARD_MAT_STYLE else "stone"
+        lo, mid, hi, sides = _SHARD_MAT_STYLE[self.material]
+        self.lum = random.choice((lo, mid, hi))
+        self.size = max(2.5, float(size))
+        self.sides = sides
+        self.angle = random.uniform(0.0, math.pi * 2.0)
+        self.spin = random.uniform(-0.38, 0.38)
+        self.life = float(life)
+        self.max_life = max(1.0, float(life))
+        self.alive = True
+        self.bounced = False
+        self.shape = []
+        for i in range(sides):
+            a = (i / float(sides)) * math.pi * 2.0 + random.uniform(-0.26, 0.26)
+            rr = self.size * (random.uniform(0.65, 1.25) if self.material != "wood" else (1.45 if i % 2 == 0 else 0.55))
+            self.shape.append((a, rr))
+
+    def update(self, dt=1.0):
+        self.life -= dt
+        if self.life <= 0.0:
+            self.alive = False
+            return
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        damp = 0.93 ** dt
+        self.vx *= damp
+        self.vy *= damp
+        self.z += self.vz * dt
+        self.vz -= 0.28 * dt
+        if self.z <= 0.0:
+            self.z = 0.0
+            if not self.bounced and abs(self.vz) > 0.7:
+                self.vz = abs(self.vz) * 0.38
+                self.vx *= 0.62
+                self.vy *= 0.62
+                self.spin *= 0.55
+                self.bounced = True
+            else:
+                self.vz = 0.0
+                self.vx *= 0.78 ** dt
+                self.vy *= 0.78 ** dt
+                self.spin *= 0.7 ** dt
+        self.angle += self.spin * dt
+
+    def draw(self, screen):
+        if not self.alive:
+            return
+        ratio = max(0.0, min(1.0, self.life / self.max_life))
+        dy = self.y - self.z
+        pts = []
+        scale = 0.6 + 0.4 * min(1.0, ratio * 2.2)
+        for a, rr in self.shape:
+            ang = a + self.angle
+            pts.append((self.x + math.cos(ang) * rr * scale, dy + math.sin(ang) * rr * scale))
+        if len(pts) >= 3:
+            lum = int(max(44, min(252, self.lum * (0.45 + 0.55 * ratio))))
+            draw_aa_poly(screen, (lum, lum, lum), pts)
+            pygame.draw.polygon(screen, (14, 14, 14), [(int(px), int(py)) for px, py in pts], 1)
+
+
+_OBS_SHARD_MAT = {
+    "urn": "ceramic",
+    "crate": "wood",
+    "poop": "bone",
+    "barrier": "iron",
+    "turret": "iron",
+    "rock": "stone",
+    "tinted_rock": "stone",
+    "broken_wall": "stone",
+}
+
+
+def spawn_obstacle_shards(particles, x, y, kind="rock", count=8):
+    mat = _OBS_SHARD_MAT.get(str(kind or "rock").lower(), "stone")
+    for _ in range(max(1, int(count))):
+        ang = random.uniform(0.0, math.pi * 2.0)
+        spd = random.uniform(1.3, 4.1)
+        sz = random.uniform(3.2, 6.2)
+        life = random.randint(18, 30)
+        particles.append(ShardParticle(x, y, math.cos(ang) * spd, math.sin(ang) * spd, material=mat, size=sz, life=life))
+
+
 class RingParticle:
     def __init__(self, x, y, max_radius=44, color=(240, 240, 240), life=16, width=2):
         self.x = float(x)
@@ -574,7 +675,8 @@ class Projectile:
                     oy = self.y - ry
                     if ox * ox + oy * oy <= pad_r * pad_r:
                         if obs.kind in ("poop", "urn", "barrier", "turret", "broken_wall", "crate"):
-                            obs.damage(1)
+                            if obs.damage(1) and hasattr(room, "pending_shards"):
+                                room.pending_shards.append((obs.rect.centerx, obs.rect.centery, obs.kind))
                         if self.bounces_left > 0:
                             if abs(self.x - obs.rect.centerx) > abs(self.y - obs.rect.centery):
                                 self.vx = -self.vx
@@ -607,6 +709,19 @@ class Projectile:
         if self.coal:
             dmg *= 1.0 + min(1.4, self.traveled / 340.0)
         return dmg
+
+    def get_light_source(self):
+        if not self.alive:
+            return None
+        rad = 68.0 + self.radius * 4.5
+        alpha = 84
+        if self.holy or self.explosive or self.ambush:
+            rad += 34.0
+            alpha = 128
+        elif self.brimstone or self.vortex or self.chain_arc:
+            rad += 22.0
+            alpha = 108
+        return (self.x, self.y - float(getattr(self, "air_z", 0.0)), rad, alpha)
 
     def draw(self, screen):
         if not self.alive:
@@ -955,9 +1070,15 @@ class EnemyProjectile:
             for obs in room.obstacles:
                 if obs.alive and obs.blocks_shots and obs.rect.collidepoint(self.x, self.y):
                     if obs.kind in ("broken_wall", "crate", "barrier"):
-                        obs.damage(1)
+                        if obs.damage(1) and hasattr(room, "pending_shards"):
+                            room.pending_shards.append((obs.rect.centerx, obs.rect.centery, obs.kind))
                     self.alive = False
                     return
+
+    def get_light_source(self):
+        if not self.alive:
+            return None
+        return (self.x, self.y - self.air_z, max(54.0, self.radius * 7.5), 76)
 
     def draw(self, screen):
         if not self.alive:

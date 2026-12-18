@@ -142,7 +142,7 @@ class PortalClient:
         return bool(acc.get("is_guest", False) or acc.get("auth_type") == "guest")
 
     def _request(self, method: str, url: str, body: dict | None = None, token: str = "") -> tuple[int, dict]:
-        headers = {"Accept": "application/json", "User-Agent": "DarkVault-Client/2.4.0"}
+        headers = {"Accept": "application/json", "User-Agent": "DarkVault-Client/2.7.0"}
         data_bytes = None
         if body is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"

@@ -970,31 +970,42 @@ class Enemy:
 
             if shape in ("dash", "line", "beam"):
                 length = 330.0 if shape == "beam" else (145.0 if shape == "dash" else 220.0)
-                w = 11.0 if shape == "beam" else (9.0 if shape == "dash" else 4.0)
+                w = 12.0 if shape == "beam" else (10.0 if shape == "dash" else 4.0)
                 if shape in ("dash", "beam"):
                     p1 = (self.x + px * w, self.y + py * w)
                     p2 = (self.x - px * w, self.y - py * w)
                     p3 = (self.x + ux * length - px * w, self.y + uy * length - py * w)
                     p4 = (self.x + ux * length + px * w, self.y + uy * length + py * w)
                     pygame.draw.aalines(screen, col, True, [p1, p2, p3, p4])
-                    # Advancing charge bar inside warning lane
+                    # Advancing charge bar + lane directional chevrons
                     fill_len = length * prog
-                    pygame.draw.line(screen, (246, 246, 246), (int(self.x), int(self.y)), (int(self.x + ux * fill_len), int(self.y + uy * fill_len)), 2)
+                    pygame.draw.line(screen, (248, 248, 248), (int(self.x), int(self.y)), (int(self.x + ux * fill_len), int(self.y + uy * fill_len)), 2)
+                    for ci in range(3):
+                        cd = length * (0.28 + ci * 0.28)
+                        cx_c, cy_c = self.x + ux * cd, self.y + uy * cd
+                        c_pts = [(cx_c - ux * 6 + px * 6, cy_c - uy * 6 + py * 6), (cx_c + ux * 6, cy_c + uy * 6), (cx_c - ux * 6 - px * 6, cy_c - uy * 6 - py * 6)]
+                        pygame.draw.aalines(screen, (226, 226, 226) if cd <= fill_len else (120, 120, 120), False, c_pts)
                 else:
                     pygame.draw.aaline(screen, col, (self.x, self.y), (self.x + ux * length, self.y + uy * length))
+                    tx, ty = self.x + ux * length, self.y + uy * length
+                    pygame.draw.aalines(screen, col, True, [(tx, ty - 5), (tx + 5, ty), (tx, ty + 5), (tx - 5, ty)])
             elif shape == "circle":
                 tx, ty = self.telegraph_target if self.telegraph_target is not None else (self.x, self.y)
                 rad = 56 if self.enemy_type == "mortar_cultist" else 48
                 draw_aa_ring(screen, col, int(tx), int(ty), rad, 2)
-                inner_r = max(6, int(rad * (1.0 - 0.72 * prog)))
-                draw_aa_ring(screen, (244, 244, 244), int(tx), int(ty), inner_r, 1)
+                inner_r = max(6, int(rad * (1.0 - 0.76 * prog)))
+                draw_aa_ring(screen, (248, 248, 248), int(tx), int(ty), inner_r, 1)
+                pygame.draw.line(screen, col, (int(tx - 8), int(ty)), (int(tx + 8), int(ty)), 1)
+                pygame.draw.line(screen, col, (int(tx), int(ty - 8)), (int(tx), int(ty + 8)), 1)
                 if math.hypot(tx - self.x, ty - self.y) > 12.0:
                     pygame.draw.aaline(screen, (145, 145, 145), (self.x, self.y), (tx, ty))
             elif shape == "cross":
                 rot = (math.pi * 0.25) if (int(self.age) % 2 == 1 and self.enemy_type == "clot") else 0.0
                 for k in range(4):
                     a = rot + k * (math.pi * 0.5)
-                    pygame.draw.aaline(screen, col, (self.x, self.y), (self.x + math.cos(a) * 90.0, self.y + math.sin(a) * 90.0))
+                    ex, ey = self.x + math.cos(a) * 96.0, self.y + math.sin(a) * 96.0
+                    pygame.draw.aaline(screen, col, (self.x, self.y), (ex, ey))
+                    draw_aa_poly(screen, col, [(ex, ey - 4), (ex + 4, ey), (ex, ey + 4), (ex - 4, ey)])
             else:
                 rad = int(self.radius + 16 + 26 * prog)
                 draw_aa_ring(screen, col, int(self.x), int(self.y), rad, 2)
@@ -1045,6 +1056,8 @@ class Enemy:
 
         if self.shield_linked_timer > 0.0:
             draw_aa_ring(screen, (242, 242, 242), int(self.x), int(self.y - self.air_z), r + 6, 2)
+            hex_pts = [(self.x + math.cos(self.age * 0.6 + k * math.pi / 3.0) * (r + 10), self.y - self.air_z + math.sin(self.age * 0.6 + k * math.pi / 3.0) * (r + 10)) for k in range(6)]
+            pygame.draw.aalines(screen, (186, 186, 186), True, hex_pts)
 
         if self.tp_timer > 0.0 and self.tp_target is not None:
             # Faceted diamond teleport destination beacon (zero circles)
@@ -1065,6 +1078,18 @@ class Enemy:
             cy_b = self.y - r - 18
             chev = [(self.x - 5, cy_b + 3), (self.x, cy_b - 2), (self.x + 5, cy_b + 3)]
             pygame.draw.aalines(screen, (246, 246, 246), False, chev)
+
+        # Crisp monochrome status debuff indicators on enemy (poison / freeze / burn / charm)
+        dy_st = self.y - self.air_z
+        if getattr(self, "poison_timer", 0.0) > 0.0:
+            for k in range(2):
+                px_d = self.x - 6 + k * 12
+                py_d = dy_st - r - 6 - ((self.age * 3.0 + k * 3.0) % 6.0)
+                draw_aa_poly(screen, (196, 196, 196), [(px_d, py_d - 3), (px_d + 2.5, py_d), (px_d, py_d + 3), (px_d - 2.5, py_d)])
+        if getattr(self, "freeze_timer", 0.0) > 0.0:
+            draw_aa_poly(screen, (242, 242, 242), [(self.x - r * 0.6, dy_st + 8), (self.x + r * 0.6, dy_st + 8), (self.x + r * 0.4, dy_st - r * 0.4), (self.x - r * 0.4, dy_st - r * 0.4)])
+        if getattr(self, "burn_timer", 0.0) > 0.0:
+            draw_aa_poly(screen, (248, 248, 248), [(self.x, dy_st - r - 14), (self.x + 4, dy_st - r - 7), (self.x, dy_st - r - 4), (self.x - 4, dy_st - r - 7)])
 
         if self.hp < self.max_hp:
             hover_y = (-6.0 + math.sin(self.age * 2.0) * 3.0) if self.flying else math.sin(self.age * 1.8) * 1.1

@@ -65,8 +65,8 @@ class TestAlpha24PortalAndWorkflow(_IsolatedDataMixin, unittest.TestCase):
         self.assertEqual(preflight["missing"], [])
         self.assertIn("GAME/portal_client.py", preflight["present"])
         self.assertIn("GAME/main.py", preflight["present"])
-        self.assertEqual(build_common.APP_VERSION_DISPLAY, "Alpha 2.4")
-        self.assertEqual(build_common.APP_VERSION_SEMVER, "2.4.0")
+        self.assertEqual(build_common.APP_VERSION_DISPLAY, "Alpha 2.7")
+        self.assertEqual(build_common.APP_VERSION_SEMVER, "2.7.0")
 
         with tempfile.TemporaryDirectory() as td:
             # Missing artifact raises

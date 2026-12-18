@@ -922,13 +922,24 @@ class LightingSystem:
                 m_pulse = 0.88 + 0.12 * math.sin(q_t * 0.11)
                 self._blit_light(mon.x, mon.y - 8, 180.0 * m_pulse, 158)
 
+        for tot in getattr(room, "combat_totems", ()):
+            if getattr(tot, "alive", False):
+                t_pulse = 0.85 + 0.15 * math.sin(q_t * 0.27 + getattr(tot, "x", 0.0) * 0.03)
+                self._blit_light(tot.x, tot.y - 6, 130.0 + 35.0 * t_pulse, int(138 * (0.85 + 0.15 * t_pulse)))
+
+        altar_pos = getattr(room, "oath_altar_pos", None)
+        if altar_pos is not None:
+            ax_p, ay_p = altar_pos
+            a_pulse = 0.90 + 0.10 * math.sin(q_t * 0.14)
+            self._blit_light(ax_p, ay_p - 6, 146.0 * a_pulse, int(122 * a_pulse))
+
         for ped in room.pedestals:
             if ped.alive:
                 self._blit_light(ped.x, ped.y - 8, 130.0, 116)
 
         if extra_lights:
             for lx, ly, lrad, lalpha in extra_lights:
-                self._blit_light(lx, ly, max(85.0, lrad * 1.25), int(clamp(lalpha * 0.74, 40, 175)))
+                self._blit_light(lx, ly, max(85.0, lrad * 1.25), int(clamp(lalpha * 0.78, 42, 195)))
 
         if cfg.get("vignette", True):
             vig_mult = float(cfg.get("vignette_mult", 1.0))
@@ -983,6 +994,15 @@ class LightingSystem:
             for ped in getattr(room, "pedestals", ()):
                 if ped.alive:
                     screen.blit(m_bloom, (int(round(ped.x - hw_m)), int(round(ped.y - 10 - hh_m))), special_flags=add_flag)
+            t_bloom = _bloom_light_surf(42, 20)
+            hw_t, hh_t = t_bloom.get_width() * 0.5, t_bloom.get_height() * 0.5
+            for tot in getattr(room, "combat_totems", ()):
+                if getattr(tot, "alive", False):
+                    screen.blit(t_bloom, (int(round(tot.x - hw_t)), int(round(tot.y - 6 - hh_t))), special_flags=add_flag)
+            altar_pos = getattr(room, "oath_altar_pos", None)
+            if altar_pos is not None:
+                ax_p, ay_p = altar_pos
+                screen.blit(t_bloom, (int(round(ax_p - hw_t)), int(round(ay_p - 6 - hh_t))), special_flags=add_flag)
 
         if cfg.get("god_rays", False) and self._is_ultra_pc() and not preview_mode:
             add_flag = _blend_add_flag()

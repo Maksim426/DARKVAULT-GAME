@@ -1863,9 +1863,19 @@ class LoreMonolith:
     def draw(self, screen):
         if not self.alive:
             return
-        sh = get_shadow_surf(44, 16, 128)
+        sh = get_shadow_surf(48, 18, 134)
         screen.blit(sh, (int(round(self.x - sh.get_width() * 0.5)), int(round(self.y + 18 - sh.get_height() * 0.5))))
+        # Etched floor altar ring + floating orbital rune shards
+        ring_lum = 210 if self.activated else 118
+        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), int(round(self.x)), int(round(self.y + 14)), 24, 1)
         draw_npc_visual(screen, "lore_monolith", self.x, self.y, scale=1.0, age=self.age, activated=self.activated)
+        shard_cnt = 4 if self.activated else 2
+        for si in range(shard_cnt):
+            ang = self.age * (0.95 if self.activated else 0.55) + si * (2.0 * math.pi / shard_cnt)
+            sx = self.x + math.cos(ang) * 20.0
+            sy = (self.y - 10.0) + math.sin(ang) * 8.0 + math.sin(self.age * 1.8 + si) * 2.5
+            s_lum = 248 if self.activated else 188
+            draw_aa_poly(screen, (s_lum, s_lum, s_lum), [(sx, sy - 3.5), (sx + 2.6, sy), (sx, sy + 3.5), (sx - 2.6, sy)])
 
 
 class MysticalNPC:
@@ -2274,18 +2284,27 @@ class SacrificeSpike:
         return None
 
     def draw(self, screen):
-        cached = _SACRIFICE_CACHE.get(0)
+        cached = _SACRIFICE_CACHE.get(1)
         if cached is None:
-            gl = get_glow_surf(36, 224, 48)
-            sz = max(76, gl.get_width())
+            gl = get_glow_surf(42, 224, 54)
+            sz = max(96, gl.get_width())
             surf = pygame.Surface((sz, sz), pygame.SRCALPHA)
             cx = cy = sz // 2
             surf.blit(gl, (cx - gl.get_width() // 2, cy - gl.get_height() // 2))
-            draw_aa_ring(surf, (186, 186, 186, 255), cx, cy, 26, 2)
+            # Carved octagonal Oath & Sacrifice Altar dais with drainage rune channels
+            oct_out = [(cx + math.cos(math.pi / 8 + i * math.pi / 4) * 38, cy + math.sin(math.pi / 8 + i * math.pi / 4) * 34) for i in range(8)]
+            oct_in = [(cx + math.cos(math.pi / 8 + i * math.pi / 4) * 31, cy + math.sin(math.pi / 8 + i * math.pi / 4) * 28) for i in range(8)]
+            draw_aa_poly(surf, (18, 18, 18, 245), oct_out)
+            draw_aa_poly(surf, (62, 62, 62, 245), oct_in)
+            pygame.draw.aalines(surf, (168, 168, 168, 255), True, oct_in)
+            for k in range(8):
+                a = k * (math.pi / 4.0)
+                pygame.draw.line(surf, (24, 24, 24, 235), (int(cx + math.cos(a) * 16), int(cy + math.sin(a) * 16)), (int(cx + math.cos(a) * 31), int(cy + math.sin(a) * 28)), 2)
+            draw_aa_ring(surf, (206, 206, 206, 255), cx, cy, 26, 2)
             spr = _get_obstacle_sprite("spike", 48, 220, 48)
             surf.blit(spr, (cx - 24, cy - 24))
             cached = _finalize_alpha_surf(surf)
-            _SACRIFICE_CACHE[0] = cached
+            _SACRIFICE_CACHE[1] = cached
         screen.blit(cached, (int(self.x - cached.get_width() // 2), int(self.y - cached.get_height() // 2)))
 
 
@@ -2419,6 +2438,7 @@ class Room:
         self.benches = []
         self.floor_hazards = []
         self.combat_totems = []
+        self.pending_shards = []
         self.sacrifice_spike = None
         self.dice_floor = None
         self.trapdoor_rect = None
@@ -2925,6 +2945,13 @@ class Room:
         pygame.draw.line(surf, hi_brick, (arena.x, arena.y - 3), (arena.right, arena.y - 3), 1)
         pygame.draw.line(surf, mortar, (arena.x, arena.y - 1), (arena.right, arena.y - 1), 2)
 
+        # Recessed gothic blind-arches along upper parapet wall
+        for ax in range(arena.x + 150, arena.right - 130, 220):
+            arch_rc = pygame.Rect(ax - 16, outer_rect.y + 8, 32, max(12, arena.y - outer_rect.y - 14))
+            pygame.draw.rect(surf, mortar, arch_rc, border_top_left_radius=12, border_top_right_radius=12, border_bottom_left_radius=2, border_bottom_right_radius=2)
+            pygame.draw.rect(surf, (max(6, wall_top[0] - 10), max(6, wall_top[1] - 10), max(6, wall_top[2] - 10)), arch_rc.inflate(-4, -4), border_top_left_radius=10, border_top_right_radius=10)
+            pygame.draw.line(surf, hi_brick, (arch_rc.left + 3, arch_rc.bottom - 2), (arch_rc.right - 3, arch_rc.bottom - 2), 1)
+
         for sx in (arena.x - 36, arena.right):
             for by in range(arena.y, arena.bottom - 8, 28):
                 shade = int(clamp(wall[0] + self.rng.randint(4, 16), 10, 210))
@@ -2939,15 +2966,30 @@ class Room:
             pygame.draw.rect(surf, (shade, shade, shade), (bx + 1, arena.bottom + 2, 50, 32), border_radius=2)
             pygame.draw.line(surf, hi_brick, (bx + 2, arena.bottom + 3), (bx + 48, arena.bottom + 3), 1)
             pygame.draw.line(surf, mortar, (bx + 2, arena.bottom + 32), (bx + 48, arena.bottom + 32), 1)
+            if self.rng.random() < 0.25:
+                pygame.draw.line(surf, mortar, (bx + 12, arena.bottom + 8), (bx + 32, arena.bottom + 24), 1)
+
+        # Corner pilaster buttresses framing all 4 chamber corners
+        for cx_p, cy_p in (
+            (arena.left - 34, arena.top - 42),
+            (arena.right - 2, arena.top - 42),
+            (arena.left - 34, arena.bottom - 2),
+            (arena.right - 2, arena.bottom - 2),
+        ):
+            pil = pygame.Rect(cx_p, cy_p, 36, 44)
+            pygame.draw.rect(surf, mortar, pil, border_radius=4)
+            pygame.draw.rect(surf, wall_top, pil.inflate(-6, -6), border_radius=3)
+            pygame.draw.rect(surf, hi_brick, pil.inflate(-10, -10), 1, border_radius=2)
 
         # Wrought-iron wall rivets & decorative brackets
         for rx in range(arena.x + 96, arena.right - 72, 168):
             draw_aa_circle(surf, mortar, rx, outer_rect.y + 22, 4)
             draw_aa_circle(surf, hi_brick, rx - 1, outer_rect.y + 21, 2)
 
-        if self.floor_level >= 3:
-            for cx_link in range(arena.x + 120, arena.right - 80, 210):
-                for cy_link in range(outer_rect.y + 8, arena.y - 2, 7):
+        if self.floor_level >= 2 or self.room_type in ("boss", "sacrifice", "devil", "curse"):
+            for cx_link in range(arena.x + 120, arena.right - 80, 195):
+                chain_len = arena.y - 2 if self.rng.random() < 0.5 else arena.y - 10
+                for cy_link in range(outer_rect.y + 8, chain_len, 7):
                     pygame.draw.circle(surf, (66, 66, 66), (cx_link, cy_link), 3, 1)
 
         if self.room_type == "shop":
@@ -2957,6 +2999,126 @@ class Room:
                 pygame.draw.polygon(surf, (42, 42, 42), pts, 1)
 
         pygame.draw.rect(surf, trim, outer_rect, 2, border_radius=12)
+
+    def _draw_mode_floor_rune(self, surf, arena, base_lum):
+        mode = str(getattr(self, "game_mode", "classic") or "classic")
+        cx, cy = arena.centerx, arena.centery
+        l_dark = max(8, base_lum - 16)
+        l_mid = min(226, base_lum + 18)
+        l_hi = min(236, base_lum + 30)
+        c_d = (l_dark, l_dark, l_dark)
+        c_m = (l_mid, l_mid, l_mid)
+        c_h = (l_hi, l_hi, l_hi)
+
+        if mode == "pact_run":
+            # Oath scale diamond & dual sworn rings
+            draw_aa_ring(surf, c_m, cx, cy, 114, 1)
+            pygame.draw.line(surf, c_m, (cx - 46, cy - 16), (cx + 46, cy - 16), 2)
+            pygame.draw.line(surf, c_m, (cx, cy - 38), (cx, cy + 34), 2)
+            for sx in (-46, 46):
+                pygame.draw.polygon(surf, c_m, [(cx + sx, cy - 16), (cx + sx - 12, cy + 8), (cx + sx + 12, cy + 8)], 1)
+        elif mode == "dark_trial":
+            # Interlocking judgment diamond + four directional execution chevrons
+            draw_aa_ring(surf, c_d, cx, cy, 122, 1)
+            pygame.draw.polygon(surf, c_m, [(cx, cy - 92), (cx + 92, cy), (cx, cy + 92), (cx - 92, cy)], 1)
+            for k in range(4):
+                a = k * (math.pi * 0.5)
+                pygame.draw.line(surf, c_h, (int(cx + math.cos(a) * 44), int(cy + math.sin(a) * 44)), (int(cx + math.cos(a) * 84), int(cy + math.sin(a) * 84)), 2)
+        elif mode == "symbiosis":
+            # Twin interlocking vesica rings
+            draw_aa_ring(surf, c_m, cx - 34, cy, 62, 1)
+            draw_aa_ring(surf, c_m, cx + 34, cy, 62, 1)
+            draw_aa_ring(surf, c_d, cx, cy, 108, 1)
+        elif mode == "abyss_echo":
+            # Tilted concentric anomaly fracture diamonds
+            for r_sz, col in ((118, c_d), (88, c_m), (56, c_h)):
+                pts = [(cx + math.cos(i * math.pi / 2 + 0.35) * r_sz, cy + math.sin(i * math.pi / 2 + 0.35) * r_sz) for i in range(4)]
+                pygame.draw.aalines(surf, col, True, pts)
+        elif mode == "fading_light":
+            draw_aa_ring(surf, c_m, cx, cy, 94, 1)
+            for k in range(8):
+                a = k * (math.pi / 4.0)
+                pygame.draw.line(surf, c_m if k % 2 == 0 else c_d, (int(cx + math.cos(a) * 30), int(cy + math.sin(a) * 30)), (int(cx + math.cos(a) * 90), int(cy + math.sin(a) * 90)), 1)
+        elif mode == "vampire_pact":
+            draw_aa_ring(surf, c_d, cx, cy, 102, 1)
+            pygame.draw.polygon(surf, c_m, [(cx, cy - 64), (cx + 42, cy), (cx, cy + 64), (cx - 42, cy)], 1)
+        elif mode in ("chaos", "endless_abyss", "boss_rush"):
+            draw_aa_ring(surf, c_m, cx, cy, 112, 1)
+            for k in range(6):
+                a = k * (math.pi / 3.0)
+                pygame.draw.line(surf, c_d, (int(cx + math.cos(a) * 36), int(cy + math.sin(a) * 36)), (int(cx + math.cos(a) * 110), int(cy + math.sin(a) * 110)), 1)
+
+        # Corner floor sigil runes anchored near the 4 torches
+        for tx, ty in self.torch_positions:
+            sx = tx + (34 if tx < cx else -34)
+            sy = ty + (28 if ty < cy else -28)
+            pygame.draw.polygon(surf, c_d, [(sx, sy - 10), (sx + 10, sy), (sx, sy + 10), (sx - 10, sy)], 1)
+            draw_aa_circle(surf, c_m, sx, sy, 2.2)
+
+    def _draw_oath_altar_plinth(self, surf, x, y, base_lum):
+        l_dark = max(8, base_lum - 20)
+        l_mid = min(228, base_lum + 14)
+        l_hi = min(244, base_lum + 32)
+        cx, cy = int(x), int(y)
+        oct_o = [(cx + math.cos(math.pi / 8 + i * math.pi / 4) * 52, cy + math.sin(math.pi / 8 + i * math.pi / 4) * 40) for i in range(8)]
+        oct_i = [(cx + math.cos(math.pi / 8 + i * math.pi / 4) * 38, cy + math.sin(math.pi / 8 + i * math.pi / 4) * 28) for i in range(8)]
+        draw_aa_poly(surf, (l_dark, l_dark, l_dark), oct_o)
+        pygame.draw.aalines(surf, (l_hi, l_hi, l_hi), True, oct_o)
+        draw_aa_poly(surf, (base_lum, base_lum, base_lum), oct_i)
+        pygame.draw.aalines(surf, (l_mid, l_mid, l_mid), True, oct_i)
+        # Carved oath chalice rune & corner wax candle stubs
+        pygame.draw.line(surf, (l_hi, l_hi, l_hi), (cx - 12, cy), (cx + 12, cy), 1)
+        pygame.draw.line(surf, (l_hi, l_hi, l_hi), (cx, cy - 12), (cx, cy + 12), 1)
+        for ox, oy in ((-34, -22), (34, -22), (-34, 22), (34, 22)):
+            draw_aa_circle(surf, (l_dark, l_dark, l_dark), cx + ox, cy + oy, 4)
+            draw_aa_circle(surf, (l_hi, l_hi, l_hi), cx + ox, cy + oy, 2)
+
+    def _draw_floor_debris(self, surf, arena, base_lum):
+        lo = max(8, base_lum - 20)
+        mid = max(14, base_lum - 8)
+        hi = min(232, base_lum + 18)
+        # 1. Scattered masonry shards & rubble clusters
+        rubble_cnt = self.rng.randint(10, 18)
+        for _ in range(rubble_cnt):
+            rx = self.rng.randint(arena.left + 26, arena.right - 26)
+            ry = self.rng.randint(arena.top + 24, arena.bottom - 24)
+            if abs(rx - arena.centerx) < 88 and abs(ry - arena.centery) < 68:
+                continue
+            for _sub in range(self.rng.randint(1, 3)):
+                px = rx + self.rng.randint(-10, 10)
+                py = ry + self.rng.randint(-8, 8)
+                sz = self.rng.randint(2, 5)
+                pts = [(px, py - sz), (px + sz, py), (px - 1, py + sz - 1), (px - sz, py + 1)]
+                draw_aa_poly(surf, (lo, lo, lo), pts)
+                pygame.draw.line(surf, (hi, hi, hi), (px - sz + 1, py), (px, py - sz + 1), 1)
+
+        # 2. Atmospheric bone splinters & rusted links in battle/deep/sacrifice rooms
+        if self.room_type in ("normal", "boss", "sacrifice", "devil", "curse", "secret") or self.floor_level >= 2:
+            bone_cnt = self.rng.randint(4, 9)
+            for _ in range(bone_cnt):
+                bx = self.rng.randint(arena.left + 40, arena.right - 40)
+                by = self.rng.randint(arena.top + 36, arena.bottom - 36)
+                ang = self.rng.uniform(0.0, math.pi)
+                blen = self.rng.uniform(5.0, 11.0)
+                ex = bx + math.cos(ang) * blen
+                ey = by + math.sin(ang) * blen
+                pygame.draw.line(surf, (lo, lo, lo), (int(bx) + 1, int(by) + 1), (int(ex) + 1, int(ey) + 1), 2)
+                pygame.draw.line(surf, (hi, hi, hi), (int(bx), int(by)), (int(ex), int(ey)), 2)
+
+        # 3. Fallen floor chain links & ash scorch stains near room corners
+        for cx_c, cy_c in (
+            (arena.left + 58, arena.top + 48),
+            (arena.right - 58, arena.top + 48),
+            (arena.left + 58, arena.bottom - 48),
+            (arena.right - 58, arena.bottom - 48),
+        ):
+            if self.rng.random() < 0.65:
+                draw_aa_ellipse(surf, (lo, lo, lo), cx_c, cy_c, self.rng.randint(14, 24), self.rng.randint(8, 14))
+            if self.rng.random() < 0.55:
+                for li in range(4):
+                    lx = cx_c + li * 6 - 9
+                    ly = cy_c + (li % 2) * 3 - 2
+                    pygame.draw.ellipse(surf, (mid, mid, mid), (lx, ly, 7, 4), 1)
 
     def _draw_floor_masonry(self, surf, arena, fa, fb):
         mortar_col = (max(6, fb[0] - 18), max(6, fb[1] - 18), max(6, fb[2] - 18))
@@ -2986,21 +3148,35 @@ class Room:
                     dy_n = abs((y + th * 0.5) - arena.centery) / max(1.0, arena.h * 0.5)
                     rad_n = min(1.0, math.hypot(dx_n, dy_n) * 0.78)
                     center_lift = int(round(10.0 * (1.0 - rad_n * rad_n)))
-                    jitter = self.rng.randint(-7, 8)
+                    jitter = self.rng.randint(-9, 10)
                     lum = int(clamp(base_lum + jitter + center_lift, 16, 224))
                     rad_corner = 9 if style == "cobbled" else (2 if style == "obsidian" else 4)
-                    # Main stone slab + recessed inner bevel relief
+                    # Main stone slab + multi-layered relief variant
                     pygame.draw.rect(surf, (lum, lum, lum), (sx + 1, y + 1, tw - 2, th - 2), border_radius=rad_corner)
-                    hi = min(238, lum + 13)
-                    lo = max(6, lum - 15)
+                    hi = min(238, lum + 14)
+                    lo = max(6, lum - 16)
                     mid_hi = min(232, lum + 6)
+                    variant_roll = self.rng.random()
+                    if variant_roll < 0.08 and tw > 34 and th > 24:
+                        # Recessed iron floor drainage grate tile
+                        gr = pygame.Rect(sx + 8, y + 6, tw - 16, th - 12)
+                        pygame.draw.rect(surf, (max(8, lum - 20), max(8, lum - 20), max(8, lum - 20)), gr, border_radius=2)
+                        for gx in range(gr.left + 5, gr.right - 3, 7):
+                            pygame.draw.line(surf, (lo, lo, lo), (gx, gr.top + 2), (gx, gr.bottom - 2), 2)
+                        pygame.draw.rect(surf, (hi, hi, hi), gr, 1, border_radius=2)
+                    elif variant_roll < 0.24 and tw > 28 and th > 20:
+                        # Double-beveled inset stone slab
+                        pygame.draw.rect(surf, (max(8, lum - 6), max(8, lum - 6), max(8, lum - 6)), (sx + 5, y + 5, tw - 10, th - 10), border_radius=2)
+                        pygame.draw.rect(surf, (mid_hi, mid_hi, mid_hi), (sx + 5, y + 5, tw - 10, th - 10), 1, border_radius=2)
+                    elif variant_roll < 0.36 and tw > 24 and th > 18:
+                        # Soot / moss corner weathering smudge
+                        sm = (max(8, lum - 12), max(8, lum - 12), max(8, lum - 12))
+                        pygame.draw.polygon(surf, sm, [(sx + 2, y + 2), (sx + min(18, tw // 2), y + 2), (sx + 2, y + min(14, th // 2))])
                     if style == "catacomb" and tw > 26 and th > 20:
                         pygame.draw.rect(surf, (max(8, lum - 6), max(8, lum - 6), max(8, lum - 6)), (sx + 6, y + 6, tw - 12, th - 12), 1, border_radius=2)
                     elif style == "obsidian" and tw > 22 and th > 18:
-                        # Sharp glassy basalt facet highlight
                         pygame.draw.line(surf, (hi, hi, hi), (sx + 4, y + th - 6), (sx + tw - 8, y + 4), 1)
                     elif style == "abyss" and tw > 30 and th > 22 and self.rng.random() < 0.22:
-                        # Subtle etched ancient temple notch
                         mx_t, my_t = sx + tw // 2, y + th // 2
                         pygame.draw.line(surf, (lo, lo, lo), (mx_t - 6, my_t), (mx_t + 6, my_t), 1)
                         pygame.draw.line(surf, (mid_hi, mid_hi, mid_hi), (mx_t, my_t - 5), (mx_t, my_t + 5), 1)
@@ -3018,19 +3194,18 @@ class Room:
                             pygame.draw.rect(surf, (fl, fl, fl), (fx, fy, 2, 1))
 
                     roll = self.rng.random()
-                    if roll < 0.30 and tw > 16 and th > 14:
+                    if roll < 0.34 and tw > 16 and th > 14:
                         cx1 = sx + self.rng.randint(6, max(7, tw - 10))
                         cy1 = y + self.rng.randint(6, max(7, th - 9))
                         cx2 = int(clamp(cx1 + self.rng.randint(-15, 15), sx + 3, sx + tw - 4))
                         cy2 = int(clamp(cy1 + self.rng.randint(-10, 10), y + 3, y + th - 4))
                         pygame.draw.line(surf, (lo, lo, lo), (cx1, cy1), (cx2, cy2), 1)
                         pygame.draw.line(surf, (mid_hi, mid_hi, mid_hi), (cx1, max(y + 2, cy1 - 1)), (cx2, max(y + 2, cy2 - 1)), 1)
-                        if self.rng.random() < 0.48:
+                        if self.rng.random() < 0.52:
                             cx3 = int(clamp(cx2 + self.rng.randint(-8, 8), sx + 3, sx + tw - 4))
                             cy3 = int(clamp(cy2 + self.rng.randint(-6, 6), y + 3, y + th - 4))
                             pygame.draw.line(surf, (lo, lo, lo), (cx2, cy2), (cx3, cy3), 1)
-                    elif roll < 0.40 and tw > 24 and th > 16:
-                        # Tiny weathered pebble / mortar chip
+                    elif roll < 0.46 and tw > 24 and th > 16:
                         px = sx + self.rng.randint(6, tw - 8)
                         py = y + self.rng.randint(6, th - 8)
                         pygame.draw.circle(surf, (lo, lo, lo), (px, py), 2)
@@ -3047,6 +3222,9 @@ class Room:
         except Exception:
             pass
 
+        self._draw_floor_debris(surf, arena, base_lum)
+        self._draw_mode_floor_rune(surf, arena, base_lum)
+
         for m in self.machines:
             if getattr(m, "kind", "") == "computer_terminal":
                 pad = pygame.Rect(int(m.x) - 38, int(m.y) - 24, 76, 56)
@@ -3055,6 +3233,13 @@ class Room:
                 wall_y = arena.top if (m.y - arena.top) < (arena.bottom - m.y) else arena.bottom
                 pygame.draw.line(surf, (max(8, base_lum - 22), max(8, base_lum - 22), max(8, base_lum - 22)), (int(m.x), int(m.y)), (int(m.x), int(wall_y)), 3)
                 pygame.draw.line(surf, (min(180, base_lum + 14), min(180, base_lum + 14), min(180, base_lum + 14)), (int(m.x), int(m.y)), (int(m.x), int(wall_y)), 1)
+
+        # Oath & Sanctuary Altar floor plinths beneath mystical NPCs / monoliths / sacrifice shrines
+        if self.room_type in ("sacrifice", "library", "devil") or getattr(self, "game_mode", "classic") == "pact_run":
+            for mon in getattr(self, "monoliths", ()):
+                self._draw_oath_altar_plinth(surf, mon.x, mon.y + 8, base_lum)
+        for npc in getattr(self, "mystical_npcs", ()):
+            self._draw_oath_altar_plinth(surf, npc.x, npc.y + 10, base_lum)
 
         if self.room_type == "start":
             # Carved monochrome compass rose medallion in the center of the starting chamber

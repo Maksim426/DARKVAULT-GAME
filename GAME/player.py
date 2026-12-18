@@ -8,6 +8,7 @@ from bullet import (
     RingParticle,
     ShellCasingParticle,
     SplashParticle,
+    spawn_obstacle_shards,
 )
 from combat_core import ComboTracker
 from hero_visuals import (
@@ -196,6 +197,7 @@ class Player:
 
         self.shoot_cd = 0.0
         self.shoot_anim = 0.0
+        self.cast_anim = 0.0
         self.recoil_bloom = 0.0
         self.pending_camera_kick = 0.0
         self.burst_count = 0
@@ -1208,6 +1210,7 @@ class Player:
                     e.take_damage(4.0)
 
         self.active_charge = 0
+        self.cast_anim = 18.0
         self.last_active_status = ("ok", iid)
         self.scale_vel += 0.14
         play_sound("pickup")
@@ -1469,9 +1472,7 @@ class Player:
                         obstacles_broken += 1
                         if obs.kind == "turret":
                             turrets_broken += 1
-                        for _ in range(6):
-                            pa = random.uniform(0.0, math.pi * 2.0)
-                            particles.append(SplashParticle(obs.rect.centerx, obs.rect.centery, math.cos(pa) * 2.4, math.sin(pa) * 2.4, (210, 210, 210), 3, 16))
+                        spawn_obstacle_shards(particles, obs.rect.centerx, obs.rect.centery, obs.kind, count=7)
 
         if enemies_hit > 0:
             play_sound("melee_hit", min_interval=0.05)
@@ -1765,6 +1766,8 @@ class Player:
             self.shoot_cd = max(0.0, self.shoot_cd - dt)
         if self.shoot_anim > 0:
             self.shoot_anim = max(0.0, self.shoot_anim - dt)
+        if getattr(self, "cast_anim", 0.0) > 0:
+            self.cast_anim = max(0.0, self.cast_anim - dt)
         if self.recoil_bloom > 0.0:
             recover_rate = 0.0085 if self.shoot_cd <= 0.0 else 0.0018
             self.recoil_bloom = max(0.0, self.recoil_bloom - recover_rate * dt)
@@ -1828,11 +1831,13 @@ class Player:
         self.scale_x = clamp(self.scale_x, 0.78, 1.24)
         self.scale_y = 2.0 - self.scale_x
 
-        # Smooth animation state machine: hurt > dash > attack > move > idle
+        # Smooth animation state machine: hurt > dash > cast > attack > move > idle
         if self.hurt_flash > 0.0:
             next_state = "hurt"
         elif self.dash_timer > 0.0:
             next_state = "dash"
+        elif getattr(self, "cast_anim", 0.0) > 0.0:
+            next_state = "cast"
         elif self.shoot_anim > 0.0 or self.melee_slash_timer > 0.0:
             next_state = "attack"
         elif (abs(mx) + abs(my) > 0.05) or (abs(self.vx) + abs(self.vy) > 0.35):
@@ -2083,6 +2088,26 @@ class Player:
             pulse_r = 21 + int(math.sin(self.idle_phase * 2.5) * 2)
             draw_aa_ring(screen, (176, 176, 176), self.x, self.y - 4 - self.air_z, pulse_r, 1)
 
+        # Active combat debuff indicators (snared / sealed / inverted / blind)
+        if getattr(self, "snared_timer", 0.0) > 0.0:
+            sr = 18
+            draw_aa_ring(screen, (214, 214, 214), int(self.x), int(self.y + 13), sr, 1)
+            for k in range(4):
+                ang = k * (math.pi * 0.5) + self.idle_phase * 0.4
+                sx, sy = self.x + math.cos(ang) * sr, self.y + 13 + math.sin(ang) * (sr * 0.65)
+                draw_aa_poly(screen, (242, 242, 242), [(sx, sy - 3), (sx + 3, sy), (sx, sy + 3), (sx - 3, sy)])
+        if getattr(self, "sealed_timer", 0.0) > 0.0:
+            cy_s = self.y - 34 - self.air_z
+            pygame.draw.aalines(screen, (244, 244, 244), True, [(self.x - 5, cy_s - 4), (self.x + 5, cy_s - 4), (self.x + 5, cy_s + 4), (self.x - 5, cy_s + 4)])
+            pygame.draw.line(screen, (244, 244, 244), (int(self.x - 4), int(cy_s - 4)), (int(self.x + 4), int(cy_s + 4)), 1)
+        if getattr(self, "inverted_timer", 0.0) > 0.0:
+            cy_i = self.y - 34 - self.air_z
+            pygame.draw.aalines(screen, (226, 226, 226), False, [(self.x - 7, cy_i - 2), (self.x - 3, cy_i + 3), (self.x + 1, cy_i - 2)])
+            pygame.draw.aalines(screen, (226, 226, 226), False, [(self.x - 1, cy_i + 2), (self.x + 3, cy_i - 3), (self.x + 7, cy_i + 2)])
+        if getattr(self, "blind_timer", 0.0) > 0.0:
+            draw_aa_ring(screen, (148, 148, 148), int(self.x), int(self.y - 16 - self.air_z), 10, 1)
+            pygame.draw.line(screen, (238, 238, 238), (int(self.x - 8), int(self.y - 22 - self.air_z)), (int(self.x + 8), int(self.y - 10 - self.air_z)), 1)
+
         body_lum = gray(self.hero["color_body"])[0]
         cloak_lum = gray(self.hero["color_cloak"])[0]
         acc_lum = gray(self.hero["color_accent"])[0]
@@ -2091,7 +2116,9 @@ class Player:
             cloak_lum = max(24, int(cloak_lum * 0.42))
             acc_lum = max(48, int(acc_lum * 0.50))
         if self.hurt_flash > 0:
-            body_lum = cloak_lum = 250
+            body_lum = 252
+            cloak_lum = 248
+            acc_lum = 254
 
         gscale = 1.28 if self.has_effect("giant") else 1.0
         moving = abs(self.vx) + abs(self.vy) > 0.35
@@ -2102,7 +2129,7 @@ class Player:
         dy = self.y + hover - self.air_z
 
         if not blink:
-            atk_p = max(self.shoot_anim / 10.0, self.melee_slash_timer / 10.0)
+            atk_p = max(self.shoot_anim / 10.0, self.melee_slash_timer / 10.0, getattr(self, "cast_anim", 0.0) / 18.0)
             draw_humanoid_hero(
                 screen,
                 self.hero_id,
@@ -2128,6 +2155,9 @@ class Player:
                 air_z=self.air_z,
                 show_weapon=True,
             )
+            if self.hurt_flash > 0.0:
+                hf = clamp(self.hurt_flash / 12.0, 0.0, 1.0)
+                draw_aa_ring(screen, (254, 254, 254), self.x, dy - 4.0, max(12, int(round((22.0 + (1.0 - hf) * 14.0) * gscale))), 2)
 
         if self.hero_id == "lilith" or self.incubus_count > 0:
             ix, iy = self.incubus_pos

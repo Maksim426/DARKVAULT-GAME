@@ -24,7 +24,7 @@ from build_common import (
 )
 
 LINUX_DIST_DIR = os.path.join(DIST_ROOT, "linux")
-PACKAGE_VERSION = "2.4.0~alpha"
+PACKAGE_VERSION = "2.7.0~alpha"
 
 INSTALLER_HEADER = r"""#!/usr/bin/env bash
 set -euo pipefail
@@ -302,7 +302,7 @@ def render_desktop_entry(exec_cmd: str = "DarkVault", icon_name: str = "darkvaul
         "StartupNotify=true",
         "StartupWMClass=DarkVault",
         "X-Publisher=WeaveNode Lab",
-        "X-AppImage-Version=2.4.0-alpha",
+        "X-AppImage-Version=2.7.0-alpha",
     ])
     return "\n".join(lines) + "\n"
 
@@ -467,7 +467,7 @@ def stage_deb_root(
         f"Architecture: {deb_arch}\n"
         f"Installed-Size: {installed_kb}\n"
         "Maintainer: WeaveNode Lab <noreply@weavenodelab.dev>\n"
-        "Description: DarkVault Alpha 2.4 - monochrome noir roguelike dungeon crawler\n"
+        "Description: DarkVault Alpha 2.7 - monochrome noir roguelike dungeon crawler\n"
         " Procedural monochrome noir roguelike with dynamic 2D lighting,\n"
         " 22 heroes, 123 artifacts, 66 bosses, LAN co-op, and mod editor.\n"
     )

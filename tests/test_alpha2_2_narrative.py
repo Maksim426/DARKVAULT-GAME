@@ -307,10 +307,10 @@ class Alpha22NarrativeSystemsTests(_IsolatedDataMixin, unittest.TestCase):
         game.dialogue_scene.close()
 
         # Version parity
-        self.assertEqual(settings.GAME_VERSION, "Alpha 2.4")
-        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.4.0")
-        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.4")
-        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.4")
+        self.assertEqual(settings.GAME_VERSION, "Alpha 2.7")
+        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.7.0")
+        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.7")
+        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.7")
 
 
 if __name__ == "__main__":

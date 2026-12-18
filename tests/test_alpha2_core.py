@@ -55,13 +55,13 @@ class Alpha2CoreAndStabilizationTests(_IsolatedDataMixin, unittest.TestCase):
 
     def test_alpha2_branding_and_author(self):
         self.assertEqual(settings.APP_AUTHOR, "WeaveNode Lab")
-        self.assertEqual(settings.GAME_VERSION, "Alpha 2.4")
-        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.4.0")
-        self.assertIn("Alpha 2.4", settings.TITLE)
+        self.assertEqual(settings.GAME_VERSION, "Alpha 2.7")
+        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.7.0")
+        self.assertIn("Alpha 2.7", settings.TITLE)
         self.assertEqual(build_common.APP_PUBLISHER, "WeaveNode Lab")
-        self.assertEqual(build_common.APP_VERSION_DISPLAY, "Alpha 2.4")
-        self.assertIn("ALPHA 2.4", i18n.TEXTS["en"]["game_subtitle"])
-        self.assertIn("АЛЬФА 2.4", i18n.TEXTS["ru"]["game_subtitle"])
+        self.assertEqual(build_common.APP_VERSION_DISPLAY, "Alpha 2.7")
+        self.assertIn("ALPHA 2.7", i18n.TEXTS["en"]["game_subtitle"])
+        self.assertIn("АЛЬФА 2.7", i18n.TEXTS["ru"]["game_subtitle"])
 
     def test_global_exception_hook_logs_crash_file(self):
         old_sys_hook = sys.excepthook

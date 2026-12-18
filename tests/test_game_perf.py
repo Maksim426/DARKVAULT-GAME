@@ -307,11 +307,11 @@ class TestGamePerfAndItchWorkflow(unittest.TestCase):
         import tempfile
         import build_common
 
-        self.assertEqual(self.settings.GAME_VERSION, "Alpha 2.4")
+        self.assertEqual(self.settings.GAME_VERSION, "Alpha 2.7")
         self.assertEqual(self.settings.APP_AUTHOR, "WeaveNode Lab")
-        self.assertIn("Alpha 2.4", self.settings.TITLE)
-        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.4")
-        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.4")
+        self.assertIn("Alpha 2.7", self.settings.TITLE)
+        self.assertEqual(i18n.TEXTS["ru"]["alpha_badge"], "АЛЬФА 2.7")
+        self.assertEqual(i18n.TEXTS["en"]["alpha_badge"], "ALPHA 2.7")
         for key in ("loading_prepare", "loading_layout", "loading_rooms", "loading_optimize"):
             self.assertIn(key, i18n.TEXTS["ru"])
             self.assertIn(key, i18n.TEXTS["en"])
@@ -320,7 +320,7 @@ class TestGamePerfAndItchWorkflow(unittest.TestCase):
             spec_path = os.path.join(ROOT_DIR, rel)
             with open(spec_path, "r", encoding="utf-8") as fh:
                 spec_txt = fh.read()
-            self.assertIn("version = 2.4.0", spec_txt)
+            self.assertIn("version = 2.7.0", spec_txt)
 
         with tempfile.TemporaryDirectory() as tmp:
             vf = os.path.join(tmp, "ver.txt")
@@ -328,8 +328,8 @@ class TestGamePerfAndItchWorkflow(unittest.TestCase):
             with open(vf, "r", encoding="utf-8") as fh:
                 vtxt = fh.read()
             self.assertIn("WeaveNode Lab", vtxt)
-            self.assertIn("2.4.0-alpha", vtxt)
-            self.assertIn("(2, 4, 0, 0)", vtxt)
+            self.assertIn("2.7.0-alpha", vtxt)
+            self.assertIn("(2, 7, 0, 0)", vtxt)
 
     def test_resolve_display_metrics_resolution_binding(self):
         # Auto windowed on 1920x1080 preserves 16:9 within desktop bounds

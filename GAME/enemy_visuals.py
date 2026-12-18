@@ -155,22 +155,35 @@ def _draw_telegraph_overlay(screen, enemy_type, cx, cy, r, facing_angle, telegra
         br = r * (1.25 + (1.65 if enemy_type == "cinder_bomber" else 0.95) * t)
         _poly_ring(screen, (248, 248, 248) if t > 0.7 else (176, 176, 176), cx, cy, br, sides=8, ang=math.pi / 8.0, width=2 if t > 0.7 else 1)
 
+    # Summon / arcane cast orbiting diamonds for ranged casters
+    if enemy_type in ("shadow_weaver", "many_eyed_watcher", "mortar_cultist", "pulse_sentinel", "boil") and t > 0.25:
+        for ci in range(4):
+            ca_c = age * (1.8 + t * 2.4) + ci * (math.pi * 0.5)
+            cr_c = r * (1.35 - 0.3 * t)
+            sx, sy = cx + math.cos(ca_c) * cr_c, cy + math.sin(ca_c) * cr_c
+            draw_aa_poly(screen, (248, 248, 248), _diamond(sx, sy, 2.2 + t * 2.0, 2.2 + t * 2.0, ca_c))
+
 
 def _draw_death_shatter(screen, cx, cy, r, progress, seed_val):
     p = clamp(float(progress), 0.0, 1.0)
     inv = 1.0 - p
     if inv <= 0.02:
         return
-    lum_hi = int(248 * inv)
-    lum_mid = int(146 * inv)
-    _poly_ring(screen, (lum_hi, lum_hi, lum_hi), cx, cy, r * (0.6 + p * 2.1), sides=6, ang=p * 1.4, width=2 if p < 0.45 else 1)
-    for i in range(8):
-        ang = seed_val + i * (math.pi * 0.25) + math.sin(i * 2.1) * 0.22
-        dist = r * (0.2 + p * (1.45 + (i % 3) * 0.42))
+    lum_hi = int(252 * inv)
+    lum_mid = int(162 * inv)
+    if p < 0.35:
+        core_r = r * (0.95 - p * 1.4)
+        draw_aa_poly(screen, (lum_hi, lum_hi, lum_hi), _diamond(cx, cy, core_r, core_r, p * 2.2))
+    _poly_ring(screen, (lum_hi, lum_hi, lum_hi), cx, cy, r * (0.65 + p * 2.35), sides=6, ang=p * 1.5, width=2 if p < 0.45 else 1)
+    if p < 0.65:
+        _poly_ring(screen, (lum_mid, lum_mid, lum_mid), cx, cy, r * (0.40 + p * 1.75), sides=4, ang=-p * 1.2 + math.pi * 0.25, width=1)
+    for i in range(10):
+        ang = seed_val + i * (math.pi * 0.2) + math.sin(i * 2.3) * 0.22
+        dist = r * (0.18 + p * (1.55 + (i % 3) * 0.48))
         sx = cx + math.cos(ang) * dist
         sy = cy + math.sin(ang) * dist
-        sz = max(2.2, r * (0.28 - p * 0.20) * (0.75 + (i % 2) * 0.45))
-        shard = _rot_pts([(-sz, -sz * 0.35), (sz * 0.9, 0), (-sz * 0.4, sz * 0.7)], sx, sy, ang + p * 3.8 * (1 if i % 2 else -1))
+        sz = max(2.2, r * (0.30 - p * 0.21) * (0.72 + (i % 3) * 0.32))
+        shard = _rot_pts([(-sz, -sz * 0.34), (sz * 0.95, 0), (-sz * 0.38, sz * 0.72)], sx, sy, ang + p * 4.2 * (1 if i % 2 else -1))
         col = (lum_hi, lum_hi, lum_hi) if i % 2 == 0 else (lum_mid, lum_mid, lum_mid)
         _draw_poly_filled(screen, shard, col, (8, 8, 8), 1)
 
@@ -391,11 +404,11 @@ def draw_angular_enemy(
         screen.blit(gl, (int(x - gl.get_width() * 0.5), int(dy - gl.get_height() * 0.5)))
 
     ink = (9, 9, 9)
-    hi = (254, 254, 254) if flash else (238, 238, 238)
-    mid = (242, 242, 242) if flash else (158, 158, 158)
-    dark = (205, 205, 205) if flash else (72, 72, 72)
-    deep = (170, 170, 170) if flash else (30, 30, 30)
-    eye_c = (255, 255, 255) if (t_tele > 0.45 or not flash) else (12, 12, 12)
+    hi = (255, 255, 255) if flash else (238, 238, 238)
+    mid = (250, 250, 250) if flash else (158, 158, 158)
+    dark = (236, 236, 236) if flash else (72, 72, 72)
+    deep = (222, 222, 222) if flash else (30, 30, 30)
+    eye_c = (10, 10, 10) if flash else (255, 255, 255)
 
     # Telegraph underlay before body so lock-on frames read crisply
     _draw_telegraph_overlay(screen, enemy_type, x, dy, ir, facing_angle, t_tele, age)
@@ -865,7 +878,8 @@ def draw_angular_enemy(
         _draw_slit_eye(screen, x - ir * 0.22, dy - ir * 0.12, ir * 0.14, ir * 0.08, eye_c)
         _draw_slit_eye(screen, x + ir * 0.22, dy - ir * 0.12, ir * 0.14, ir * 0.08, eye_c)
 
-    # Hurt fracture cracks overlaid briefly on hit flash
+    # Hurt fracture cracks & white impact shock diamond overlaid briefly on hit flash
     if flash:
-        pygame.draw.line(screen, (18, 18, 18), (int(x - ir * 0.45), int(dy - ir * 0.28)), (int(x + ir * 0.08), int(dy + ir * 0.12)), 2)
-        pygame.draw.line(screen, (18, 18, 18), (int(x + ir * 0.08), int(dy + ir * 0.12)), (int(x + ir * 0.42), int(dy - ir * 0.18)), 1)
+        _poly_ring(screen, (254, 254, 254), x, dy, ir * 1.32, sides=4, ang=math.pi * 0.25, width=2)
+        pygame.draw.line(screen, (14, 14, 14), (int(x - ir * 0.46), int(dy - ir * 0.30)), (int(x + ir * 0.08), int(dy + ir * 0.12)), 2)
+        pygame.draw.line(screen, (14, 14, 14), (int(x + ir * 0.08), int(dy + ir * 0.12)), (int(x + ir * 0.44), int(dy - ir * 0.20)), 2)

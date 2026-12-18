@@ -1197,6 +1197,22 @@ class UI:
             screen.blit(c_lbl, (comp_rc.centerx - c_lbl.get_width() // 2, comp_rc.centery - c_lbl.get_height() // 2))
         else:
             self._last_computer_hint_rect = None
+            if (
+                not touch_active
+                and floor_level == 1
+                and current_coord == (0, 0)
+                and not alive_bosses
+                and current_room is not None
+                and not any(getattr(e, "alive", False) for e in getattr(current_room, "enemies", ()))
+            ):
+                fh_txt = tr("first_room_hint")
+                fhw = min(vw - 60, max(440, self.font_tiny.size(fh_txt)[0] + 34))
+                fhh = 26
+                fhx = vw // 2 - fhw // 2
+                fhy = SCREEN_HEIGHT - 44
+                screen.blit(get_panel_surf(fhw, fhh, fill_lum=12, fill_alpha=198, border_lum=92, radius=6), (fhx, fhy))
+                fh_s = fit_text_surf(self.font_tiny, fh_txt, (218, 218, 218), fhw - 20, max_h=16)
+                screen.blit(fh_s, (vw // 2 - fh_s.get_width() // 2, fhy + (fhh - fh_s.get_height()) // 2))
 
 
     def get_chaos_draft_rects(self, count=3):
@@ -1267,18 +1283,18 @@ class UI:
     def get_pause_rects(self, touch_active=None):
         vw = get_view_width()
         phone = self._phone_mode(touch_active)
-        pw, ph = (480, 504) if phone else (418, 434)
+        pw, ph = (480, 548) if phone else (418, 474)
         px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
-        row_h = 46 if phone else 36
-        row_step = 54 if phone else 43
-        top_off = 94 if phone else 90
-        return [pygame.Rect(px + 32, py + top_off + i * row_step, pw - 64, row_h) for i in range(7)]
+        row_h = 44 if phone else 35
+        row_step = 52 if phone else 42
+        top_off = 92 if phone else 86
+        return [pygame.Rect(px + 32, py + top_off + i * row_step, pw - 64, row_h) for i in range(8)]
 
     def draw_pause(self, screen, selected_idx, hover_idx=-1, touch_active=None):
         vw = get_view_width()
         screen.blit(self._get_dim_overlay(), (0, 0))
         phone = self._phone_mode(touch_active)
-        pw, ph = (480, 504) if phone else (418, 434)
+        pw, ph = (480, 548) if phone else (418, 474)
         px, py = vw // 2 - pw // 2, SCREEN_HEIGHT // 2 - ph // 2
         screen.blit(get_panel_surf(pw, ph, 14, 238, 128, 12), (px, py))
         title = fit_text_surf(self.font_huge, tr("pause_title"), PALETTE["text_main"], pw - 48)
@@ -1290,6 +1306,7 @@ class UI:
             tr("pause_codex"),
             tr("pause_lan"),
             tr("pause_settings"),
+            tr("pause_controls"),
             tr("pause_menu"),
         ]
         rects = self.get_pause_rects(touch_active)
@@ -1380,14 +1397,31 @@ class UI:
                 screen.blit(ls, (vw // 2 - ls.get_width() // 2, ey_cur))
                 ey_cur += 22
 
-            dec_box = pygame.Rect(px + 38, py + 196, pw - 76, 86)
+            ill_box = pygame.Rect(px + 38, py + 194, 168, 92)
+            try:
+                from cutscene import draw_ending_illustration
+                draw_ending_illustration(
+                    screen,
+                    str(ending_summary.get("id", "iron_tyrant")),
+                    getattr(player, "hero_id", "isaac"),
+                    ill_box.centerx,
+                    ill_box.centery,
+                    ill_box.w,
+                    ill_box.h,
+                    timer=float(pygame.time.get_ticks()) * 0.06,
+                )
+            except Exception:
+                pygame.draw.rect(screen, (18, 18, 20), ill_box, border_radius=6)
+                pygame.draw.rect(screen, (112, 112, 112), ill_box, 1, border_radius=6)
+
+            dec_box = pygame.Rect(ill_box.right + 12, py + 194, pw - 76 - ill_box.w - 12, 92)
             pygame.draw.rect(screen, (20, 20, 20), dec_box, border_radius=8)
             pygame.draw.rect(screen, (88, 88, 88), dec_box, 1, border_radius=8)
-            dy_cur = dec_box.y + 10
+            dy_cur = dec_box.y + 12
             for d_ln in list(ending_summary.get("decisions", ()))[:3]:
                 ds = fit_text_surf(self.font_tiny, f"◆  {d_ln}", PALETTE["accent_soft"], dec_box.w - 24, max_h=16)
                 screen.blit(ds, (dec_box.x + 12, dy_cur))
-                dy_cur += 22
+                dy_cur += 24
 
             rew_s = fit_text_surf(self.font_small, str(ending_summary.get("reward", "")), (248, 248, 248), pw - 68, max_h=20)
             screen.blit(rew_s, (vw // 2 - rew_s.get_width() // 2, py + 294))

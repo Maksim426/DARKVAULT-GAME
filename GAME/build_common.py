@@ -18,10 +18,10 @@ ICON_PNG_PATH = os.path.join(GAME_DIR, "darkvault.png")
 
 APP_PUBLISHER = "WeaveNode Lab"
 APP_PRODUCT_NAME = "DarkVault"
-APP_VERSION_DISPLAY = "Alpha 2.4"
-APP_VERSION_SEMVER = "2.4.0"
-APP_VERSION_TAG = "2.4.0-alpha"
-APP_VERSION_TUPLE = (2, 4, 0, 0)
+APP_VERSION_DISPLAY = "Alpha 2.7"
+APP_VERSION_SEMVER = "2.7.0"
+APP_VERSION_TAG = "2.7.0-alpha"
+APP_VERSION_TUPLE = (2, 7, 0, 0)
 APP_COPYRIGHT = "© 2026 WeaveNode Lab. All rights reserved."
 
 GAME_MODULES = [
@@ -287,7 +287,7 @@ def generate_windows_version_file(
     output_path: str,
     original_filename: str = "DarkVault.exe",
     internal_name: str = "DarkVault",
-    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.4)",
+    file_description: str = "DarkVault — Подземелье Тьмы (Alpha 2.7)",
 ) -> str:
     """Create a PyInstaller VSVersionInfo resource embedding WeaveNode Lab publisher metadata."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)

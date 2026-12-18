@@ -32,6 +32,8 @@ MODE_CATALOG = {
         "id": "classic",
         "category_ru": "Кампания",
         "category_en": "Campaign",
+        "three_words_ru": "Исследуй · Сражайся · Выбери",
+        "three_words_en": "Explore · Fight · Choose",
         "difficulty": 2,
         "rules_ru": [
             "5 процедурных ярусов с финальным Стражем и выбором пути на 5-м этаже.",
@@ -50,6 +52,8 @@ MODE_CATALOG = {
         "id": "fading_light",
         "category_ru": "Выживание",
         "category_en": "Survival",
+        "three_words_ru": "Береги · Разжигай · Выживай",
+        "three_words_en": "Guard · Ignite · Survive",
         "difficulty": 4,
         "rules_ru": [
             "Фонарь неумолимо гаснет — во тьме видимость падает до минимума.",
@@ -68,6 +72,8 @@ MODE_CATALOG = {
         "id": "endless_abyss",
         "category_ru": "Арена",
         "category_en": "Arena",
+        "three_words_ru": "Волны · Реликвии · Боссы",
+        "three_words_en": "Waves · Relics · Bosses",
         "difficulty": 4,
         "rules_ru": [
             "Непрерывные волны монстров в едином зале подземелья.",
@@ -86,6 +92,8 @@ MODE_CATALOG = {
         "id": "free_roam",
         "category_ru": "Исследование",
         "category_en": "Exploration",
+        "three_words_ru": "Тайники · Диалоги · Свобода",
+        "three_words_en": "Secrets · Stories · Freedom",
         "difficulty": 2,
         "rules_ru": [
             "Увеличенный лабиринт без жёсткого финала на 5-м ярусе.",
@@ -104,6 +112,8 @@ MODE_CATALOG = {
         "id": "boss_rush",
         "category_ru": "Испытание",
         "category_en": "Gauntlet",
+        "three_words_ru": "Босс · Награда · Повтор",
+        "three_words_en": "Boss · Reward · Repeat",
         "difficulty": 5,
         "rules_ru": [
             "Прямая череда схваток со Стражами ярусов без проходных залов.",
@@ -122,6 +132,8 @@ MODE_CATALOG = {
         "id": "chaos_draft",
         "category_ru": "Билдострой",
         "category_en": "Draft",
+        "three_words_ru": "Выбери · Комбинируй · Ломай",
+        "three_words_en": "Pick · Combine · Break",
         "difficulty": 3,
         "rules_ru": [
             "Старт начинается с драфта 1 из 3 случайных реликвий.",
@@ -140,6 +152,8 @@ MODE_CATALOG = {
         "id": "glass_cannon",
         "category_ru": "Экстрим",
         "category_en": "Extreme",
+        "three_words_ru": "Один · Удар · Победа",
+        "three_words_en": "One · Hit · Victory",
         "difficulty": 5,
         "rules_ru": [
             "Максимум 1 красное сердце (2 HP) без сердец души на старте.",
@@ -158,6 +172,8 @@ MODE_CATALOG = {
         "id": "eclipse_curse",
         "category_ru": "Тьма",
         "category_en": "Eclipse",
+        "three_words_ru": "Мрак · Резонанс · Вспышка",
+        "three_words_en": "Gloom · Charge · Flash",
         "difficulty": 4,
         "rules_ru": [
             "Густая мгла снижает базовый свет, но Резонанс растёт в 2.2x быстрее.",
@@ -176,6 +192,8 @@ MODE_CATALOG = {
         "id": "ricochet_arena",
         "category_ru": "Аркада",
         "category_en": "Arcade",
+        "three_words_ru": "Рикошет · Сплит · Скорость",
+        "three_words_en": "Bounce · Split · Speed",
         "difficulty": 3,
         "rules_ru": [
             "Все снаряды героя отскакивают и расщепляются (+45% дальность).",
@@ -194,6 +212,8 @@ MODE_CATALOG = {
         "id": "vampire_pact",
         "category_ru": "Агрессия",
         "category_en": "Aggression",
+        "three_words_ru": "Атакуй · Пей · Нестой",
+        "three_words_en": "Strike · Drain · Surge",
         "difficulty": 4,
         "rules_ru": [
             "В активном бою здоровье медленно утекает под действием проклятия.",
@@ -215,6 +235,8 @@ MODE_CATALOG = {
         "id": "pact_run",
         "category_ru": "Авторский · Клятвы",
         "category_en": "Signature · Pacts",
+        "three_words_ru": "Клятва · Верность · Кара",
+        "three_words_en": "Vow · Fidelity · Wrath",
         "difficulty": 4,
         "rules_ru": [
             "Перед каждым ярусом выберите 1 из 3 многоуровневых Контрактов (Tier I–III).",
@@ -235,6 +257,8 @@ MODE_CATALOG = {
         "id": "dark_trial",
         "category_ru": "Авторский · Суд",
         "category_en": "Signature · Judgment",
+        "three_words_ru": "Испытание · Победа · Приговор",
+        "three_words_en": "Trial · Stagger · Verdict",
         "difficulty": 4,
         "rules_ru": [
             "В зале каждого Стража активируется испытание арены: руны, ловушки реакции или кольцо стойкости.",
@@ -255,6 +279,8 @@ MODE_CATALOG = {
         "id": "symbiosis",
         "category_ru": "Авторский · Симбиоз",
         "category_en": "Signature · Symbiosis",
+        "three_words_ru": "Вселись · Слей · Сокруши",
+        "three_words_en": "Possess · Merge · Strike",
         "difficulty": 3,
         "rules_ru": [
             "Нажмите [V], чтобы вселиться в ближайшего врага (кроме босса) или сменить носителя.",
@@ -275,6 +301,8 @@ MODE_CATALOG = {
         "id": "abyss_echo",
         "category_ru": "Авторский · Аномалии",
         "category_en": "Signature · Anomalies",
+        "three_words_ru": "Прогноз · Риск · Награда",
+        "three_words_en": "Forecast · Risk · Reward",
         "difficulty": 4,
         "rules_ru": [
             "Комнаты несут случайные аномалии: Инверсия, Тьма фонаря, Скачок времени, Двойники, Взрывное эхо.",
@@ -1174,14 +1202,20 @@ class GameModeManager:
         pulse = 0.5 + 0.5 * math.sin(time_acc * 0.14)
         if kind == "sigil_puzzle":
             next_ord = tr_d["step"] + 1
+            pts_chain = [(int(s["x"]), int(s["y"])) for s in tr_d["sigils"]]
+            if len(pts_chain) >= 2:
+                pygame.draw.aalines(surface, (92, 92, 92), True, pts_chain)
             for sig in tr_d["sigils"]:
                 sx, sy = int(sig["x"]), int(sig["y"])
                 lit = bool(sig["lit"])
                 is_next = sig["order"] == next_ord
-                lum = 248 if lit else (228 if is_next else 112)
-                draw_aa_ring(surface, (lum, lum, lum), sx, sy, 26 + int(4 * pulse if is_next else 0), 2 if (lit or is_next) else 1)
+                lum = 250 if lit else (232 if is_next else 112)
+                rr = 26 + int(4 * pulse if is_next else 0)
+                draw_aa_ring(surface, (lum, lum, lum), sx, sy, rr, 2 if (lit or is_next) else 1)
+                dia = [(sx, sy - rr - 4), (sx + rr + 4, sy), (sx, sy + rr + 4), (sx - rr - 4, sy)]
+                pygame.draw.aalines(surface, (148, 148, 148) if is_next else (84, 84, 84), True, dia)
                 if lit:
-                    draw_aa_circle(surface, (236, 236, 236), sx, sy, 10)
+                    draw_aa_circle(surface, (236, 236, 236), sx, sy, 11)
                 if font_tiny is not None:
                     lbl = font_tiny.render(str(sig["order"]), True, (18, 18, 18) if lit else (lum, lum, lum))
                     surface.blit(lbl, (sx - lbl.get_width() // 2, sy - lbl.get_height() // 2))
@@ -1190,16 +1224,23 @@ class GameModeManager:
             if node is not None:
                 nx, ny = int(node["x"]), int(node["y"])
                 ratio = clamp(node["timer"] / max(1.0, node["max_timer"]), 0.0, 1.0)
-                draw_aa_ring(surface, (246, 246, 246), nx, ny, 28, 2)
-                draw_aa_ring(surface, (188, 188, 188), nx, ny, int(10 + 36 * ratio), 1)
+                draw_aa_ring(surface, (248, 248, 248), nx, ny, 28, 2)
+                draw_aa_ring(surface, (192, 192, 192), nx, ny, int(10 + 36 * ratio), 1)
+                for k in range(4):
+                    a = time_acc * 0.06 + k * (math.pi * 0.5)
+                    pygame.draw.line(surface, (226, 226, 226), (int(nx + math.cos(a) * 18), int(ny + math.sin(a) * 18)), (int(nx + math.cos(a) * 34), int(ny + math.sin(a) * 34)), 2)
                 if font_tiny is not None:
                     lbl = font_tiny.render(f"{tr_d['hits']}/{tr_d['needed']}", True, (246, 246, 246))
                     surface.blit(lbl, (nx - lbl.get_width() // 2, ny - lbl.get_height() // 2))
         elif kind == "survival_gauntlet":
             rx, ry, rr = int(tr_d["ring_x"]), int(tr_d["ring_y"]), int(tr_d["ring_r"])
-            draw_aa_ring(surface, (222, 222, 222), rx, ry, rr, 2)
+            draw_aa_ring(surface, (228, 228, 228), rx, ry, rr, 2)
+            draw_aa_ring(surface, (132, 132, 132), rx, ry, rr + 6, 1)
             prog = clamp(tr_d["survive_ticks"] / max(1.0, tr_d["survive_target"]), 0.0, 1.0)
             draw_aa_ring(surface, (248, 248, 248), rx, ry, max(8, int(rr * prog)), 1)
+            for k in range(8):
+                a = time_acc * 0.02 + k * (math.pi * 0.25)
+                pygame.draw.line(surface, (144, 144, 144), (int(rx + math.cos(a) * (rr - 8)), int(ry + math.sin(a) * (rr - 8))), (int(rx + math.cos(a) * (rr + 6)), int(ry + math.sin(a) * (rr + 6))), 1)
 
     def prepare_boss_judgment(self, boss_key, floor_level):
         self.pending_judgment = {

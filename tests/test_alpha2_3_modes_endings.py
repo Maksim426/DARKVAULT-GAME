@@ -53,8 +53,8 @@ class TestAlpha23ModesAndEndings(unittest.TestCase):
         pass
 
     def test_14_modes_catalog_version_and_hub_ui(self):
-        self.assertEqual(settings.GAME_VERSION, "Alpha 2.4")
-        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.4.0")
+        self.assertEqual(settings.GAME_VERSION, "Alpha 2.7")
+        self.assertEqual(settings.GAME_VERSION_SEMVER, "2.7.0")
         self.assertEqual(len(settings.GAME_MODES), 14)
 
         for mk in settings.GAME_MODES:

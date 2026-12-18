@@ -497,53 +497,91 @@ class FloorHazard:
 
         if not self.is_armed():
             prog = clamp(1.0 - self.active_delay / self.max_delay, 0.0, 1.0)
-            lum = int(145 + 108 * prog)
+            lum = int(148 + 106 * prog)
             draw_aa_ring(screen, (lum, lum, lum), cx, cy, max(8, int(self.radius)), 2)
             inner_r = max(4, int(self.radius * (1.0 - prog)))
-            draw_aa_ring(screen, (220, 220, 220), cx, cy, inner_r, 1)
+            draw_aa_ring(screen, (232, 232, 232), cx, cy, inner_r, 1)
+            for k in range(4):
+                a = k * (math.pi * 0.5) + self.age * 0.04
+                x1, y1 = cx + math.cos(a) * (self.radius * 0.68), cy + math.sin(a) * (self.radius * 0.68)
+                x2, y2 = cx + math.cos(a) * (self.radius + 4.0), cy + math.sin(a) * (self.radius + 4.0)
+                pygame.draw.line(screen, (lum, lum, lum), (int(x1), int(y1)), (int(x2), int(y2)), 1)
             if self.kind == "mortar_zone":
-                r_i = int(self.radius * 0.55)
+                r_i = int(self.radius * 0.65)
                 pygame.draw.line(screen, (lum, lum, lum), (cx - r_i, cy), (cx + r_i, cy), 1)
                 pygame.draw.line(screen, (lum, lum, lum), (cx, cy - r_i), (cx, cy + r_i), 1)
+                draw_aa_poly(screen, (242, 242, 242), [(cx, cy - 6), (cx + 6, cy), (cx, cy + 6), (cx - 6, cy)])
             return
 
         if self.kind in ("acid_pool", "ash_ember", "darkness_pool"):
-            lum_outer = int((176 if self.kind == "ash_ember" else (138 if self.kind == "acid_pool" else 76)) * fade)
-            lum_fill = 16 if self.kind == "darkness_pool" else 28
-            sides = 8
+            lum_outer = int((194 if self.kind == "ash_ember" else (154 if self.kind == "acid_pool" else 92)) * fade)
+            lum_fill = 12 if self.kind == "darkness_pool" else (30 if self.kind == "acid_pool" else 24)
+            sides = 10
             pts = [
                 (
-                    cx + math.cos(i * 2.0 * math.pi / sides + 0.2) * (self.radius * (0.90 + 0.10 * math.sin(i * 2.1 + self.age * 0.12))),
-                    cy + math.sin(i * 2.0 * math.pi / sides + 0.2) * (self.radius * 0.78),
+                    cx + math.cos(i * 2.0 * math.pi / sides + 0.15) * (self.radius * (0.88 + 0.11 * math.sin(i * 2.3 + self.age * 0.10))),
+                    cy + math.sin(i * 2.0 * math.pi / sides + 0.15) * (self.radius * 0.80),
                 )
                 for i in range(sides)
             ]
             draw_aa_poly(screen, (lum_fill, lum_fill, lum_fill), pts)
+            inner_pts = [(cx + (px - cx) * 0.66, cy + (py - cy) * 0.66) for px, py in pts]
+            draw_aa_poly(screen, (max(6, lum_fill - 8), max(6, lum_fill - 8), max(6, lum_fill - 8)), inner_pts)
             pygame.draw.aalines(screen, (lum_outer, lum_outer, lum_outer), True, pts)
-            for k in range(3):
-                ang = self.age * 0.08 + k * 2.1
-                rx = cx + math.cos(ang) * self.radius * 0.42
-                ry = cy + math.sin(ang) * self.radius * 0.34
-                b_lum = int((212 if self.kind == "ash_ember" else 168) * fade)
-                draw_aa_ring(screen, (b_lum, b_lum, b_lum), int(rx), int(ry), 4 + int(pulse * 2), 1)
+            if self.kind == "acid_pool":
+                for k in range(4):
+                    ang = self.age * 0.06 + k * 1.57
+                    phase_b = (self.age * 0.08 + k * 0.27) % 1.0
+                    rx = cx + math.cos(ang) * self.radius * (0.28 + 0.32 * (k % 2))
+                    ry = cy + math.sin(ang) * self.radius * (0.24 + 0.24 * ((k + 1) % 2))
+                    br = max(2, int(2 + 6 * phase_b))
+                    bl = int((218 - 80 * phase_b) * fade)
+                    draw_aa_ring(screen, (bl, bl, bl), int(rx), int(ry), br, 1)
+            elif self.kind == "ash_ember":
+                for k in range(5):
+                    ang = self.age * 0.05 + k * 1.25
+                    dist = self.radius * (0.22 + 0.14 * k)
+                    ex = cx + math.cos(ang) * dist
+                    ey = cy + math.sin(ang) * dist * 0.82 - ((self.age * 0.5 + k * 4.0) % 10.0)
+                    sz = 3.0 + pulse * 2.2
+                    bl = int(238 * fade)
+                    draw_aa_poly(screen, (bl, bl, bl), [(ex, ey - sz), (ex + sz * 0.7, ey), (ex, ey + sz), (ex - sz * 0.7, ey)])
+            else:
+                # darkness_pool void tendril rings
+                for ri in range(2):
+                    rr = max(6, int(self.radius * (0.38 + 0.28 * ri) * (0.94 + 0.08 * math.sin(self.age * 0.14 + ri))))
+                    draw_aa_ring(screen, (int(134 * fade), int(134 * fade), int(134 * fade)), cx, cy, rr, 1)
         elif self.kind in ("web_snare", "spike_snare"):
-            lum = int((218 if self.kind == "spike_snare" else 188) * fade)
-            spokes = 6
+            lum = int((228 if self.kind == "spike_snare" else 196) * fade)
+            spokes = 8 if self.kind == "spike_snare" else 6
             for i in range(spokes):
-                a = i * math.pi / (spokes * 0.5)
+                a = i * (2.0 * math.pi / spokes)
                 ex = cx + math.cos(a) * self.radius
-                ey = cy + math.sin(a) * self.radius * 0.84
+                ey = cy + math.sin(a) * self.radius * 0.86
                 pygame.draw.aaline(screen, (lum, lum, lum), (cx, cy), (ex, ey))
-            draw_aa_ring(screen, (lum, lum, lum), cx, cy, max(8, int(self.radius * 0.65)), 1)
-            draw_aa_ring(screen, (max(40, lum - 50), max(40, lum - 50), max(40, lum - 50)), cx, cy, max(10, int(self.radius * 0.92)), 1)
+                if self.kind == "spike_snare":
+                    bx = cx + math.cos(a) * (self.radius * 0.74)
+                    by = cy + math.sin(a) * (self.radius * 0.64)
+                    draw_aa_poly(screen, (244, 244, 244), [(bx, by - 3), (bx + 3, by), (bx, by + 3), (bx - 3, by)])
+            draw_aa_ring(screen, (lum, lum, lum), cx, cy, max(8, int(self.radius * 0.56)), 1)
+            draw_aa_ring(screen, (max(48, lum - 46), max(48, lum - 46), max(48, lum - 46)), cx, cy, max(10, int(self.radius * 0.90)), 1)
         elif self.kind == "gravity_vortex":
+            draw_aa_circle(screen, (10, 10, 10), cx, cy, max(5, int(self.radius * 0.28)))
             for ring_i in range(3):
-                rr = max(6, int(self.radius * (0.35 + ring_i * 0.28) * (1.0 - 0.12 * pulse)))
-                lum = int((232 - ring_i * 42) * fade)
+                rr = max(6, int(self.radius * (0.34 + ring_i * 0.26) * (1.0 - 0.14 * pulse)))
+                lum = int((240 - ring_i * 44) * fade)
                 draw_aa_ring(screen, (lum, lum, lum), cx, cy, rr, 1)
+            for k in range(4):
+                ang = -self.age * 0.12 + k * (math.pi * 0.5)
+                r1 = self.radius * (0.92 - ((self.age * 0.04 + k * 0.25) % 0.68))
+                px = cx + math.cos(ang) * r1
+                py = cy + math.sin(ang) * r1 * 0.85
+                draw_aa_poly(screen, (int(238 * fade), int(238 * fade), int(238 * fade)), [(px, py - 2.5), (px + 2.5, py), (px, py + 2.5), (px - 2.5, py)])
         else:
-            lum = int(235 * fade)
+            lum = int(240 * fade)
             draw_aa_ring(screen, (lum, lum, lum), cx, cy, max(8, int(self.radius)), 2)
+            r_d = max(6, int(self.radius * 0.65))
+            pygame.draw.aalines(screen, (lum, lum, lum), True, [(cx, cy - r_d), (cx + r_d, cy), (cx, cy + r_d), (cx - r_d, cy)])
 
 
 class CombatTotem:
@@ -600,38 +638,63 @@ class CombatTotem:
             return
         cx, cy = int(round(self.x)), int(round(self.y))
         pulse = 0.5 + 0.5 * math.sin(time_acc * 0.18 + self.age * 0.15)
-        # Draw monochrome link rays to empowered allies
+        # Spawn summon surge ring on entry
+        if self.age < 24.0:
+            sp = self.age / 24.0
+            s_lum = int(248 * (1.0 - sp))
+            draw_aa_ring(screen, (s_lum, s_lum, s_lum), cx, cy + 4, int(12 + sp * 46), 2)
+
+        # Draw monochrome tether rays + travelling energy pulses to linked allies
+        t_phase = (self.age * 0.045) % 1.0
         for en in (enemies or ()):
             if not getattr(en, "alive", False):
                 continue
             if math.hypot(en.x - self.x, en.y - self.y) <= self.link_radius:
-                col_l = 175 if self.kind == "shield_link" else 205
+                col_l = 188 if self.kind == "shield_link" else 222
+                pygame.draw.line(screen, (48, 48, 48), (cx, cy - 8), (int(en.x), int(en.y)), 3)
                 pygame.draw.aaline(screen, (col_l, col_l, col_l), (cx, cy - 8), (int(en.x), int(en.y)))
+                px = cx + (en.x - cx) * t_phase
+                py = (cy - 8) + (en.y - (cy - 8)) * t_phase
+                draw_aa_poly(screen, (252, 252, 252), [(px, py - 3), (px + 3, py), (px, py + 3), (px - 3, py)])
 
-        # Outer aura ring
-        ring_lum = int(115 + 65 * pulse)
-        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), cx, cy, int(self.radius + 7 + pulse * 3), 1)
+        # Rotating floor summon circle & outer aura ring
+        ring_lum = int(132 + 78 * pulse)
+        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), cx, cy + 4, int(self.radius + 9 + pulse * 3), 1)
+        sq_r = self.radius + 5
+        rot_a = self.age * 0.04
+        sq_pts = [(cx + math.cos(rot_a + i * math.pi * 0.5) * sq_r, cy + 4 + math.sin(rot_a + i * math.pi * 0.5) * (sq_r * 0.72)) for i in range(4)]
+        pygame.draw.aalines(screen, (112, 112, 112), True, sq_pts)
 
-        # Crisp faceted monochrome pylon body
-        body_lum = 248 if self.hit_flash > 0.0 else (214 if self.kind == "shield_link" else 234)
+        # Crisp faceted monochrome pylon body (pure white flash on hit)
+        is_flash = self.hit_flash > 0.0
+        body_lum = 254 if is_flash else (218 if self.kind == "shield_link" else 238)
+        fill_col = (248, 248, 248) if is_flash else (16, 16, 16)
         base_pts = [
             (cx - 10, cy + 8),
             (cx - 13, cy),
             (cx - 8, cy - 12),
-            (cx, cy - 18),
+            (cx, cy - 19),
             (cx + 8, cy - 12),
             (cx + 13, cy),
             (cx + 10, cy + 8),
         ]
-        draw_aa_poly(screen, (14, 14, 14), base_pts)
+        draw_aa_poly(screen, fill_col, base_pts)
         pygame.draw.aalines(screen, (body_lum, body_lum, body_lum), True, base_pts)
-        core_pts = [(cx, cy - 11), (cx + 6, cy - 2), (cx, cy + 4), (cx - 6, cy - 2)]
-        draw_aa_poly(screen, (body_lum, body_lum, body_lum), core_pts)
+        core_y = cy - 2 - int(pulse * 2.0)
+        core_pts = [(cx, core_y - 9), (cx + 6, core_y), (cx, core_y + 7), (cx - 6, core_y)]
+        draw_aa_poly(screen, (18, 18, 18) if is_flash else (body_lum, body_lum, body_lum), core_pts)
+
+        # 3 hovering orbital rune diamonds around totem crown
+        for oi in range(3):
+            oa = self.age * 0.07 + oi * (2.0 * math.pi / 3.0)
+            ox = cx + math.cos(oa) * (self.radius + 7)
+            oy = (cy - 10) + math.sin(oa) * 6.0
+            draw_aa_poly(screen, (body_lum, body_lum, body_lum), [(ox, oy - 3.5), (ox + 2.5, oy), (ox, oy + 3.5), (ox - 2.5, oy)])
 
         # HP bar above totem
         bw = 26
         bx = cx - bw // 2
-        by = cy - 26
+        by = cy - 28
         pygame.draw.rect(screen, (14, 14, 14), (bx - 1, by - 1, bw + 2, 5))
         fw = max(1, int(bw * clamp(self.hp / self.max_hp, 0.0, 1.0)))
         pygame.draw.rect(screen, (238, 238, 238), (bx, by, fw, 3))

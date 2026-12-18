@@ -22,9 +22,19 @@ import pygame
 from accounts import AccountManager, DAILY_REWARD_TABLE, EMBLEM_NAMES_EN, EMBLEM_NAMES_RU
 from achievements import ACHIEVEMENT_CATEGORIES, ACHIEVEMENT_DEFS, AchievementManager, TIER_LUM
 from bosses import PLAYABLE_BOSS_KEYS, draw_boss_visual, pick_floor_boss_key, spawn_boss_for_room
-from bullet import DamageNumberParticle, EnemyProjectile, LightningArcParticle, RingParticle, SplashParticle, Projectile
+from bullet import (
+    DamageNumberParticle,
+    DustParticle,
+    EnemyProjectile,
+    LightningArcParticle,
+    Projectile,
+    RingParticle,
+    ShardParticle,
+    SplashParticle,
+    spawn_obstacle_shards,
+)
 from codex import ChronicleScreen, CodexScreen, HERO_EXTRA_EN
-from console import DevConsole, RoomEditor
+from console import DevConsole, HiddenCodeEditor, RoomEditor
 from companion_ai import apply_companion_command
 from cutscene import BossCutscene, CutsceneManager, draw_hero_portrait
 from dungeon import DungeonGenerator, MAX_ARTIFACTS_PER_FLOOR, spawn_devil_deal_room
@@ -780,6 +790,7 @@ class Game:
             self.preview.load_scene = lambda idx=0: None
         self.console = DevConsole()
         self.editor = RoomEditor()
+        self.code_editor = HiddenCodeEditor()
         self.quest_manager = QuestManager()
         try:
             self.shared_seeds = _load_shared_seeds()
@@ -2209,10 +2220,11 @@ class Game:
     def _on_obstacle_shattered(self, obs):
         ox, oy = obs.rect.center
         play_sound("block_break")
-        for _ in range(7):
+        spawn_obstacle_shards(self.particles, ox, oy, obs.kind, count=8)
+        for _ in range(5):
             ang = random.uniform(0.0, math.pi * 2.0)
-            spd = random.uniform(1.2, 3.6)
-            self.particles.append(SplashParticle(ox, oy, math.cos(ang) * spd, math.sin(ang) * spd, (212, 212, 212), 3, 16))
+            spd = random.uniform(1.2, 3.2)
+            self.particles.append(SplashParticle(ox, oy, math.cos(ang) * spd, math.sin(ang) * spd, (212, 212, 212), 2, 14))
         if obs.kind == "urn":
             roll = random.random()
             has_mk = any(cp.has_moms_key for cp in self._get_active_players())
@@ -2683,6 +2695,22 @@ class Game:
         if owner is not None and hasattr(owner, "combo"):
             if register_combo:
                 owner.combo.register_hit(1)
+            cur_tier = int(owner.combo.get_tier()) if hasattr(owner.combo, "get_tier") else 0
+            if int(getattr(owner.combo, "count", 0)) < 5:
+                owner._last_combo_tier_fx = 0
+            else:
+                prev_tier = int(getattr(owner, "_last_combo_tier_fx", 0))
+                if cur_tier > prev_tier:
+                    owner._last_combo_tier_fx = cur_tier
+                    self.particles.append(RingParticle(owner.x, owner.y, 64 + cur_tier * 22, (250, 250, 250), 18, 2))
+                    for si in range(8):
+                        sa = si * (math.pi * 0.25) + random.uniform(-0.18, 0.18)
+                        sspd = random.uniform(2.6, 4.8)
+                        self.particles.append(SplashParticle(owner.x, owner.y, math.cos(sa) * sspd, math.sin(sa) * sspd, (248, 248, 248), 3, 16))
+                    if cur_tier >= 3:
+                        for li in range(2):
+                            la = li * math.pi + random.uniform(-0.5, 0.5)
+                            self.particles.append(LightningArcParticle(owner.x, owner.y, owner.x + math.cos(la) * 86, owner.y + math.sin(la) * 86, life=12))
             if (
                 not getattr(self, "is_test_run", False)
                 and self.current_room is not None
@@ -4278,6 +4306,24 @@ class Game:
                         return
 
         self.current_room.update(dt)
+        pending_sh = getattr(self.current_room, "pending_shards", None)
+        if pending_sh:
+            for sx, sy, skind in pending_sh:
+                spawn_obstacle_shards(self.particles, sx, sy, skind, count=8)
+            play_sound("block_break", min_interval=0.05)
+            pending_sh.clear()
+        if len(self.particles) < 80 and random.random() < 0.14 * dt:
+            self.particles.append(
+                DustParticle(
+                    random.uniform(PLAYABLE_LEFT + 24, PLAYABLE_RIGHT - 24),
+                    random.uniform(PLAYABLE_TOP + 24, PLAYABLE_BOTTOM - 24),
+                    random.uniform(-0.22, 0.22),
+                    random.uniform(-0.28, -0.06),
+                    (192, 192, 192),
+                    random.choice((1, 2)),
+                    random.randint(36, 62),
+                )
+            )
         for pt in self.particles:
             pt.update(dt)
         self.particles = [p for p in self.particles if p.alive]
@@ -4326,6 +4372,28 @@ class Game:
         for ent in room.enemies + room.bosses + room.monoliths + room.mystical_npcs:
             if hasattr(ent, "get_light_source"):
                 ls = ent.get_light_source()
+                if ls is not None:
+                    extras.append(ls)
+        for tot in getattr(room, "combat_totems", ()):
+            if getattr(tot, "alive", False):
+                extras.append((tot.x, tot.y - 6, 132.0, 140))
+        altar_pos = getattr(room, "oath_altar_pos", None)
+        if altar_pos is not None:
+            extras.append((altar_pos[0], altar_pos[1] - 6, 144.0, 122))
+        for ch in getattr(room, "chests", ()):
+            if getattr(ch, "alive", False) and not getattr(ch, "opened", False):
+                extras.append((ch.x, ch.y, 92.0, 86))
+        for bn in getattr(room, "benches", ()):
+            if getattr(bn, "alive", True):
+                extras.append((getattr(bn, "x", 0.0), getattr(bn, "y", 0.0), 104.0, 92))
+        for shot in getattr(self, "shots", ())[:12]:
+            if hasattr(shot, "get_light_source"):
+                ls = shot.get_light_source()
+                if ls is not None:
+                    extras.append(ls)
+        for eshot in getattr(self, "enemy_projectiles", ())[:12]:
+            if hasattr(eshot, "get_light_source"):
+                ls = eshot.get_light_source()
                 if ls is not None:
                     extras.append(ls)
         for cp in self._get_active_players():
@@ -4531,6 +4599,8 @@ class Game:
             self.editor.draw(self.screen, self.ui, self)
         if self.console.open:
             self.console.draw(self.screen, self.ui)
+        if self.code_editor.open:
+            self.code_editor.draw(self.screen, self.ui)
 
         lang = GAME_SETTINGS.get("language", "ru")
         self.quest_manager.draw_hud_widget(self.screen, self.ui, lang)
@@ -4796,9 +4866,15 @@ class Game:
         cs_s = fit_text_surf(self.ui.font_tiny, cat_lbl, PALETTE["text_muted"], in_w, max_h=16)
         self.screen.blit(cs_s, (in_x, ins_rc.y + 46))
 
+        tw_val = sel_meta.get("three_words_ru" if ru else "three_words_en", "")
+        tw_rc = pygame.Rect(in_x, ins_rc.y + 66, in_w, 26)
+        pygame.draw.rect(self.screen, (28, 28, 28), tw_rc, border_radius=5)
+        pygame.draw.rect(self.screen, (118, 118, 118), tw_rc, 1, border_radius=5)
+        blit_text_fitted(self.screen, tw_rc, self.ui.font_tiny, f"{tr('modes_three_words')}: {tw_val}", (246, 246, 246), pad_x=10)
+
         rules_hdr = fit_text_surf(self.ui.font_tiny, tr("modes_col_rules").upper(), PALETTE["accent_soft"], in_w, max_h=15)
-        self.screen.blit(rules_hdr, (in_x, ins_rc.y + 74))
-        ry_cur = ins_rc.y + 96
+        self.screen.blit(rules_hdr, (in_x, ins_rc.y + 100))
+        ry_cur = ins_rc.y + 120
         for r_ln in sel_meta.get("rules_ru" if ru else "rules_en", ()):
             # Simple wrap for inspector rules
             words = r_ln.split()
@@ -4852,6 +4928,19 @@ class Game:
             pygame.draw.rect(self.screen, fill, rc, border_radius=7)
             pygame.draw.rect(self.screen, border, rc, 1, border_radius=7)
             blit_text_fitted(self.screen, rc, self.ui.font_small, lbl, (12, 12, 12) if (hov or is_play) else PALETTE["text_main"], pad_x=10)
+
+        if 0 <= self.hover_modes_idx < len(grc["cards"]):
+            hm_i = self.modes_scroll + self.hover_modes_idx
+            if 0 <= hm_i < len(GAME_MODES):
+                hm_meta = get_mode_meta(GAME_MODES[hm_i])
+                tip_txt = f"{tr_mode(GAME_MODES[hm_i])}: {hm_meta.get('three_words_ru' if ru else 'three_words_en', '')}"
+                m_card = grc["cards"][self.hover_modes_idx]
+                tip_w = min(380, max(160, self.ui.font_tiny.size(tip_txt)[0] + 22))
+                tip_rc = pygame.Rect(min(panel_rc.right - tip_w - 12, m_card.x + 12), max(panel_rc.y + 12, m_card.bottom + 4), tip_w, 22)
+                if tip_rc.bottom < panel_rc.bottom - 12:
+                    pygame.draw.rect(self.screen, (10, 10, 10), tip_rc, border_radius=5)
+                    pygame.draw.rect(self.screen, (176, 176, 176), tip_rc, 1, border_radius=5)
+                    blit_text_fitted(self.screen, tip_rc, self.ui.font_tiny, tip_txt, (242, 242, 242), pad_x=8)
 
     def _spawn_portal_bg(self, fn):
         try:
@@ -8559,6 +8648,10 @@ class Game:
         elif idx == 5:
             self.prev_state = "PAUSED"
             self.state = "SETTINGS"
+        elif idx == 6:
+            self.prev_state = "PAUSED"
+            self.ctrl_tab = 0
+            self.state = "TUTORIAL"
         else:
             self._return_to_menu()
 
@@ -8760,6 +8853,10 @@ class Game:
                 else:
                     ev_c = event
                 self.console.handle_event(ev_c, self)
+                continue
+
+            if self.code_editor.open:
+                self.code_editor.handle_event(event, self)
                 continue
 
             if self.state == "AUTH_GATE":
@@ -9866,9 +9963,9 @@ class Game:
                     elif event.key == pygame.K_F5:
                         self._open_lan_lobby(prev_state="PAUSED")
                     elif event.key in (pygame.K_w, pygame.K_UP):
-                        self.pause_idx = (self.pause_idx - 1) % 7
+                        self.pause_idx = (self.pause_idx - 1) % 8
                     elif event.key in (pygame.K_s, pygame.K_DOWN):
-                        self.pause_idx = (self.pause_idx + 1) % 7
+                        self.pause_idx = (self.pause_idx + 1) % 8
                     elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                         self._activate_pause_item(self.pause_idx)
                 elif event.type == pygame.MOUSEMOTION:

@@ -437,10 +437,10 @@ def draw_angular_boss(
     base_l = int(clamp(lum, 96, 232))
     ink = (8, 8, 8)
     hi = (255, 255, 255) if flash else (min(252, base_l + 58), min(252, base_l + 58), min(252, base_l + 58))
-    mid = (244, 244, 244) if flash else (base_l, base_l, base_l)
-    dark = (204, 204, 204) if flash else (max(36, int(base_l * 0.54)), max(36, int(base_l * 0.54)), max(36, int(base_l * 0.54)))
-    deep = (174, 174, 174) if flash else (max(18, int(base_l * 0.25)), max(18, int(base_l * 0.25)), max(18, int(base_l * 0.25)))
-    eye_c = (255, 255, 255) if (not flash or wp > 0.4) else (12, 12, 12)
+    mid = (250, 250, 250) if flash else (base_l, base_l, base_l)
+    dark = (236, 236, 236) if flash else (max(36, int(base_l * 0.54)), max(36, int(base_l * 0.54)), max(36, int(base_l * 0.54)))
+    deep = (220, 220, 220) if flash else (max(18, int(base_l * 0.25)), max(18, int(base_l * 0.25)), max(18, int(base_l * 0.25)))
+    eye_c = (10, 10, 10) if flash else (255, 255, 255)
 
     breath = math.sin(age * (2.6 + ph * 0.55)) * 2.4
     dy = y - air_z + breath
@@ -448,8 +448,8 @@ def draw_angular_boss(
     ry = r * float(scale_y)
 
     # Subtle ambient radial backlight for figure-ground separation
-    gl_a = 112 if flash else (52 + ph * 16 + int(wp * 45))
-    gl = get_glow_surf(int(r * (2.05 + wp * 0.45)), 244, min(160, gl_a))
+    gl_a = 132 if flash else (52 + ph * 16 + int(wp * 54))
+    gl = get_glow_surf(int(r * (2.05 + wp * 0.45)), 246, min(172, gl_a))
     screen.blit(gl, (int(x - gl.get_width() * 0.5), int(dy - gl.get_height() * 0.5)))
 
     # Phase 2 & 3 geometric aura rings behind the boss
@@ -458,10 +458,21 @@ def draw_angular_boss(
     if ph >= 3:
         _poly_ring(screen, (198, 198, 198), x, dy, r * 1.56, sides=8, ang=-age * 0.52, width=1)
 
-    # Windup attack telegraph lock-on diamond
+    # Windup attack telegraph lock-on diamond & converging spokes
     if wp > 0.04:
-        tr_w = r * (1.85 - 0.58 * wp)
-        _poly_ring(screen, (250, 250, 250) if wp > 0.6 else (188, 188, 188), x, dy, tr_w, sides=4, ang=age * 0.6 + math.pi * 0.25, width=2 if wp > 0.55 else 1)
+        tr_w = r * (1.88 - 0.62 * wp)
+        t_col = (252, 252, 252) if wp > 0.58 else (196, 196, 196)
+        _poly_ring(screen, t_col, x, dy, tr_w, sides=4, ang=age * 0.7 + math.pi * 0.25, width=2 if wp > 0.55 else 1)
+        if wp > 0.35:
+            for si in range(4):
+                sa_w = age * 0.7 + si * (math.pi * 0.5)
+                pygame.draw.line(
+                    screen,
+                    t_col,
+                    (int(x + math.cos(sa_w) * (tr_w + 8)), int(dy + math.sin(sa_w) * (tr_w + 8))),
+                    (int(x + math.cos(sa_w) * (r * 1.04)), int(dy + math.sin(sa_w) * (r * 1.04))),
+                    1,
+                )
 
     # Multi-segment worm trail drawn behind head for leviathan chassis
     if chassis == "leviathan":
@@ -690,7 +701,9 @@ def draw_angular_boss(
 
     # Phase 3 & hit-flash fracture crack lines across the hull
     if flash or ph >= 3:
-        c_col = (16, 16, 16) if flash else (246, 246, 246)
+        c_col = (12, 12, 12) if flash else (246, 246, 246)
+        if flash:
+            _poly_ring(screen, (254, 254, 254), x, dy, r * 1.38, sides=8, ang=math.pi / 8.0, width=2)
         pygame.draw.line(screen, c_col, (int(x - rx * 0.46), int(dy - ry * 0.32)), (int(x - rx * 0.04), int(dy + ry * 0.06)), 2)
         pygame.draw.line(screen, c_col, (int(x - rx * 0.04), int(dy + ry * 0.06)), (int(x + rx * 0.44), int(dy - ry * 0.16)), 1)
         pygame.draw.line(screen, c_col, (int(x - rx * 0.04), int(dy + ry * 0.06)), (int(x + rx * 0.18), int(dy + ry * 0.48)), 1)

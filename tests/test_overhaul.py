@@ -552,7 +552,11 @@ class TestMenuPauseLanAndSeed(unittest.TestCase, _IsolatedDataMixin):
         self.assertNotIn("lan", game._menu_button_rects())
 
         pause_rects = game.ui.get_pause_rects()
-        self.assertEqual(len(pause_rects), 7)
+        self.assertEqual(len(pause_rects), 8)
+        game.state = "PAUSED"
+        game._activate_pause_item(6)
+        self.assertEqual(game.state, "TUTORIAL")
+        self.assertEqual(game.prev_state, "PAUSED")
         game.state = "PAUSED"
         game._activate_pause_item(4)
         self.assertEqual(game.state, "LAN_LOBBY")

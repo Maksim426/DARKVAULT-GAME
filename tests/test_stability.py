@@ -405,8 +405,8 @@ class TestSaveCrashProtection(unittest.TestCase):
 
 class TestLocalizationAndLayout(unittest.TestCase):
     def test_rebranding_and_contacts_keys(self):
-        self.assertEqual(i18n.TEXTS["ru"]["menu_mods"], "РЕДАКТОР КОДА")
-        self.assertEqual(i18n.TEXTS["en"]["menu_mods"], "CODE EDITOR")
+        self.assertEqual(i18n.TEXTS["ru"]["menu_mods"], "МАСТЕРСКАЯ МОДОВ")
+        self.assertEqual(i18n.TEXTS["en"]["menu_mods"], "MOD WORKSHOP")
         self.assertEqual(i18n.TEXTS["ru"]["mods_title"], "РЕДАКТОР КОДА И МОДОВ")
         self.assertEqual(i18n.TEXTS["en"]["mods_title"], "CODE EDITOR & MODS")
         for lang in ("ru", "en"):

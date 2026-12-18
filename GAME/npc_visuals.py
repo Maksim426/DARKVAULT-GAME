@@ -157,17 +157,18 @@ def _draw_npc_back_acc(screen, key, cx, sh_y, hip_y, sw, s, age, coat, acc):
             draw_aa_circle(screen, (244, 244, 244), ax, sh_y - 7.5 * s, 1.8 * s)
 
 
-def _draw_npc_figure(screen, key, x, y, s, age, prof, activated=False, near_player=False):
+def _draw_npc_figure(screen, key, x, y, s, age, prof, activated=False, near_player=False, emotion="neutral"):
     ink = (10, 10, 10)
     coat = prof["coat"]
     body = prof["body"]
     acc = prof["acc"]
     stance = prof["stance"]
+    emo = str(emotion or "neutral").lower()
 
     hover = math.sin(age * 1.4) * 2.4 * s if stance == "hover" else 0.0
     breath = math.sin(age * 1.65) * 0.95 * s
     sway = math.sin(age * 0.95) * 0.95 * s
-    nod = math.sin(age * 2.8) * 0.85 * s if near_player else 0.0
+    nod = math.sin(age * 2.8) * 0.85 * s if (near_player or emo in ("happy", "alert")) else 0.0
 
     sw = (13.4 if stance == "broad" else (10.6 if stance == "hunched" else 11.8)) * s
     ww = sw * 0.72
@@ -406,11 +407,24 @@ def _draw_npc_figure(screen, key, x, y, s, age, prof, activated=False, near_play
         if not blink and face in ("eyes", "calm", "monocle"):
             draw_aa_circle(screen, (250, 250, 250), hx - sep - 0.4 * s, hy - 0.4 * s, 0.55 * s)
             draw_aa_circle(screen, (250, 250, 250), hx + sep - 0.4 * s, hy - 0.4 * s, 0.55 * s)
-        if face == "third_eye":
+        if face == "third_eye" or emo == "mystic":
             draw_aa_circle(screen, (255, 255, 255), hx, hy - hr * 0.42, (1.35 + 0.25 * math.sin(age * 3.0)) * s)
-        elif face == "monocle":
+        if face == "monocle":
             draw_aa_ring(screen, (248, 248, 248), hx + sep, hy, max(2, int(round(2.9 * s))), 1)
             pygame.draw.line(screen, (210, 210, 210), (int(hx + sep + 2.6 * s), int(hy + 1.2 * s)), (int(hx + sep + 3.2 * s), int(hy + 5.6 * s)), 1)
+
+    # Expressive emotion brows / eye glint / arcane aura directly on portrait face
+    brow_c = (242, 242, 242) if body < 105 else (22, 22, 22)
+    if emo == "angry":
+        pygame.draw.line(screen, brow_c, (int(hx - sep - 1.8 * s), int(hy - 3.2 * s)), (int(hx - sep + 1.8 * s), int(hy - 1.8 * s)), max(1, int(round(1.5 * s))))
+        pygame.draw.line(screen, brow_c, (int(hx + sep - 1.8 * s), int(hy - 1.8 * s)), (int(hx + sep + 1.8 * s), int(hy - 3.2 * s)), max(1, int(round(1.5 * s))))
+    elif emo == "grim":
+        pygame.draw.line(screen, brow_c, (int(hx - sep - 1.8 * s), int(hy - 2.3 * s)), (int(hx + sep + 1.8 * s), int(hy - 2.3 * s)), max(1, int(round(1.3 * s))))
+    elif emo == "happy":
+        pygame.draw.arc(screen, (248, 248, 248), (int(hx - 2.8 * s), int(hy + 1.6 * s), max(4, int(round(5.6 * s))), max(3, int(round(3.2 * s)))), math.pi * 1.08, math.pi * 1.92, 1)
+    elif emo == "alert":
+        draw_aa_circle(screen, (254, 254, 254), hx - sep, hy - 3.2 * s, 0.9 * s)
+        draw_aa_circle(screen, (254, 254, 254), hx + sep, hy - 3.2 * s, 0.9 * s)
 
     # Signature animated handheld prop
     prop = prof["prop"]
@@ -598,11 +612,76 @@ def _draw_station_with_keeper(screen, station, x, y, s, age, activated, coat, ac
         draw_aa_circle(screen, (250, 250, 250) if int(age * 2.5) % 2 == 0 else (120, 120, 120), rc.right - 5, rc.bottom - 3, 1.2 * s)
 
 
-def draw_humanoid_npc(screen, key: str, x: float, y: float, scale: float = 1.0, age: float = 0.0, activated: bool = False, near_player: bool = False):
+def draw_humanoid_npc(
+    screen,
+    key: str,
+    x: float,
+    y: float,
+    scale: float = 1.0,
+    age: float = 0.0,
+    activated: bool = False,
+    near_player: bool = False,
+    emotion: str = "neutral",
+):
     """Unified high-detail noir renderer for all 21 DARKVAULT NPCs and shopkeeper variants."""
     prof = NPC_VISUAL_PROFILES.get(key, NPC_VISUAL_PROFILES["pale_wanderer"])
     s = float(scale)
     if prof["kind"] == "humanoid":
-        _draw_npc_figure(screen, key, x, y, s, age, prof, activated=activated, near_player=near_player)
+        _draw_npc_figure(screen, key, x, y, s, age, prof, activated=activated, near_player=near_player, emotion=emotion)
     else:
         _draw_station_with_keeper(screen, prof["station"], x, y, s, age, activated, prof["coat"], prof["acc"], near_player=near_player)
+
+
+def draw_npc_portrait(
+    screen,
+    key: str,
+    cx: float,
+    cy: float,
+    scale: float = 1.0,
+    age: float = 0.0,
+    emotion: str = "neutral",
+):
+    """Framed expressive monochrome portrait renderer for DialogueScene and Codex cards."""
+    s = float(scale)
+    emo = str(emotion or "neutral").lower()
+
+    # Expressive monochrome portrait atmosphere backdrop behind figure
+    gl_l = 248 if emo in ("mystic", "happy", "alert") else (164 if emo == "grim" else 214)
+    gl = get_glow_surf(max(16, int(round(46 * s))), gl_l, 56 if emo != "grim" else 28)
+    screen.blit(gl, (int(cx - gl.get_width() * 0.5), int(cy - gl.get_height() * 0.5)))
+
+    if emo == "angry":
+        for si in range(6):
+            ang = si * (math.pi / 3.0) + 0.25
+            r0, r1 = 30.0 * s, 46.0 * s
+            pygame.draw.line(screen, (218, 218, 218), (int(cx + math.cos(ang) * r0), int(cy + math.sin(ang) * r0)), (int(cx + math.cos(ang) * r1), int(cy + math.sin(ang) * r1)), 1)
+    elif emo == "mystic":
+        draw_aa_ring(screen, (212, 212, 212), cx, cy - 6.0 * s, max(12, int(round(36 * s))), 1)
+        for ri in range(4):
+            a = age * 0.8 + ri * (math.pi * 0.5)
+            ox = cx + math.cos(a) * 36 * s
+            oy = cy - 6.0 * s + math.sin(a) * 36 * s
+            draw_aa_poly(screen, (244, 244, 244), [(ox, oy - 3 * s), (ox + 3 * s, oy), (ox, oy + 3 * s), (ox - 3 * s, oy)])
+    elif emo == "happy":
+        draw_aa_ring(screen, (238, 238, 238), cx, cy - 4.0 * s, max(12, int(round(34 * s))), 1)
+        for ri in range(8):
+            a = age * 0.35 + ri * (math.pi * 0.25)
+            pygame.draw.line(screen, (176, 176, 176), (int(cx + math.cos(a) * 35 * s), int(cy - 4.0 * s + math.sin(a) * 35 * s)), (int(cx + math.cos(a) * 41 * s), int(cy - 4.0 * s + math.sin(a) * 41 * s)), 1)
+    elif emo == "grim":
+        for gx in (-28, -14, 14, 28):
+            pygame.draw.line(screen, (96, 96, 96), (int(cx + gx * s), int(cy - 42 * s)), (int(cx + gx * s), int(cy + 36 * s)), 1)
+    elif emo == "alert":
+        d_r = 40.0 * s
+        pygame.draw.aalines(screen, (246, 246, 246), True, [(cx, cy - d_r), (cx + d_r, cy), (cx, cy + d_r), (cx - d_r, cy)])
+
+    draw_humanoid_npc(
+        screen,
+        key,
+        cx,
+        cy + 18.0 * s,
+        scale=2.05 * s,
+        age=age,
+        activated=True,
+        near_player=emo in ("happy", "alert", "mystic"),
+        emotion=emo,
+    )

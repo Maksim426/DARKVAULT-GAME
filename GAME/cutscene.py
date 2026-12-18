@@ -65,6 +65,134 @@ def draw_boss_portrait(screen, boss_key, cx, cy, scale=1.0, age=0.0):
     draw_boss_visual(screen, boss_key, cx, cy, r, age=age, flash=False, phase=1)
 
 
+def draw_ending_illustration(screen, ending_id, hero_id, cx, cy, w, h, timer=0.0):
+    """Render bespoke monochrome scene artwork for each of DARKVAULT's 5 canonical endings."""
+    eid = str(ending_id or "iron_tyrant")
+    w = max(80, int(round(w)))
+    h = max(60, int(round(h)))
+    hw = w * 0.5
+    hh = h * 0.5
+    sc = min(w / 220.0, h / 140.0)
+    ink = (8, 8, 8)
+    hi = (248, 248, 248)
+    mid = (168, 168, 168)
+    dim = (84, 84, 84)
+    dark = (26, 26, 26)
+    pulse = 0.5 + 0.5 * math.sin(timer * 0.08)
+
+    # Atmospheric stage panel backdrop
+    bg_rc = pygame.Rect(int(cx - hw), int(cy - hh), w, h)
+    pygame.draw.rect(screen, (12, 12, 14), bg_rc, border_radius=4)
+    gl = get_glow_surf(max(20, int(round(min(hw, hh) * 0.95))), 236, int(36 + 18 * pulse))
+    screen.blit(gl, (int(cx - gl.get_width() * 0.5), int(cy - gl.get_height() * 0.5)))
+
+    if eid == "oathkeeper_ascension":
+        # Ascending steps + unbroken circular Oath Seal + balanced scales + summit star
+        for step_i in range(4):
+            sw_s = w * (0.64 - step_i * 0.12)
+            sy_s = cy + hh * (0.62 - step_i * 0.14)
+            pygame.draw.rect(screen, (38 + step_i * 18, 38 + step_i * 18, 38 + step_i * 18), (int(cx - sw_s * 0.5), int(sy_s), max(8, int(sw_s)), max(4, int(10 * sc))))
+        seal_r = max(16, int(round(min(hw, hh) * 0.54)))
+        draw_aa_ring(screen, hi, cx, cy - 8 * sc, seal_r, 2)
+        draw_aa_ring(screen, mid, cx, cy - 8 * sc, max(10, seal_r - int(10 * sc)), 1)
+        # Balanced scales beams
+        beam_w = 34 * sc
+        beam_y = cy - 18 * sc
+        pygame.draw.line(screen, hi, (int(cx - beam_w), int(beam_y)), (int(cx + beam_w), int(beam_y)), 2)
+        pygame.draw.line(screen, mid, (int(cx), int(beam_y - 12 * sc)), (int(cx), int(beam_y + 18 * sc)), 2)
+        for sd in (-1, 1):
+            px = cx + sd * beam_w
+            pygame.draw.line(screen, mid, (int(px), int(beam_y)), (int(px - 7 * sc), int(beam_y + 18 * sc)), 1)
+            pygame.draw.line(screen, mid, (int(px), int(beam_y)), (int(px + 7 * sc), int(beam_y + 18 * sc)), 1)
+            draw_aa_poly(screen, hi, [(px - 9 * sc, beam_y + 18 * sc), (px + 9 * sc, beam_y + 18 * sc), (px + 5 * sc, beam_y + 23 * sc), (px - 5 * sc, beam_y + 23 * sc)])
+        # Apex four-point star
+        draw_aa_poly(screen, hi, [(cx, cy - seal_r - 16 * sc), (cx + 4 * sc, cy - seal_r - 8 * sc), (cx, cy - seal_r), (cx - 4 * sc, cy - seal_r - 8 * sc)])
+
+    elif eid == "merciful_dawn":
+        # Open vaulted cathedral gates + radial dawn shafts + companion silhouettes
+        arch_w = w * 0.44
+        arch_h = h * 0.72
+        ay_bot = cy + hh * 0.68
+        ay_top = ay_bot - arch_h
+        # Radial dawn beams streaming outward
+        for bi in range(-3, 4):
+            ang = -math.pi * 0.5 + bi * 0.22 + math.sin(timer * 0.03 + bi) * 0.03
+            r_len = min(hw, hh) * 1.05
+            pygame.draw.line(screen, (92 + (3 - abs(bi)) * 34, 92 + (3 - abs(bi)) * 34, 92 + (3 - abs(bi)) * 34), (int(cx), int(ay_bot - arch_h * 0.45)), (int(cx + math.cos(ang) * r_len), int(ay_bot - arch_h * 0.45 + math.sin(ang) * r_len)), 2 if bi == 0 else 1)
+        # Arch pillars & swung-open doors
+        pygame.draw.rect(screen, dim, (int(cx - arch_w * 0.5), int(ay_top + 12 * sc), max(4, int(8 * sc)), max(12, int(arch_h - 12 * sc))))
+        pygame.draw.rect(screen, dim, (int(cx + arch_w * 0.5 - 8 * sc), int(ay_top + 12 * sc), max(4, int(8 * sc)), max(12, int(arch_h - 12 * sc))))
+        draw_aa_poly(screen, mid, [(cx - arch_w * 0.54, ay_top + 14 * sc), (cx, ay_top - 4 * sc), (cx + arch_w * 0.54, ay_top + 14 * sc), (cx + arch_w * 0.36, ay_top + 18 * sc), (cx, ay_top + 6 * sc), (cx - arch_w * 0.36, ay_top + 18 * sc)])
+        for sd in (-1, 1):
+            # Swung open gate leaf + companion silhouette
+            dx = cx + sd * arch_w * 0.55
+            draw_aa_poly(screen, dark, [(dx, ay_top + 16 * sc), (dx + sd * 18 * sc, ay_top + 22 * sc), (dx + sd * 18 * sc, ay_bot), (dx, ay_bot - 4 * sc)])
+            pygame.draw.aalines(screen, mid, True, [(dx, ay_top + 16 * sc), (dx + sd * 18 * sc, ay_top + 22 * sc), (dx + sd * 18 * sc, ay_bot), (dx, ay_bot - 4 * sc)])
+            comp_x = cx + sd * (24 * sc)
+            draw_aa_circle(screen, hi, comp_x, ay_bot - 20 * sc, 4.5 * sc)
+            draw_aa_poly(screen, mid, [(comp_x - 5 * sc, ay_bot), (comp_x + 5 * sc, ay_bot), (comp_x + 3 * sc, ay_bot - 15 * sc), (comp_x - 3 * sc, ay_bot - 15 * sc)])
+
+    elif eid == "symbiotic_sovereign":
+        # Crowned sovereign orb-lattice surrounded by eclipsed kneeling vessels
+        base_y = cy + hh * 0.64
+        draw_aa_ring(screen, hi, cx, cy - 6 * sc, max(14, int(round(min(hw, hh) * 0.48))), 2)
+        draw_aa_ring(screen, dim, cx, cy - 6 * sc, max(18, int(round(min(hw, hh) * 0.66))), 1)
+        # Crown crest above center
+        cr_y = cy - 30 * sc
+        draw_aa_poly(screen, hi, [(cx - 18 * sc, cr_y + 8 * sc), (cx - 22 * sc, cr_y - 8 * sc), (cx - 8 * sc, cr_y + 1 * sc), (cx, cr_y - 14 * sc), (cx + 8 * sc, cr_y + 1 * sc), (cx + 22 * sc, cr_y - 8 * sc), (cx + 18 * sc, cr_y + 8 * sc)])
+        # Orbiting eclipsed masks/vessels
+        for vi in range(4):
+            ang = timer * 0.03 + vi * (math.pi * 0.5) + math.pi * 0.25
+            vx = cx + math.cos(ang) * (w * 0.26)
+            vy = cy + math.sin(ang) * (h * 0.24)
+            draw_aa_poly(screen, mid, [(vx, vy - 8 * sc), (vx + 6 * sc, vy), (vx, vy + 8 * sc), (vx - 6 * sc, vy)])
+            draw_aa_circle(screen, ink, vx, vy, 2.2 * sc)
+        pygame.draw.line(screen, mid, (int(cx - hw * 0.65), int(base_y)), (int(cx + hw * 0.65), int(base_y)), 1)
+
+    elif eid == "abyssal_resonator":
+        # Converging harmonic rift ellipses & tuning rings warping the gate
+        for ri in range(4):
+            rad_x = (18 + ri * 14 + math.sin(timer * 0.09 - ri * 0.8) * 3.0) * sc
+            rad_y = rad_x * 0.68
+            col_r = hi if ri == 0 else (mid if ri % 2 == 1 else dim)
+            draw_aa_poly(screen, col_r, [(cx, cy - rad_y), (cx + rad_x, cy), (cx, cy + rad_y), (cx - rad_x, cy)])
+            draw_aa_ring(screen, col_r, cx, cy, max(8, int(round(rad_y))), 1)
+        # Fractured tuning forks flanking core
+        for sd in (-1, 1):
+            fx_t = cx + sd * (w * 0.28)
+            pygame.draw.line(screen, hi, (int(fx_t), int(cy - 28 * sc)), (int(fx_t), int(cy + 26 * sc)), 2)
+            pygame.draw.line(screen, mid, (int(fx_t), int(cy)), (int(cx + sd * 14 * sc), int(cy)), 1)
+
+    else:  # iron_tyrant
+        # Monolith obsidian throne + crossed greatswords + shattered crowns on steps
+        th_y = cy + hh * 0.64
+        # Crossed giant blades behind throne
+        for sd in (-1, 1):
+            pygame.draw.line(screen, mid, (int(cx - sd * 44 * sc), int(cy + 34 * sc)), (int(cx + sd * 48 * sc), int(cy - 44 * sc)), max(2, int(round(3 * sc))))
+            pygame.draw.line(screen, hi, (int(cx - sd * 36 * sc), int(cy + 26 * sc)), (int(cx + sd * 48 * sc), int(cy - 44 * sc)), 1)
+        # Tall obsidian monolith throne
+        throne = [
+            (cx - 20 * sc, th_y),
+            (cx - 16 * sc, cy - 34 * sc),
+            (cx, cy - 52 * sc),
+            (cx + 16 * sc, cy - 34 * sc),
+            (cx + 20 * sc, th_y),
+        ]
+        draw_aa_poly(screen, dark, throne)
+        pygame.draw.aalines(screen, hi, True, throne)
+        # Throne dais steps + shattered crown shards at foot
+        pygame.draw.rect(screen, (48, 48, 48), (int(cx - 38 * sc), int(th_y - 6 * sc), max(12, int(76 * sc)), max(4, int(8 * sc))))
+        for s_off in (-24, 18):
+            sx_c = cx + s_off * sc
+            draw_aa_poly(screen, mid, [(sx_c - 6 * sc, th_y - 6 * sc), (sx_c - 3 * sc, th_y - 12 * sc), (sx_c, th_y - 8 * sc), (sx_c + 4 * sc, th_y - 13 * sc), (sx_c + 6 * sc, th_y - 6 * sc)])
+
+    # Subtle hero silhouette anchor on pedestal inside larger illustrations
+    if sc >= 0.72:
+        draw_hero_portrait(screen, hero_id, cx, cy + 12 * sc, scale=max(0.7, 1.35 * sc), age=timer * 0.08)
+
+    pygame.draw.rect(screen, (112, 112, 112), bg_rc, 1, border_radius=4)
+
+
 def _wrap_cutscene_lines(font, text, max_w):
     words = str(text or "").split()
     if not words:
@@ -308,22 +436,13 @@ class CutsceneManager:
         if self.kind == "ending":
             es = self.ending_summary or {}
             eid = str(es.get("id", "iron_tyrant"))
-            sig_r = int(96 + 14 * math.sin(self.timer * 0.10))
-            draw_aa_ring(screen, (246, 246, 246), cx_mid, cy - 10, sig_r, 2)
-            draw_aa_ring(screen, (152, 152, 152), cx_mid, cy - 10, max(24, sig_r - 28), 1)
-            spokes = 8 if eid == "merciful_dawn" else (6 if eid in ("oathkeeper_ascension", "symbiotic_sovereign") else 4)
-            for sk in range(spokes):
-                ang = self.timer * 0.025 + sk * (math.pi * 2.0 / spokes)
-                x1 = cx_mid + math.cos(ang) * 32
-                y1 = cy - 10 + math.sin(ang) * 32
-                x2 = cx_mid + math.cos(ang) * (sig_r + 14)
-                y2 = cy - 10 + math.sin(ang) * (sig_r + 14)
-                pygame.draw.line(screen, (186, 186, 186), (int(x1), int(y1)), (int(x2), int(y2)), 1)
-            draw_hero_portrait(screen, self.hero_id, cx_mid, cy + 2, scale=2.25, age=self.timer * 0.08)
+            ill_w = min(460, vw - 140)
+            ill_h = 250
+            draw_ending_illustration(screen, eid, self.hero_id, cx_mid, cy - 6, ill_w, ill_h, timer=self.timer)
             ru_end = str(get_lang() or "ru").lower().startswith("ru")
             end_title = str(es.get("title") or ("ФИНАЛ" if ru_end else "ENDING")).upper()
             et_s = render_text_cached(font_big, end_title, (254, 254, 254))
-            screen.blit(et_s, (cx_mid - et_s.get_width() // 2, cy - sig_r - 48))
+            screen.blit(et_s, (cx_mid - et_s.get_width() // 2, cy - ill_h // 2 - 44))
         elif self.kind == "oath_ceremony":
             # Ritual sigil rings & dual portraits (Hero left, NPC/Altar right)
             sig_r = int(86 + 18 * math.sin(self.timer * 0.14))

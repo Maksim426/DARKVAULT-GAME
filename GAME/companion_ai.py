@@ -434,20 +434,25 @@ class NpcCompanion:
             return
         sh = get_shadow_surf(30, 11, 110)
         screen.blit(sh, (int(round(self.x - sh.get_width() * 0.5)), int(round(self.y + 13 - sh.get_height() * 0.5))))
-        # Command ring under feet
-        ring_lum = 242 if self.command == "guard" else (196 if self.command == "hold" else 138)
-        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), int(round(self.x)), int(round(self.y + 10)), 14, 1)
+        # Distinct monochrome ally sigil ring + diamond anchor beneath feet
+        ring_lum = 246 if self.command == "guard" else (208 if self.command == "hold" else 166)
+        draw_aa_ring(screen, (ring_lum, ring_lum, ring_lum), int(round(self.x)), int(round(self.y + 10)), 15, 1)
+        dia_pts = [(self.x, self.y + 10 - 19), (self.x + 19, self.y + 10), (self.x, self.y + 10 + 19), (self.x - 19, self.y + 10)]
+        pygame.draw.aalines(screen, (max(80, ring_lum - 60), max(80, ring_lum - 60), max(80, ring_lum - 60)), True, dia_pts)
         if self.telegraph_timer > 0.0:
-            draw_aa_ring(screen, (250, 250, 250), int(round(self.x)), int(round(self.y)), int(14 + (7.0 - self.telegraph_timer) * 1.6), 1)
-        draw_humanoid_npc(screen, self.npc_key, self.x, self.y, scale=0.84, age=self.age, activated=True)
+            fx, fy = self.facing
+            draw_aa_ring(screen, (252, 252, 252), int(round(self.x)), int(round(self.y)), int(14 + (7.0 - self.telegraph_timer) * 1.8), 1)
+            pygame.draw.aaline(screen, (242, 242, 242), (self.x, self.y - 2), (self.x + fx * 24.0, self.y - 2 + fy * 24.0))
+        draw_humanoid_npc(screen, self.npc_key, self.x, self.y, scale=0.84, age=self.age, activated=True, near_player=True)
 
-        # Tiny monochrome stance pip ([F]/[G]/[H])
+        # Tiny monochrome ally badge (◆F / ◆G / ◆H)
         from social_systems import get_font
         tag = {"follow": "F", "guard": "G", "hold": "H"}.get(self.command, "F")
-        ts = render_text_cached(get_font(10, bold=True), tag, (238, 238, 238))
-        pygame.draw.rect(screen, (14, 14, 16), (int(self.x - 7), int(self.y - 31), 14, 12), border_radius=3)
-        pygame.draw.rect(screen, (150, 150, 150), (int(self.x - 7), int(self.y - 31), 14, 12), 1, border_radius=3)
-        screen.blit(ts, (int(self.x - ts.get_width() * 0.5), int(self.y - 30)))
+        ts = render_text_cached(get_font(10, bold=True), tag, (244, 244, 244))
+        bx, by = int(self.x - 8), int(self.y - 33)
+        pygame.draw.rect(screen, (14, 14, 16), (bx, by, 16, 13), border_radius=3)
+        pygame.draw.rect(screen, (ring_lum, ring_lum, ring_lum), (bx, by, 16, 13), 1, border_radius=3)
+        screen.blit(ts, (int(self.x - ts.get_width() * 0.5), by + 1))
 
     def to_dict(self):
         return {
