@@ -256,7 +256,7 @@ class TestAlpha23ModesAndEndings(unittest.TestCase):
         self.assertTrue(len(self.game.mode_manager.room_anomalies) > 0)
         # Ensure at least one neighbor of start has an anomaly for forecast check
         start_rm = self.game.rooms[self.game.current_coord]
-        nb_coords = list(start_rm.doors.values())
+        nb_coords = [getattr(d, "target_coord", d) for d in start_rm.doors.values()]
         self.assertTrue(len(nb_coords) > 0)
         target_nb = nb_coords[0]
         self.game.mode_manager.room_anomalies[target_nb] = {

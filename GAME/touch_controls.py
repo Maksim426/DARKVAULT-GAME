@@ -120,7 +120,7 @@ class TouchControls:
         if phone:
             stick_r = 66.0
             knob_r = 25.0
-            move_y = float(min(536, SCREEN_HEIGHT - safe_b - 86))
+            move_y = float(min(498, SCREEN_HEIGHT - safe_b - 124))
             aim_y = float(min(536, SCREEN_HEIGHT - safe_b - 86))
             left_x = float(max(safe_l + 90, 128 if wide_extra >= 120 else 136))
             right_x = float(min(vw - safe_r - 90, vw - (128 if wide_extra >= 120 else 136)))

@@ -155,6 +155,8 @@ def _install_pygame_stub():
     draw.circle = lambda *a, **kw: Rect(0, 0, 1, 1)
     draw.ellipse = lambda *a, **kw: Rect(0, 0, 1, 1)
     draw.polygon = lambda *a, **kw: Rect(0, 0, 1, 1)
+    draw.aaline = lambda *a, **kw: Rect(0, 0, 1, 1)
+    draw.aalines = lambda *a, **kw: Rect(0, 0, 1, 1)
     pg.draw = draw
     sys.modules["pygame.draw"] = draw
 

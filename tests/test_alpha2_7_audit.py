@@ -237,6 +237,109 @@ class TestAlpha27Audit(unittest.TestCase):
         surf = pygame.Surface((1024, 720))
         tt_shield.draw(surf, enemies=game.current_room.enemies, time_acc=2.0)
 
+    def test_split_ui_scale_desktop_vs_android(self):
+        import settings
+        from unittest import mock
+
+        orig_ui_scale = settings.GAME_SETTINGS.get("ui_scale", "auto")
+        orig_touch = settings.GAME_SETTINGS.get("touch_controls", "auto")
+        try:
+            settings.GAME_SETTINGS["ui_scale"] = "auto"
+            settings.GAME_SETTINGS["touch_controls"] = "auto"
+            with mock.patch.object(settings, "is_android", return_value=False), \
+                 mock.patch.object(settings, "get_view_width", return_value=1280):
+                self.assertEqual(settings.get_desktop_ui_scale(), 1.0)
+                self.assertEqual(settings.get_ui_scale(touch_active=False), 1.0)
+                self.assertFalse(settings.is_phone_layout(touch_active=True))
+                self.assertEqual(settings.get_ui_scale(touch_active=True), 1.0)
+
+            with mock.patch.object(settings, "is_android", return_value=True):
+                self.assertEqual(settings.get_android_ui_scale((2400, 1080)), 1.30)
+                self.assertEqual(settings.get_android_ui_scale((1080, 2400)), 1.18)
+                self.assertEqual(settings.get_ui_scale(screen_size=(2400, 1080)), 1.30)
+                self.assertEqual(settings.get_ui_scale(screen_size=(1080, 2400)), 1.18)
+        finally:
+            settings.GAME_SETTINGS["ui_scale"] = orig_ui_scale
+            settings.GAME_SETTINGS["touch_controls"] = orig_touch
+
+    def test_android_hud_and_touch_controls_never_overlap(self):
+        import touch_controls
+        import ui as ui_mod
+
+        ui = ui_mod.UI()
+        tc = touch_controls.TouchControls()
+        for vw in (1280, 1440, 1600):
+            set_view_width(vw)
+            with patch("touch_controls.is_android", return_value=True), patch("settings.is_android", return_value=True):
+                tc.touch_seen = True
+                tc.invalidate_layout()
+                tc._sync_layout()
+                hl = ui.get_coop_hud_layout(vw=vw, touch_active=True, p2_present=False, has_banner_item=True)
+                hud_boxes = {
+                    "bl_card_mod": pygame.Rect(14, SCREEN_HEIGHT - 112 - 10, 362, 112),
+                    "bl_card_tags": pygame.Rect(14, SCREEN_HEIGHT - 112 - 10 - 22, 362, 22),
+                    "br_inv": pygame.Rect(vw // 2 - 448 // 2, SCREEN_HEIGHT - 120, 448, 114),
+                    "boss_bar": pygame.Rect(vw // 2 - 380 // 2 - 12, SCREEN_HEIGHT - 156 - 14, 380 + 24, 44),
+                    "tl_hp": hl["p1"],
+                    "mm": hl["minimap"],
+                }
+                for nk, _lbl, (cx, cy), rad in tc.get_customizer_nodes():
+                    nr = pygame.Rect(int(cx - rad), int(cy - rad), int(rad * 2), int(rad * 2))
+                    for hk, hr in hud_boxes.items():
+                        self.assertFalse(
+                            hr.colliderect(nr),
+                            f"HUD overlap at vw={vw}: {hk} vs touch:{nk}",
+                        )
+
+    def test_social_rotten_pack_spawns_blue_flies_without_import_error(self):
+        from social_systems import DialogueScene
+
+        player = Player(640.0, 360.0, "isaac")
+        player.allies = []
+        player.coins = 20
+        room = Room((0, 0), room_type="normal", floor_level=1)
+        scene = DialogueScene()
+        ok = scene._run_action({"type": "trade", "cost": ("coins", 1), "reward": ("rotten_pack", 2)}, player, room)
+        self.assertTrue(ok)
+        self.assertEqual(len(player.allies), 2)
+
+    def test_mods_dropfile_uses_mod_browser(self):
+        from types import SimpleNamespace
+        import main as main_mod
+
+        game = main_mod.Game()
+        game.state = "MODS"
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tmp:
+            tmp.write("MOD_INFO = {'name': 'DropAudit', 'author': 'Test', 'version': '1.0', 'description': 'Audit'}\n")
+            tmp_path = tmp.name
+        try:
+            evt = SimpleNamespace(type=4096, file=tmp_path)
+            with patch.object(pygame, "DROPFILE", 4096, create=True), \
+                 patch.object(pygame.event, "get", return_value=[evt]), \
+                 patch.object(game.mod_browser, "refresh_list") as m_ref, \
+                 patch.object(game.mod_browser, "_select_mod_by_name") as m_sel, \
+                 patch.object(game.mod_browser, "_set_status") as m_stat:
+                keep = game.handle_events()
+            self.assertTrue(keep)
+            m_ref.assert_called_once()
+            m_sel.assert_called_once()
+            m_stat.assert_called_once()
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_ui_sync_font_scale_roundtrip_keeps_desktop_baseline(self):
+        ui = UI()
+        base_huge = ui.font_huge._size
+        base_big = ui.font_big._size
+        with patch("settings.is_android", return_value=True):
+            ui.sync_font_scale(True)
+            self.assertGreater(ui.font_big._size, base_big)
+        with patch("settings.is_android", return_value=False), patch("settings.is_phone_layout", return_value=False):
+            ui.sync_font_scale(False)
+            self.assertEqual(ui.font_huge._size, base_huge)
+            self.assertEqual(ui.font_big._size, base_big)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -207,8 +207,9 @@ jobs:
           path: |
             ~/.buildozer
             ~/.android
-          key: buildozer-sdk-v2026-v6-${{ hashFiles('buildozer.spec', 'Android installer/prepare_android.py') }}
+          key: buildozer-sdk-v2026-v7-${{ hashFiles('buildozer.spec', 'Android installer/prepare_android.py') }}
           restore-keys: |
+            buildozer-sdk-v2026-v7-
             buildozer-sdk-v2026-v6-
             buildozer-sdk-v2026-v5-
             buildozer-sdk-v2026-v4-
@@ -245,6 +246,7 @@ jobs:
           export VIRTUAL_ENV="${{ github.workspace }}/.build_venv_android"
           export PATH="$VIRTUAL_ENV/bin:$PATH"
           export ANDROID_ACCEPT_LICENSE=1
+          rm -rf bin/*.apk dist/android/*.apk .buildozer/android/app
           "$VIRTUAL_ENV/bin/buildozer" -v android debug
 
       - name: Collect & verify Android APK

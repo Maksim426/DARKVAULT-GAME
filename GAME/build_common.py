@@ -411,9 +411,15 @@ def build_game_binary(dist_dir: str, work_tag: str, icon_path: str = "", windowe
     npc_dialogues_json = os.path.join(GAME_DIR, "npc_dialogues.json")
     if os.path.exists(npc_dialogues_json):
         args.extend(["--add-data", f"{npc_dialogues_json}{sep}."])
+    mods_cfg_json = os.path.join(GAME_DIR, "mods_config.json")
+    if os.path.exists(mods_cfg_json):
+        args.extend(["--add-data", f"{mods_cfg_json}{sep}."])
     community_mods = os.path.join(GAME_DIR, "community_mods")
     if os.path.isdir(community_mods):
         args.extend(["--add-data", f"{community_mods}{sep}community_mods"])
+    mods_dir = os.path.join(GAME_DIR, "mods")
+    if os.path.isdir(mods_dir):
+        args.extend(["--add-data", f"{mods_dir}{sep}mods"])
     fonts_dir = os.path.join(GAME_DIR, "fonts")
     if os.path.isdir(fonts_dir):
         args.extend(["--add-data", f"{fonts_dir}{sep}fonts"])

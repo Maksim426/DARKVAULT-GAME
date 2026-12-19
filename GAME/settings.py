@@ -995,7 +995,9 @@ def is_phone_layout(touch_active=False):
         return True
     if mode == "standard":
         return False
-    if is_android() or touch_active:
+    if is_android():
+        return True
+    if touch_active and GAME_SETTINGS.get("touch_controls") == "on":
         return True
     try:
         if get_view_width() <= 860:
@@ -1005,9 +1007,36 @@ def is_phone_layout(touch_active=False):
     return False
 
 
-def get_ui_scale(touch_active=False):
-    """Return UI scaling factor (1.35x on mobile/phone layouts for comfortable finger taps)."""
-    return 1.35 if is_phone_layout(touch_active) else 1.06
+def get_desktop_ui_scale():
+    """Return compact desktop UI scaling factor (PC / external monitors including 75 Hz)."""
+    return 1.0
+
+
+def get_android_ui_scale(screen_size=None):
+    """Return touch-friendly Android UI scaling factor adjusted for orientation."""
+    w, h = 0, 0
+    if isinstance(screen_size, (tuple, list)) and len(screen_size) >= 2:
+        try:
+            w, h = int(screen_size[0]), int(screen_size[1])
+        except Exception:
+            w, h = 0, 0
+    elif pygame.display.get_init():
+        try:
+            surf = pygame.display.get_surface()
+            if surf is not None:
+                w, h = surf.get_size()
+        except Exception:
+            w, h = 0, 0
+    if w > 0 and h > w:
+        return 1.18
+    return 1.30
+
+
+def get_ui_scale(touch_active=False, screen_size=None):
+    """Return platform-separated UI scaling factor (compact 1.0 on PC, adaptive on Android)."""
+    if is_android() or is_phone_layout(touch_active):
+        return get_android_ui_scale(screen_size=screen_size)
+    return get_desktop_ui_scale()
 
 
 def atomic_write_json(path, data, indent=2, ensure_ascii=False, backup=True, verify=True):

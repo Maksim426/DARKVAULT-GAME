@@ -167,11 +167,10 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      min-height: 42px;
-      padding: 10px 14px;
+      padding: 9px 12px;
       border-radius: 8px;
       font-weight: 700;
-      font-size: 13px;
+      font-size: 12.5px;
       text-decoration: none;
       letter-spacing: 0.02em;
       transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
@@ -180,9 +179,8 @@
       touch-action: manipulation;
     }
     .btn-sm {
-      min-height: 36px;
-      padding: 8px 13px;
-      font-size: 12.5px;
+      padding: 6px 11px;
+      font-size: 12px;
     }
     .btn-primary {
       background: #f4f4f4;
@@ -631,21 +629,20 @@
     .portal-tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      padding: 6px;
+      gap: 4px;
+      padding: 4px;
       background: #0c0c0c;
       border: 1px solid #282828;
-      border-radius: 10px;
+      border-radius: 8px;
       align-items: center;
     }
     .tab-btn {
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
-      border-radius: 7px;
-      min-height: 40px;
-      padding: 8px 14px;
-      font-size: 13px;
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
@@ -714,12 +711,16 @@
       color: var(--muted);
     }
 
+    @media (pointer: coarse) {
+      .btn, .btn-sm, .tab-btn { min-height: 44px; padding: 10px 14px; }
+      .portal-tabs { gap: 8px; padding: 6px; }
+    }
     @media (max-width: 640px) {
       body { padding: 14px 10px 32px; }
       .hero-img { max-height: 190px; }
       .hero-body, .mod-loader-section, .contacts-section { padding: 16px; }
       .btn, .btn-sm, .tab-btn { min-height: 44px; padding: 10px 14px; }
-      .portal-tabs { gap: 8px; }
+      .portal-tabs { gap: 8px; padding: 6px; }
       .portal-tabs .tab-btn { flex: 1 1 calc(50% - 8px); text-align: center; justify-content: center; }
       .actions { flex-direction: column; gap: 10px; }
       .actions .btn { width: 100%; }

@@ -628,7 +628,7 @@ class DialogueScene:
                 if hasattr(player, "recharge_active"):
                     player.recharge_active(True)
             elif rk == "rotten_pack":
-                from bullet import BlueFly
+                from enemy import BlueFly
                 for i in range(2):
                     if len(player.allies) < 12:
                         player.allies.append(BlueFly(player.x + (i - 0.5) * 20, player.y + 18, player.get_effective_damage() * 1.4))

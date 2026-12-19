@@ -132,15 +132,15 @@ class UI:
         if phone is None:
             phone = self._phone_mode(self._touch_active)
         target = get_ui_scale(phone)
-        if abs(target - self._font_scale) < 0.02:
+        if abs(target - self._font_scale) < 0.01:
             return
         self._font_scale = target
         s = target
-        self.font_huge = _load_ui_font(max(24, int(round(36 * min(s, 1.20)))), bold=True)
-        self.font_big = _load_ui_font(max(19, int(round(24 * min(s, 1.24)))), bold=True)
-        self.font_med = _load_ui_font(max(15, int(round(16 * min(s, 1.35)))), bold=True)
-        self.font_small = _load_ui_font(max(13, int(round(13 * min(s, 1.28)))), bold=False)
-        self.font_tiny = _load_ui_font(max(11, int(round(11 * min(s, 1.28)))), bold=True)
+        self.font_huge = _load_ui_font(max(24, int(round(36 * min(s, 1.22)))), bold=True)
+        self.font_big = _load_ui_font(max(18, int(round(24 * min(s, 1.24)))), bold=True)
+        self.font_med = _load_ui_font(max(14, int(round(16 * min(s, 1.30)))), bold=True)
+        self.font_small = _load_ui_font(max(12, int(round(13 * min(s, 1.26)))), bold=False)
+        self.font_tiny = _load_ui_font(max(10, int(round(11 * min(s, 1.24)))), bold=True)
 
     def get_active_relic_rect(self):
         return self._last_active_relic_rect
@@ -982,7 +982,7 @@ class UI:
             any_vuln = any(bool(getattr(b, "is_vulnerable", lambda: False)()) for b in alive_bosses)
             phase_num = int(getattr(lead_b, "phase", 1))
 
-            bw = 440
+            bw = 380 if phone else 440
             bx = vw // 2 - bw // 2
             by = SCREEN_HEIGHT - 156 if phone else SCREEN_HEIGHT - 54
             boss_panel = get_panel_surf(bw + 24, 44, fill_lum=10, fill_alpha=212, border_lum=236 if any_vuln else 102, radius=8)

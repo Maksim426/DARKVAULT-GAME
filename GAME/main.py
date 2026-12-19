@@ -8850,13 +8850,13 @@ class Game:
                 dropped = str(getattr(event, "file", "") or "").strip()
                 if dropped and dropped.lower().endswith((".dvmod", ".py")):
                     ok_imp, res_imp = mod_manager.import_mod_from_file(dropped, enable=True)
-                    if self.state == "MODS" and hasattr(self, "mod_screen"):
-                        self.mod_screen.refresh_list(keep_selection=False)
+                    if self.state == "MODS" and hasattr(self, "mod_browser"):
+                        self.mod_browser.refresh_list(keep_selection=False)
                         if ok_imp:
-                            self.mod_screen._select_mod_by_name(res_imp)
-                            self.mod_screen._set_status(f"{tr('mods_import_ok')}: {res_imp}", 4.5)
+                            self.mod_browser._select_mod_by_name(res_imp)
+                            self.mod_browser._set_status(f"{tr('mods_import_ok')}: {res_imp}", 4.5)
                         else:
-                            self.mod_screen._set_status(str(res_imp)[:72], 5.0)
+                            self.mod_browser._set_status(str(res_imp)[:72], 5.0)
                     else:
                         self.menu_notice = f"{tr('mods_import_ok')}: {res_imp}" if ok_imp else str(res_imp)[:72]
                         self.menu_notice_timer = 220.0
